@@ -1,0 +1,23 @@
+# Local state and secrets
+.env
+.env.*
+!.env.example
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+persistent/
+secrets/
+logs/
+cache/
+backups/
+*.log
+__pycache__/
+.venv/
+node_modules/
+dist/
+build/
+*.pem
+*.key
+config.local.*
+*.zip
