@@ -1,0 +1,18 @@
+# Roadmap / plán vývoje
+Stav: pouze dokumentace. Každou etapu ověřit prakticky před přechodem dál. Nepředbíhat odložené funkce.
+
+## 1 Audio Foundation — NEXT
+Čistá samostatná microSD, Raspberry Pi OS Lite, MPD, ALSA Allo Boss, SMB read-only. Zachovat původní Volumio SD nedotčenou. Zjistit skutečný OS/kernel/MPD a ověřit syntax konfigurace. Idempotentní instalační skript, dokumentace a základní diagnostika. Akceptace: FLAC běžné/hi-res bez zbytečné konverze, skutečný ALSA hw_params, DSD64 do PCM, gapless album, bez soft volume, stabilní playback, ověřit MPD input_cache a paměť, výpadek SMB/reconnect, restart bez autoplay. Neprovádět rozsáhlé benchmarky. Žádná závislost na Volumiu.
+## 2 Core & Player
+FastAPI/SQLite, Docker Compose, persistent oddělený, registrace, WS, REST, Master Queue a krátká MPD queue, historie, restore, Web Playback. Základní index celé knihovny nutný pro standardní přehrávání. Akceptace: dlouhá fronta >100 a celá knihovna, rychlé stránkování, změny pořadí, refill, restart Core bez přerušení, outage dohrát/stop, restart Player čeká, transfer pozice, více než dvě zóny bez hardcodingu, deduplikace událostí.
+## 3 GUI / hardware
+Schválené pořadí GUI: Web Playback → základní Web Studio (knihovna/config/devices) → vlastní Osiris LCD/GPIO → Sokar Touch → Windows Player → pokročilé Studio. Windows realizovat až po stabilním Linux/Core, neblokuje knihovnu a doporučování. Akceptace: landscape/portrait, Quick Play, URL player, CZ/EN, témata, analytics default off a export, krátký/dlouhý GPIO bez dvojí akce, dlouhý stisk při nedostupném Core nesmaže frontu, pád GUI nepřeruší hudbu. Windows backend ověřit samostatně.
+## 4 Music Library
+Plný model, FTS, inkrementální sken, metadata/obaly cache, preferované release, žánry, playlisty, historie. Akceptace: rychlá dostupnost celé knihovny před analýzou, zachování ID po přesunu, NAS outage nevymaže DB, kompilace/vícedisková alba, offline základ, externí metadata nepřepisují ruční.
+## 5 Intelligent Playback
+Lokální engine, adaptive diversity, thumbs, Quick Play, auto continuation, AI validované fronty, vztahy a náklady. Akceptace: skip neutral, dislike vyloučen ze všech random, offline smart random, AI pouze existující ID, sdílená historie a per-player režim.
+## 6 Audio Intelligence / advanced Studio
+Technická analýza, DR kompatibilita, import, dávkové změny, audit, tag editor. Remote Worker následně pro hromadnou analýzu, až potom BPM/key/energy/embeddings. Akceptace: reference foobar, podezření s důvody, žádný zápis bez souhlasu, import vždy potvrzen, audio payload zachován, jobs obnovitelné, žádná analýza na Pi.
+## 7 Production
+Centrální aktualizace, diagnostika ZIP, systemd recovery, Seth API, ověření NAS backup/restore, dokumentace a releases podle potřeby. Akceptace: source replacement zachová data, update bez GitHub na Pi, kompatibilita a autenticita, chybový log, žádné secrets v exportu, omezené privilege, trusted LAN. Žádný povinný registry/image/rollback.
+Pracovní cíle, ne naměřené: Core ~300 MB, Osiris ~150 MB, Sokar ~220 MB bez audio cache; LAN control ~200ms, search ~100ms, player start ~30s, 100k tracks jako budoucí test. Měřit přiměřeně, nepřidávat složitost kvůli číslům.
