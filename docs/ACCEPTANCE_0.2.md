@@ -17,4 +17,4 @@
 - UI-003: distinguish stale metadata from continuing audio.
 - Longer outages beyond cache, clean installer on another device, multi-player physical transfer, display/touch, power supply, backup/restore and security hardening remain unverified. Trusted LAN only. No public support or license grant.
 
-Single-player development baseline accepted, not a claim of full roadmap completion. Release version changes and promotion are separate from this documentation commit.
+Single-player development baseline accepted, not a claim of full roadmap completion. The tested 0.2.0-dev baseline is promoted with version-label changes only; no new runtime behavior.

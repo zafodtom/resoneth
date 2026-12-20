@@ -21,4 +21,4 @@ Core indexes library exclusively; MPD uses local file URIs over Unix socket, no 
 Initial Core/Agent/Control implementation in dev. SQLite schema v1 and WS protocol v1; working choices and acceptance gaps in docs/CORE_PLAYER.md. No changes to the verified audio template.
 
 ## Stage 2 practical acceptance
-Single-player NAS/Core/Agent baseline accepted; retain audio configuration. See docs/ACCEPTANCE_0.2.md. Multi-player hardware validation and release promotion remain pending.
+Single-player NAS/Core/Agent baseline accepted; retain audio configuration. See docs/ACCEPTANCE_0.2.md. Multi-player hardware validation remains pending. Version 0.2.0 is the single-player reference baseline.

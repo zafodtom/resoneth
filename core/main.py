@@ -16,7 +16,7 @@ from .models import Pair, QueueChange, Transport, Transfer, Preference, Analytic
 from .players import Players
 from protocol.messages import media_path, MAX_QUEUE, VERSION
 
-APP_VERSION="0.2.0-dev"
+APP_VERSION="0.2.0"
 def create_app(db_path=None,music_root=None,web_root=None):
     store=Store(db_path or os.environ.get("RESONETH_DB","/data/resoneth.sqlite"))
     music=Path(music_root or os.environ.get("RESONETH_MUSIC","/music"))

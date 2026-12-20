@@ -1,4 +1,4 @@
-# Core & Player — development preview 0.2.0-dev
+# Core & Player — 0.2.0
 
 **Single-player hardware acceptance complete.** See [acceptance results](ACCEPTANCE_0.2.md); multi-player hardware and longer outages remain pending. Stage 1 audio setup remains unchanged. One Core container, one Python agent per Pi, localhost MPD Unix socket. Core scans the local read-only NAS folder, never streams audio. SQLite WAL on a physically separate local NAS data directory.
 
