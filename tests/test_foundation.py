@@ -112,6 +112,31 @@ class StoreTests(unittest.TestCase):
         self.store.record_event(id,event);self.store.record_event(id,event)
         self.assertEqual(len(self.store.all("SELECT * FROM history")),1)
 
+    def test_cursor_revision_preserves_entries_and_mode(self):
+        ids=seed(self.store,self.root,4)
+        id=uid()
+        self.store.execute("INSERT INTO devices VALUES(?,?,?,?,?)",(id,"test","Test","hash",time.time()))
+        self.store.execute("INSERT INTO queues(device_id) VALUES(?)",(id,))
+        entries=[(uid(),t) for t in ids]
+        context={"baseline":[e for e,_ in entries],"stopped_reset":True}
+        self.store.revise_queue(id,0,entries,0,"random",context)
+        # Triggers detect even a delete/reinsert of identical values.
+        self.store.execute("CREATE TRIGGER forbid_delete BEFORE DELETE ON queue_entries BEGIN SELECT RAISE(ABORT,'queue rewrite'); END")
+        self.store.execute("CREATE TRIGGER forbid_insert BEFORE INSERT ON queue_entries BEGIN SELECT RAISE(ABORT,'queue rewrite'); END")
+        self.store.execute("CREATE TRIGGER forbid_update BEFORE UPDATE ON queue_entries BEGIN SELECT RAISE(ABORT,'queue rewrite'); END")
+        context.pop("stopped_reset")
+        self.assertEqual(self.store.revise_cursor(id,1,2,context),2)
+        q=self.store.queue(id,0,0)
+        self.assertEqual((q["revision"],q["cursor"],q["mode"],q["context"]),(2,2,"random",context))
+        self.assertEqual(self.store.entries(id),entries)
+        self.store.set_cursor(id,1,entries[0][0])
+        self.assertEqual(self.store.queue(id,0,0)["cursor"],2)
+        with self.assertRaises(ValueError): self.store.revise_cursor(id,1,0,{})
+        self.assertEqual(self.store.queue(id,0,0)["context"],context)
+        self.assertEqual(self.store.revise_cursor(id,2,0,{**context,"stopped_reset":True}),3)
+        self.assertTrue(self.store.queue(id,0,0)["context"]["stopped_reset"])
+        self.assertEqual(self.store.entries(id),entries)
+
 class APITests(unittest.TestCase):
     def test_artist_albums_group_compilations_and_paginate(self):
         with tempfile.TemporaryDirectory() as t:

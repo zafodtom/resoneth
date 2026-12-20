@@ -307,7 +307,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
                 result=await conn.request("stop")
                 q=store.queue(id,0,0)
                 context={**q["context"],"stopped_reset":True}
-                store.revise_queue(id,q["revision"],store.entries(id),0,q["mode"],context)
+                store.revise_cursor(id,q["revision"],0,context)
                 await players.sync(conn)
                 return conn.state
             if body.action=="select" or body.action in ("next","previous"):
@@ -329,7 +329,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
                 resolved=time.monotonic()
                 # Select makes a new revision to permit moving backwards or outside the local window.
                 context=dict(q["context"]);context.pop("stopped_reset",None)
-                store.revise_queue(id,q["revision"],store.entries(id),row["position"],q["mode"],context)
+                store.revise_cursor(id,q["revision"],row["position"],context)
                 revised=time.monotonic()
                 await players.sync(conn,reason="skip" if body.action in ("next","previous") else "change")
                 synced=time.monotonic()
@@ -344,7 +344,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
                 if not q["total"]: raise HTTPException(409,"Queue empty")
                 if q["context"].get("stopped_reset"):
                     context=dict(q["context"]);context.pop("stopped_reset",None)
-                    store.revise_queue(id,q["revision"],store.entries(id),0,q["mode"],context)
+                    store.revise_cursor(id,q["revision"],0,context)
                     await players.sync(conn)
                 elif conn.state.get("revision")!=q["revision"]:
                     await players.sync(conn)

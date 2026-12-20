@@ -134,6 +134,17 @@ class Store:
                       (cursor,mode,json.dumps(context or {}),device_id))
         return revision+1
 
+    def revise_cursor(self, device_id, revision, cursor, context):
+        """Advance the synchronization revision without rewriting queue entries."""
+        with self.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            result = c.execute(
+                "UPDATE queues SET revision=revision+1,cursor=?,context=? WHERE device_id=? AND revision=?",
+                (cursor,json.dumps(context),device_id,revision))
+            if result.rowcount != 1:
+                raise ValueError("Queue revision changed")
+        return revision+1
+
     def set_cursor(self, device_id, revision, entry_id):
         self.execute("""UPDATE queues SET cursor=(SELECT position FROM queue_entries WHERE device_id=? AND id=?)
           WHERE device_id=? AND revision=? AND EXISTS

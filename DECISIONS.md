@@ -66,3 +66,6 @@ Always show the entire virtualized queue without user paging or expand/collapse.
 
 ## 0.2.1 — UI-009.1
 UI-007 and UI-008 accepted; UI-006 manual transition still slow, automatic transition unverified. Add monotonic timing for successful manual transitions in Core and sync/playid in Agent; fixed labels and durations only, no identifiers or paths. No playback behavior, protocol or audio configuration changes. Timing is local diagnostic output, not acoustic latency; physical measurement pending. / Diagnostika odezvy bez změny přehrávání; nasazení až po testu stability.
+
+## 0.2.1 — UI-009.2
+Cursor-only transport revisions update the queues row atomically with revision CAS, preserving queue entries and mode. Stop, select/next/previous and Play after Stop retain existing synchronization semantics. Regression test forbids entry writes and checks stale revision and context. / Změna pozice bez přepisu položek; Agent beze změny. Practical timing pending.
