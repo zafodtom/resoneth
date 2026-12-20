@@ -65,7 +65,7 @@ export default function Studio(props:Props){
     const timer=setTimeout(()=>filter("q",query),260);
     return ()=>clearTimeout(timer);
   },[query,loc]);
-  const {value:info,error:infoError}=usePolling(useCallback(()=>api<Overview>("/studio/overview"),[]),30000,null,refresh);
+  const {value:info,error:infoError,accept:acceptInfo}=usePolling(useCallback(()=>api<Overview>("/studio/overview"),[]),30000,null,refresh);
   const {value:jobs,error:jobError}=usePolling(useCallback(()=>api<(Job&{started:number})[]>("/studio/jobs"),[]),section==="jobs"?2000:15000,[],refresh);
   const recent=jobs[0];
   const running=recent&&["running","cancelling"].includes(recent.state);
@@ -169,7 +169,15 @@ export default function Studio(props:Props){
       {section==="jobs"&&<>
         <section className="panel studio-panel"><h2>Nastavení knihovny</h2>
           <label><input type="checkbox" checked={!!info?.full} disabled={!info||busy||running}
-            onChange={e=>{const full=e.target.checked;void act("library.settings",()=>api("/studio/settings","PUT",{full}));}}/> Znovu číst tagy i u nezměněných souborů</label>
+            onChange={e=>{
+              if(!info)return;
+              const full=e.target.checked;
+              void act("library.settings",async()=>{
+                acceptInfo({...info,full});
+                try{await api("/studio/settings","PUT",{full});}
+                catch(error){acceptInfo(info);throw error;}
+              });
+            }}/> Znovu číst tagy i u nezměněných souborů</label>
           <p className="muted">Hudba je pouze pro čtení. Úplná indexace doplní původní tagy u skladeb z verze 0.2.</p>{scan}
         </section>
         {jobs.map(j=><section className="panel s-job" key={j.id}><b>{states[j.state]}</b> · {date(j.started)}
