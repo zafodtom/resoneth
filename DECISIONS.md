@@ -45,3 +45,6 @@ Owner reported delayed/missing scroll on Play and natural advance. Schedule foll
 
 ## Queue regression fixes
 Insert-next while shuffled is restored before the first still-upcoming entry in the sequential baseline (or at the beginning after explicit Stop). Explicit Stop discards any pending transfer seek. Regression checks use a deterministic reversed shuffle and verify pause/resume and zero-position restart. Physical acceptance pending.
+
+## MPD recovery — local queue reconciliation
+After Agent start or observed MPD control failure, verify ordered filenames and remap MPD IDs without changing playback when the window matches. If a stopped/paused window differs, invalidate local revision and let Core refill without autoplay. Defer repair of unknown actively playing audio until it stops. No service restart on control timeout. Physical acceptance pending; a restart entirely between polls may escape detection.

@@ -40,6 +40,7 @@ class Agent:
         self.boot=Path("/proc/sys/kernel/random/boot_id").read_text().strip()
         self.boot_pending=self.data.get("boot")!=self.boot
         self.last_state={}
+        self.check_playlist=True
         self.session=self.data.get("session")
         self.lock=asyncio.Lock()
         self.validation=None
@@ -110,11 +111,36 @@ class Agent:
         self.session=None
         self.save()
 
+    async def reconcile_playlist(self,status):
+        # Read-only verification after reconnect or Agent restart. Never stop audio
+        # merely because a control request timed out.
+        actual=await self.mpd.playlist()
+        items=self.data["items"]
+        matches=len(actual)==len(items) and all(
+            p.get("Id") is not None and p.get("file") in
+            (e.get("uri"),str(e.get("uri","")).removeprefix("file://"),str(self.root/e["path"]))
+            for p,e in zip(actual,items))
+        if matches:
+            changed=any(e.get("mpd_id")!=p["Id"] for p,e in zip(actual,items))
+            for p,e in zip(actual,items): e["mpd_id"]=p["Id"]
+            if changed: self.save()
+        else:
+            if status.get("state")=="play":
+                # Unknown active audio: defer destructive reconciliation until stopped.
+                self.check_playlist=True
+                raise MPDError("Active MPD queue cannot be verified")
+            if self.session: self.finish("unknown",self.session.get("elapsed",0))
+            self.data.update(revision=-1,items=[],anchor=None,restart_from_zero=True)
+            self.data.pop("pending_seek",None)
+            self.save()
+        self.check_playlist=False
+
     async def observe(self,reason=None):
         audio,fmt=self.audio()
         try:
             await self.boot_policy()
             s=await self.mpd.status()
+            if self.check_playlist: await self.reconcile_playlist(s)
             current=self.match(s.get("songid"))
             if self.data.get("restart_from_zero") and s.get("state") in ("stop","pause"):
                 current=next((e for e in self.data["items"] if e["entry_id"]==self.data["anchor"]),None)
@@ -143,6 +169,7 @@ class Agent:
                 "duration":duration,"local_remaining":remaining,"mpd":"ok","audio":audio,
                 "format":fmt,"storage":self.storage(),"error":self.error,"boot_id":self.boot}
         except MPDError:
+            self.check_playlist=True
             self.last_state={**self.last_state,"revision":self.data["revision"],"mpd":"unavailable",
                 "audio":audio,"format":fmt,"storage":self.storage(),"error":"MPD control unavailable","boot_id":self.boot}
         return self.last_state
@@ -248,6 +275,8 @@ class Agent:
     async def execute(self,cmd):
         action=cmd["action"]
         await self.boot_policy()
+        if self.check_playlist:
+            await self.reconcile_playlist(await self.mpd.status())
         reason=None
         if action=="sync": await self.sync(cmd)
         elif action=="play": await self.play()
@@ -299,6 +328,7 @@ class Agent:
                 ack={"ok":True,"result":result}
                 self.error=None
             except (MPDError,ValueError,KeyError,TypeError,TimeoutError,OSError) as exc:
+                if isinstance(exc,(MPDError,TimeoutError,OSError)): self.check_playlist=True
                 self.error=str(exc) if isinstance(exc,(ValueError,MPDError)) else "Player command failed"
                 ack={"ok":False,"error":self.error}
             self.data["commands"][cid]=ack

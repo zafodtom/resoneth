@@ -180,6 +180,50 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         # Core outage: no more refills, only remaining local entries play.
         for _ in range(11): self.mpd.advance() if self.mpd.state=="play" else None
         self.assertEqual(self.mpd.state,"stop")
+    async def test_mpd_recovery_remaps_ids_without_interrupting_audio(self):
+        await self.command("sync",revision=1,items=self.entries[:WINDOW])
+        await self.command("play")
+        self.mpd.fail=True
+        self.assertEqual((await self.agent.observe())["mpd"],"unavailable")
+        self.mpd.fail=False
+        for item in self.mpd.items: item["Id"]=str(int(item["Id"])+100)
+        self.mpd.current=self.mpd.items[0]["Id"]
+        before=list(self.mpd.commands)
+        state=await self.agent.observe()
+        self.assertEqual(state["revision"],1)
+        self.assertEqual(state["entry_id"],self.entries[0]["entry_id"])
+        self.assertEqual(state["state"],"play")
+        self.assertEqual(self.mpd.commands,before)
+
+    async def test_mpd_recovery_empty_queue_requires_core_sync_without_autoplay(self):
+        await self.command("sync",revision=1,items=self.entries[:WINDOW])
+        await self.command("play")
+        self.mpd.fail=True
+        await self.agent.observe()
+        self.mpd.fail=False
+        self.mpd.items=[];self.mpd.current=None;self.mpd.state="stop"
+        state=await self.agent.observe()
+        self.assertEqual(state["revision"],-1)
+        self.assertEqual(state["local_remaining"],0)
+        self.assertIsNone(state["entry_id"])
+        await self.command("sync",revision=1,items=self.entries[:WINDOW])
+        self.assertEqual(self.mpd.state,"stop")
+        await self.command("play")
+        self.assertEqual(self.mpd.state,"play")
+
+    async def test_mpd_recovery_unknown_active_queue_defers_repair(self):
+        await self.command("sync",revision=1,items=self.entries[:WINDOW])
+        await self.command("play")
+        self.mpd.fail=True
+        await self.agent.observe()
+        self.mpd.fail=False
+        self.mpd.items[0]["file"]="unmanaged.flac"
+        before=list(self.mpd.commands)
+        self.assertEqual((await self.agent.observe())["mpd"],"unavailable")
+        self.assertEqual(self.mpd.commands,before)
+        self.mpd.state="stop"
+        self.assertEqual((await self.agent.observe())["revision"],-1)
+
     async def test_new_boot_waits_and_starts_at_zero(self):
         await self.command("sync",revision=1,items=self.entries[:WINDOW])
         await self.command("play")
