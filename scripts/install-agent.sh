@@ -25,6 +25,7 @@ install -m 644 "$ROOT/protocol/"*.py "$APP/protocol/"
 install -m 644 "$ROOT/deployment/raspberry-pi/resoneth-player.service" /etc/systemd/system/
 install -d -m 755 /etc/systemd/system/mpd.service.d
 install -m 644 "$ROOT/deployment/raspberry-pi/mpd-socket-permissions.conf" /etc/systemd/system/mpd.service.d/resoneth-socket.conf
+install -m 644 "$ROOT/deployment/raspberry-pi/mpd-recovery.conf" /etc/systemd/system/mpd.service.d/resoneth-recovery.conf
 # Apply immediately without restarting playback. The drop-in reapplies on next MPD start.
 chgrp audio /run/mpd/socket
 chmod 0660 /run/mpd/socket

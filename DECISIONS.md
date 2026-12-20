@@ -36,3 +36,6 @@ Owner approved reversible shuffle: persist entry-ID baseline in queue context, r
 
 ## 0.2.1 — explicit Stop
 Pause preserves position and protected prefix. Explicit Stop resets cursor to zero and unlocks all entries without changing order; Play locks the current entry again. Persist explicit reset in queue context, distinct from boot/reconnect or natural end. No return-to-current button requested. Practical acceptance pending.
+
+## MPD-002 — process crash
+Reference player MPD 0.24.4 exited with SIGSEGV after approximately five hours. Agent remained running; storage and DAC were available at diagnosis. Repeated undervoltage was observed, but causality is unknown; no backtrace available. Install a systemd recovery drop-in (Restart=on-failure, 5 s delay, five starts per 60 s). Do not restart on socket timeout alone. Recovery and root cause remain separate; physical crash recovery requires verification.

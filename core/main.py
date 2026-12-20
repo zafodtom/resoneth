@@ -263,18 +263,21 @@ def create_app(db_path=None,music_root=None,web_root=None):
                 context={"scope":body.scope,"value":body.value,"album_artist":body.album_artist}
                 if body.mode=="random": context["shuffle_order"]=original_additions
             elif q["mode"]=="random" and body.operation not in ("mode","clear"):
-                live={e[0] for e in new[cursor+1:]}
+                live={e[0] for e in new}
                 order=[eid for eid in (baseline if baseline is not None else [e[0] for e in entries]) if eid in live]
                 known=set(order)
                 missing=[e[0] for e in new[cursor+1:] if e[0] not in known]
-                if body.operation=="insert": order=missing+order
+                if body.operation=="insert":
+                    next_id=entries[cursor+1][0] if cursor+1<len(entries) else None
+                    at=order.index(next_id) if next_id in order else len(order)
+                    order[at:at]=missing
                 else: order.extend(missing)
                 if body.operation=="move" and body.move_id in order:
                     order.remove(body.move_id)
                     pos=body.move_to
                     if pos+1<len(new): order.insert(order.index(new[pos+1][0]),body.move_id)
                     else: order.append(body.move_id)
-                elif body.operation=="reorder": order=[e[0] for e in new[cursor+1:]]
+                elif body.operation=="reorder": order=[e[0] for e in new]
                 context["shuffle_order"]=order
             if len(new)>MAX_QUEUE:
                 raise HTTPException(422,"Queue too large")
@@ -285,7 +288,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
             except (ValueError,sqlite3.IntegrityError) as exc:
                 raise HTTPException(409,"Queue changed; reload") from exc
             await players.sync(conn,preserve_current=not unlocked and body.operation in ("append","insert","move","reorder","mode","remove"))
-            if body.start and new and body.operation not in ("mode","remove"):
+            if body.start and new and body.operation in ("replace","append","insert"):
                 if context.pop("stopped_reset",None):
                     store.revise_queue(id,revision,new,0,body.mode if body.operation=="replace" else q["mode"],context)
                     await players.sync(conn)
@@ -303,7 +306,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
                 context={**q["context"],"stopped_reset":True}
                 store.revise_queue(id,q["revision"],store.entries(id),0,q["mode"],context)
                 await players.sync(conn)
-                return result
+                return conn.state
             if body.action=="select" or body.action in ("next","previous"):
                 q=store.queue(id,0,0)
                 if body.action=="select":
