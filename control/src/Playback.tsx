@@ -18,7 +18,8 @@ const size=30;
 export function Playback({player,players,run,busy}:{player:Player;players:Player[];run:Action;busy:boolean}){
   const base=endpoint(player.id);
   const [stateRefresh,setStateRefresh]=useState(0);
-  const {value:now,error,receivedAt}=usePolling(useCallback(()=>api<Now>(base+"/now-playing"),[base]),500,blankNow,stateRefresh);
+  const {value:now,error,receivedAt,accept}=usePolling(useCallback(()=>api<Now>(base+"/now-playing"),[base]),500,blankNow,stateRefresh);
+  const [transition,setTransition]=useState(false);
   const [queueLoading,setQueueLoading]=useState(false);
   const offset=0;
   const loadQueue=async():Promise<Queue>=>{
@@ -137,7 +138,7 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
   },[quick,busy]);
 
   const changeTab=(next:Tab)=>{setTab(next);localStorage.setItem("resoneth.player.tab",next);record("panel."+next,"playback",player.id);};
-  const send=(action:string,data:object={})=>run("transport."+action,async()=>{try{await api(base+"/transport","POST",{action,...data});}finally{setStateRefresh(n=>n+1);}});
+  const send=(action:string,data:object={})=>run("transport."+action,async()=>{const changing=["next","previous","select"].includes(action);if(changing)setTransition(true);try{const result=await api<Now>(base+"/transport","POST",{action,...data});if(changing&&"track" in result)accept(result);}finally{setStateRefresh(n=>n+1);if(changing)setTransition(false);}});
   const update=async(body:object)=>{if(queueLoading)throw Error("Fronta se načítá.");await api(base+"/queue","POST",{revision:queue.revision,...body});setRefresh(n=>n+1);setStateRefresh(n=>n+1);};
   const moveTrack=(id:string|undefined,to:number)=>{
     const state=moveState.current,q=queueRef.current;
@@ -217,7 +218,7 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
   const pinned=dragId?queue.items.find(t=>t.entry_id===dragId):undefined;
   if(pinned&&!visible.some(t=>t.entry_id===dragId))visible.push(pinned);
   return <div className="playback">
-    <section className="hero">
+    <section className={"hero"+(transition?" transitioning":"")} aria-busy={transition}>
       <Artwork track={track}/>
       <div className="now">
         <div className="statusline"><span className={"dot "+(degraded?"degraded":online?"online":"")}/>
@@ -228,7 +229,7 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
         {track&&<p className="album"><button className="text-button" disabled={disabled||!album||!albumArtist} title="Quick Play alba" onClick={()=>openQuick({scope:"album",value:album,artist:albumArtist})}>{album}</button>
           {track.genre&&<> · <button className="text-button" disabled={disabled} title="Quick Play žánru" onClick={()=>openQuick({scope:"genre",value:track.genre})}>{track.genre}</button></>}</p>}
         {track&&<div className="audio-info"><span>{sourceFormat(track)}</span></div>}
-        <Timeline key={entry??"empty"} elapsed={now.elapsed??0} duration={duration} receivedAt={receivedAt} playing={playing&&online&&!degraded} disabled={disabled||!track||!duration||!(playing||now.state==="pause")} onSeek={position=>send("seek",{position})}/>
+        <Timeline key={entry??"empty"} elapsed={now.elapsed??0} duration={duration} receivedAt={receivedAt} playing={playing&&online&&!degraded} frozen={transition} disabled={disabled||!track||!duration||!(playing||now.state==="pause")} onSeek={position=>send("seek",{position})}/>
         <div className="transport">
           <button title="Předchozí skladba" aria-label="Předchozí skladba" disabled={disabled||now.cursor===0} onClick={()=>send("previous")}><Icon name="previous"/></button>
           <button className="play" title={playing?"Pauza":"Přehrát"} aria-label={playing?"Pauza":"Přehrát"} disabled={disabled||!track} onClick={()=>send(playing?"pause":"play")}><Icon name={playing?"pause":"play"}/></button>
@@ -304,11 +305,11 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
 }
 
 // Keep the animation clock local: queue and metadata need not render every frame.
-function Timeline({elapsed,duration,receivedAt,playing,disabled,onSeek}:{elapsed:number;duration:number;receivedAt:number;playing:boolean;disabled:boolean;onSeek:(position:number)=>Promise<void>}){
+function Timeline({elapsed,duration,receivedAt,playing,frozen,disabled,onSeek}:{elapsed:number;duration:number;receivedAt:number;playing:boolean;frozen:boolean;disabled:boolean;onSeek:(position:number)=>Promise<void>}){
   const [seek,setSeek]=useState<number|null>(null);
   const [tick,setTick]=useState(()=>performance.now());
   const sampleTime=useMemo(()=>receivedAt,[elapsed,playing]);
-  useEffect(()=>{if(!playing)return;const timer=setInterval(()=>setTick(performance.now()),100);return()=>clearInterval(timer);},[playing]);
+  useEffect(()=>{if(!playing||frozen)return;const timer=setInterval(()=>setTick(performance.now()),100);return()=>clearInterval(timer);},[playing,frozen]);
   const progress=seek??progressAt(elapsed,duration,Math.max(0,tick-sampleTime),playing);
   const commitSeek=()=>{if(seek!==null)void onSeek(seek).finally(()=>setSeek(null));};
   return <div className="timeline">

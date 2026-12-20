@@ -345,7 +345,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
                                 raise HTTPException(503,"Selection outcome uncertain; refresh status")
                             store.set_cursor(id,q["revision"],target["id"])
                             print(f"UI-009 core action={body.action} path=local total_ms={(time.monotonic()-started)*1000:.1f}",flush=True)
-                            return result
+                            return now_playing(key)
                 # Select makes a new revision to permit moving backwards or outside the local window.
                 context=dict(q["context"]);context.pop("stopped_reset",None)
                 store.revise_cursor(id,q["revision"],row["position"],context)
@@ -355,7 +355,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
                 result=await conn.request("play")
                 ended=time.monotonic()
                 print(f"UI-009 core action={body.action} lock_ms={(locked-started)*1000:.1f} resolve_ms={(resolved-locked)*1000:.1f} revision_ms={(revised-resolved)*1000:.1f} sync_ms={(synced-revised)*1000:.1f} play_ms={(ended-synced)*1000:.1f} total_ms={(ended-started)*1000:.1f}",flush=True)
-                return result
+                return now_playing(key)
             if body.action=="seek" and body.position is None:
                 raise HTTPException(422,"Position required")
             if body.action=="play":

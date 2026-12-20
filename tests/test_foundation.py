@@ -512,12 +512,29 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
                     r=await c.post(target_path+"/transport",json={"action":"next"})
                     self.assertEqual(r.status_code,200,r.text)
                     self.assertEqual(r.json()["entry_id"],original[1][0])
+                    self.assertEqual(r.json()["track"]["entry_id"],original[1][0])
                     self.assertEqual((await c.get(target_path+"/queue")).json()["revision"],rev)
                     self.assertEqual((await c.get(target_path+"/queue")).json()["cursor"],2)
                     self.assertFalse(any(cmd in ("clear","stop","addid") for cmd,_ in target_mpd.commands[before_commands:]))
                     r=await c.post(target_path+"/transport",json={"action":"previous"})
                     self.assertEqual(r.status_code,200,r.text)
                     self.assertEqual(r.json()["entry_id"],inserted[0])
+                    # Simulate lost acknowledgement after a successful local selection.
+                    conn=app2.state.players.connections[p2["id"]]
+                    request=conn.request
+                    async def uncertain(action,**args):
+                        result=await request(action,**args)
+                        if action=="select_local":
+                            from fastapi import HTTPException
+                            raise HTTPException(503,"Selection outcome uncertain")
+                        return result
+                    before_commands=len(target_mpd.commands)
+                    with patch.object(conn,"request",side_effect=uncertain):
+                        r=await c.post(target_path+"/transport",json={"action":"next"})
+                    self.assertEqual(r.status_code,503,r.text)
+                    self.assertEqual([cmd for cmd,_ in target_mpd.commands[before_commands:] if cmd in ("playid","clear","stop")],["playid"])
+                    r=await c.post(target_path+"/transport",json={"action":"previous"})
+                    self.assertEqual(r.status_code,200,r.text)
                     target_mpd.elapsed=42
                     r=await c.post(target_path+"/transport",json={"action":"pause"})
                     self.assertEqual(r.status_code,200,r.text)

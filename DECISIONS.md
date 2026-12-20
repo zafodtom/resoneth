@@ -75,3 +75,6 @@ Agent-only select_local command verifies existing revision, target mapping and o
 
 ## 0.2.1 — UI-009.4
 Agent advertises select_local in state envelopes; absent capability retains legacy transport. Active synchronized forward targets within local_remaining use verified explicit selection and existing revision, then set_cursor. Backward, stopped and outside-window selections retain sync/play. No fallback after attempted local selection: later observed state reconciles ambiguous outcomes. Integration regression checks Next and Previous. / Rychlá cesta pro dostupné dopředné cíle; bez nasazení.
+
+## 0.2.1 — UI-009.5
+Selection transport returns enriched now-playing state (existing state fields retained); frontend accepts it immediately, discards older in-flight polls, freezes timeline ticks during selection and preserves hero readability. Synchronous action guard prevents duplicate commands. Integration test simulates acknowledgement failure after applied local selection, without retry. / Bez nasazení; praktická odezva neověřena.

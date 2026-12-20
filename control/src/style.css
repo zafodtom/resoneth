@@ -205,3 +205,6 @@ h2{font-size:20px;font-weight:550;line-height:1.3}
 .queue-virtual .drop-before,.queue-virtual .drop-after{z-index:1}
 
 .queue-saving{display:inline-block;flex:0 0 76px;width:76px;text-align:center;white-space:nowrap;color:var(--gold);font-size:11px}
+
+/* Keep the current playback display readable during a serialized track change. */
+.hero.transitioning button:disabled,.hero.transitioning input:disabled{opacity:1;cursor:wait}

@@ -1,4 +1,4 @@
-import React,{useEffect,useState,useCallback} from "react";
+import React,{useEffect,useState,useCallback,useRef} from "react";
 import {createRoot} from "react-dom/client";
 import {api,record,type Player} from "./api";
 import {usePolling,type Action} from "./ui";
@@ -15,7 +15,8 @@ function App(){
   useEffect(()=>{api<{enabled:boolean}>("/analytics").then(s=>localStorage.setItem("resoneth.analytics",s.enabled?"1":"0")).catch(()=>localStorage.removeItem("resoneth.analytics"));},[]);
   const [notice,setNotice]=useState("");
   const [busy,setBusy]=useState(false);
-  const run:Action=async(name,fn)=>{if(busy)return;setBusy(true);setNotice("");record(name,studio?"studio":"playback",selected?.id);try{await fn();}catch(e){setNotice(e instanceof Error?e.message:String(e));}finally{setBusy(false);}};
+  const busyRef=useRef(false);
+  const run:Action=async(name,fn)=>{if(busyRef.current)return;busyRef.current=true;setBusy(true);setNotice("");record(name,studio?"studio":"playback",selected?.id);try{await fn();}catch(e){setNotice(e instanceof Error?e.message:String(e));}finally{busyRef.current=false;setBusy(false);}};
   const suffix=selected?"?player="+encodeURIComponent(selected.slug):"";
   return <>
 <header className="top">
