@@ -1,4 +1,4 @@
-import React,{useEffect,useState,useCallback,useMemo} from "react";
+import React,{useEffect,useState,useCallback,useMemo,useRef} from "react";
 import {api,endpoint,clock,record,type Track,type Player,type Queue,type Now} from "./api";
 import {Artwork,Pager,usePolling,type Action} from "./ui";
 import {Icon} from "./Icon";
@@ -20,6 +20,11 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
   const [queuePage,setQueuePage]=useState(0);
   const [queue,setQueue]=useState<Queue>({revision:0,cursor:0,total:0,items:[],mode:"sequential"});
   const [refresh,setRefresh]=useState(0);
+  const [moving,setMoving]=useState(false);
+  const [moveError,setMoveError]=useState("");
+  const moveState=useRef<{active:boolean;generation:number;revision:number;settling?:boolean;pending:{id:string;to:number}[]}>({active:false,generation:0,revision:0,pending:[]});
+  const queueRef=useRef(queue);
+  const showQueue=(q:Queue)=>{queueRef.current=q;setQueue(q);};
   const [query,setQuery]=useState("");
   const [searchPage,setSearchPage]=useState(0);
   const [library,setLibrary]=useState<Page<Track>>(emptyPage);
@@ -47,10 +52,11 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
   const playing=now.state==="play";
   const online=player.online&&now.online&&!error;
   const degraded=online&&now.mpd!=="ok";
-  const disabled=busy||!online||degraded;
+  const moveDisabled=busy||!online||degraded;
+  const disabled=moveDisabled||moving;
 
-  useEffect(()=>{let done=false;api<Queue>(base+"/queue?limit="+size+"&offset="+queuePage*size).then(q=>{
-    if(!done){setQueue(q);if(queuePage>0&&queuePage*size>=q.total)setQueuePage(Math.max(0,Math.ceil(q.total/size)-1));}
+  useEffect(()=>{let done=false;const generation=moveState.current.generation;api<Queue>(base+"/queue?limit="+size+"&offset="+queuePage*size).then(q=>{
+    if(!done&&!moveState.current.active&&generation===moveState.current.generation){showQueue(q);if(queuePage>0&&queuePage*size>=q.total)setQueuePage(Math.max(0,Math.ceil(q.total/size)-1));}
   }).catch(()=>{});return()=>{done=true;};},[base,queuePage,now.revision,now.cursor,now.total,refresh]);
   useEffect(()=>{
     if(tab!=="search")return;
@@ -86,6 +92,32 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
   const changeTab=(next:Tab)=>{setTab(next);localStorage.setItem("resoneth.player.tab",next);record("panel."+next,"playback",player.id);};
   const send=(action:string,data:object={})=>run("transport."+action,async()=>{await api(base+"/transport","POST",{action,...data});setRefresh(n=>n+1);});
   const update=async(body:object)=>{await api(base+"/queue","POST",{revision:queue.revision,...body});setRefresh(n=>n+1);};
+  const moveTrack=(id:string|undefined,to:number)=>{
+    const state=moveState.current,q=queueRef.current;
+    if(!id||moveDisabled||state.settling)return;
+    const from=q.items.findIndex(t=>t.entry_id===id),target=to-queuePage*size;
+    if(from<0||target<0||target>=q.items.length||to<=now.cursor||(q.items[from].position??0)<=now.cursor||from===target)return;
+    const items=q.items.slice();items.splice(target,0,items.splice(from,1)[0]);
+    showQueue({...q,items:items.map((t,i)=>({...t,position:queuePage*size+i}))});
+    state.pending.push({id,to});setMoveError("");record("queue.move","playback",player.id);
+    if(state.active)return;
+    state.active=true;state.generation++;state.revision=q.revision;setMoving(true);
+    void (async()=>{
+      try{
+        while(state.pending.length){
+          const next=state.pending.shift()!;
+          const result=await api<Queue>(base+"/queue","POST",{revision:state.revision,operation:"move",move_id:next.id,move_to:next.to});
+          state.revision=result.revision;
+        }
+      }catch(e){state.pending=[];setMoveError("Přesun se nepodařilo potvrdit. Obnovuji frontu: "+String(e));}
+      finally{
+        state.settling=true;
+        try{const actual=await api<Queue>(base+"/queue?limit="+size+"&offset="+queuePage*size);showQueue(actual);}
+        catch(e){setMoveError("Frontu nelze ověřit. Obnovte stránku: "+String(e));}
+        state.active=false;state.settling=false;state.generation++;setMoving(false);setRefresh(n=>n+1);
+      }
+    })();
+  };
   const add=(t:Track,op:string,play=false)=>run("queue."+op,()=>update({track_ids:[t.id],operation:op,start:play}));
   const openQuick=(q:Quick,addOnly=false)=>{
     setQuick({...q,addOnly});setOperation(addOnly?"append":"replace");
@@ -138,15 +170,16 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
     <div className="panels">
       <section className="panel queue-panel">
         <div className="panel-head"><h2>Fronta <small>{queue.total.toLocaleString("cs")}</small></h2>
-          <Pager page={queuePage} total={queue.total} size={size} onChange={p=>{record("queue.page","playback",player.id);setQueuePage(p);}}/>
+          <Pager page={queuePage} total={queue.total} size={size} onChange={p=>{if(moveState.current.active)return;record("queue.page","playback",player.id);setQueuePage(p);}}/>
           <button title="Quick Play celé knihovny" aria-label="Quick Play celé knihovny" disabled={disabled} onClick={()=>openQuick({scope:"all",value:""})}><Icon name="list"/></button>
           <button title="Vyprázdnit frontu" aria-label="Vyprázdnit frontu" disabled={disabled||!queue.total} onClick={()=>{if(confirm("Vyprázdnit frontu a zastavit přehrávání?"))void run("queue.clear",async()=>{await update({operation:"clear"});setQueuePage(0);});}}><Icon name="trash"/></button>
         </div>
+        {moving&&<small className="muted" role="status">Ukládám pořadí…</small>}{moveError&&<p className="warning" role="alert">{moveError}</p>}
         <div className="rows">{!queue.items.length&&<p className="muted placeholder">Fronta je prázdná.</p>}{queue.items.map(t=><div key={t.entry_id} className={"track-row "+(t.position===now.cursor?"current":"")}>
           <button className="track-main" disabled={disabled} onClick={()=>send("select",{entry_id:t.entry_id})}><span className="index">{(t.position??0)+1}</span><span><b>{t.title}</b><small>{t.artist} · {t.album}</small></span></button>
           <span className="track-time">{clock(t.duration)}</span><div className="row-actions">
-            <button title="Posunout výše" aria-label="Posunout výše" disabled={disabled||(t.position??0)<=now.cursor+1} onClick={()=>run("queue.move_up",()=>update({operation:"move",move_id:t.entry_id,move_to:(t.position??0)-1}))}><Icon name="up"/></button>
-            <button title="Posunout níže" aria-label="Posunout níže" disabled={disabled||(t.position??0)<=now.cursor||(t.position??0)>=queue.total-1} onClick={()=>run("queue.move_down",()=>update({operation:"move",move_id:t.entry_id,move_to:(t.position??0)+1}))}><Icon name="down"/></button>
+            <button title="Posunout výše" aria-label="Posunout výše" disabled={moveDisabled||(t.position??0)<=Math.max(now.cursor+1,queuePage*size)} onClick={()=>moveTrack(t.entry_id,(t.position??0)-1)}><Icon name="up"/></button>
+            <button title="Posunout níže" aria-label="Posunout níže" disabled={moveDisabled||(t.position??0)<=now.cursor||(t.position??0)>=Math.min(queue.total-1,(queuePage+1)*size-1)} onClick={()=>moveTrack(t.entry_id,(t.position??0)+1)}><Icon name="down"/></button>
           </div></div>)}</div>
       </section>
       <section className="panel detail-panel">
