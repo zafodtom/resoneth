@@ -28,3 +28,5 @@ Compact player, independently scrollable queue and four context/search tabs; sea
 
 ## 0.2.1 — follow-up refinement
 Initial 0.2.1 NAS acceptance: owner confirmed 12/12 checks. Show source format in hero, ALSA output in track details, and one emphasized player selector. Next: non-destructive search selection, current-queue shuffle, optimistic queue moves and drag/drop. Re-test after changes. Future lyrics and Czech AI translations on demand only, persistent reuse subject to source licensing; metadata enrichment before local touch UI.
+
+Queue expansion loads all entries in revision-checked pages of 200; default pagination remains. Shuffle permutes upcoming entries once on activation; disabling retains resulting order. Manual moves use serialized revision-checked writes. Expanded drag has no automatic edge scrolling yet.

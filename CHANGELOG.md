@@ -4,7 +4,8 @@
 - Compact Web Playback, SVG controls, smooth estimated progress and readable source/output formats.
 - Context tabs (artist, album, track, library); search can append or insert track, album or artist.
 - Distinguish unavailable MPD control from running ALSA audio. No audio/agent or protocol changes.
-- Browser/NAS hardware acceptance pending.
+- Initial NAS acceptance 12/12; follow-up: source-only hero, single player selector, non-destructive track selection, queue shuffle toggle, optimistic moves, pointer drag/drop and expandable queue.
+- Follow-up build/tests and practical acceptance pending; expanded queue performance and drag scrolling remain to be verified.
 
 ## 0.2.0 — 2026-12-20
 - Verified single-player Core, Linux Agent and web playback baseline.

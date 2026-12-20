@@ -71,7 +71,8 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
   const online=player.online&&now.online&&!error;
   const degraded=online&&now.mpd!=="ok";
   const moveDisabled=busy||!online||degraded||queueLoading;
-  const disabled=moveDisabled||moving;
+  const disabled=busy||!online||degraded||moving;
+  const queueDisabled=disabled||queueLoading;
 
   useEffect(()=>{let done=false;const generation=moveState.current.generation;if(moveState.current.active)return;setQueueLoading(true);loadQueue().then(q=>{
     if(!done&&!moveState.current.active&&generation===moveState.current.generation){showQueue(q);if(queuePage>0&&queuePage*size>=q.total)setQueuePage(Math.max(0,Math.ceil(q.total/size)-1));}
@@ -109,7 +110,7 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
 
   const changeTab=(next:Tab)=>{setTab(next);localStorage.setItem("resoneth.player.tab",next);record("panel."+next,"playback",player.id);};
   const send=(action:string,data:object={})=>run("transport."+action,async()=>{await api(base+"/transport","POST",{action,...data});setRefresh(n=>n+1);});
-  const update=async(body:object)=>{await api(base+"/queue","POST",{revision:queue.revision,...body});setRefresh(n=>n+1);};
+  const update=async(body:object)=>{if(queueLoading)throw Error("Fronta se načítá.");await api(base+"/queue","POST",{revision:queue.revision,...body});setRefresh(n=>n+1);};
   const moveTrack=(id:string|undefined,to:number)=>{
     const state=moveState.current,q=queueRef.current;
     if(!id||moveDisabled||state.settling)return;
@@ -154,7 +155,7 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
   const commitSeek=()=>{if(seek!==null){void send("seek",{position:seek}).finally(()=>setSeek(null));}};
   const format=outputFormat(now);
   const searchRow=(t:Track)=><div key={t.id} className="track-row">
-    <button className="track-main" disabled={disabled} title="Vložit jako následující skladbu" onClick={()=>add(t,"insert")}>
+    <button className="track-main" disabled={queueDisabled} title="Vložit jako následující skladbu" onClick={()=>add(t,"insert")}>
       <span className="index"><Icon name="list"/></span><span><b>{t.title}</b><small>{t.artist} · {t.album}</small></span>
     </button><span className="track-time">{clock(t.duration)}</span>
     <div className="row-actions"><button title="Přidat skladbu, album nebo interpreta" aria-label={"Přidat do fronty: "+t.title} disabled={disabled} onClick={()=>openSearchAdd(t)}><Icon name="plus"/></button></div>
@@ -180,7 +181,7 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
           <button className="play" title={playing?"Pauza":"Přehrát"} aria-label={playing?"Pauza":"Přehrát"} disabled={disabled||!track} onClick={()=>send(playing?"pause":"play")}><Icon name={playing?"pause":"play"}/></button>
           <button title="Další skladba" aria-label="Další skladba" disabled={disabled||now.cursor+1>=now.total} onClick={()=>send("next")}><Icon name="next"/></button>
           <button title="Zastavit" aria-label="Zastavit" disabled={disabled||!track} onClick={()=>send("stop")}><Icon name="stop"/></button>
-          <button title="Náhodné přehrávání fronty" aria-label="Náhodné přehrávání fronty" aria-pressed={queue.mode==="random"} className={queue.mode==="random"?"chosen":""} disabled={disabled||!queue.total} onClick={()=>run("queue.mode",()=>update({operation:"mode",mode:queue.mode==="random"?"sequential":"random"}))}><Icon name="shuffle"/></button>
+          <button title="Náhodné přehrávání fronty" aria-label="Náhodné přehrávání fronty" aria-pressed={queue.mode==="random"} className={queue.mode==="random"?"chosen":""} disabled={queueDisabled||!queue.total} onClick={()=>run("queue.mode",()=>update({operation:"mode",mode:queue.mode==="random"?"sequential":"random"}))}><Icon name="shuffle"/></button>
           <div className="spacer"/>{track&&<>
             <button title="Líbí" aria-label="Líbí" aria-pressed={track.preference===1} className={track.preference===1?"chosen":""} disabled={busy} onClick={()=>run("rating.like",()=>api("/tracks/"+track.id+"/preference","PUT",{value:track.preference===1?0:1}))}><Icon name="like"/></button>
             <button title="Nelíbí" aria-label="Nelíbí" aria-pressed={track.preference===-1} className={track.preference===-1?"chosen":""} disabled={busy} onClick={()=>run("rating.dislike",()=>api("/tracks/"+track.id+"/preference","PUT",{value:track.preference===-1?0:-1}))}><Icon name="dislike"/></button>
@@ -239,7 +240,7 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
         {!quick.track&&quick.addOnly&&<p>{quick.value}</p>}
         <label>Fronta<select value={operation} onChange={e=>setOperation(e.target.value)}>{!quick.addOnly&&<option value="replace">Nahradit</option>}<option value="insert">Vložit za aktuální skladbu</option><option value="append">Přidat na konec</option></select></label>
         {!quick.addOnly&&<><label>Režim<select value={mode} onChange={e=>setMode(e.target.value)}><option value="sequential">Sekvenční</option><option value="random">Náhodný</option></select></label><label className="check"><input type="checkbox" checked={start} onChange={e=>setStart(e.target.checked)}/>Spustit přehrávání ihned</label></>}
-        <div className="dialog-actions"><button type="button" disabled={busy} onClick={()=>{setQuick(null);record("queue.quick_cancel","playback",player.id);}}>Zrušit</button><button className="primary" disabled={disabled} type="submit">{quick.addOnly?"Přidat":"Potvrdit"}</button></div>
+        <div className="dialog-actions"><button type="button" disabled={busy} onClick={()=>{setQuick(null);record("queue.quick_cancel","playback",player.id);}}>Zrušit</button><button className="primary" disabled={queueDisabled} type="submit">{quick.addOnly?"Přidat":"Potvrdit"}</button></div>
       </form>
     </div>}
   </div>;
