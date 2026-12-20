@@ -13,3 +13,6 @@ Schváleno 2026-12-19. ARCHITECTURE.md je konsolidovaná specifikace; pozdějš�
 10. Název Resoneth a slogan schváleny; podobné ochranné známky Resonet (EU 018022375, překryv audio/software) a RESONETI (EU 019217705) znamenají potenciální riziko, nejde o právní clearance; nekomerční použití není automatická výjimka. Branding centralizovat pro případ přejmenování.
 
 Otevřené: MPD cache a přesná konfigurace, gapless/bit-perfect/DSD test, DR algoritmus a licence, DSD analýza, lossless heuristiky, touch toolkit, Windows backend, DB/protocol schema, update signing, bezpečnost LAN, SQLite záloha, přesná pravidla tagů a názvů. Pracovní hodnoty 128/256 MiB cache, 10/5 queue, 1.5s long press, telemetry intervals a výkonové cíle nejsou změřené ani neměnné.
+
+## 2026-12-20 — Stage 1 baseline
+Core indexes library exclusively; MPD uses local file URIs over Unix socket, no local index. 128 MB input cache accepted on Sokar. Separate audio/control/storage health; never restart MPD solely for control timeout while ALSA runs. Native MPD restores paused position; final Core restart policy unchanged. See docs/PLAYER_SETUP.md for verified results and limitations.

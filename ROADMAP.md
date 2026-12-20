@@ -1,7 +1,7 @@
 # Roadmap / plán vývoje
-Stav: pouze dokumentace. Každou etapu ověřit prakticky před přechodem dál. Nepředbíhat odložené funkce.
+Stav: Stage 1 ručně ověřena, instalační skripty čekají na akceptaci. Každou etapu ověřit prakticky před přechodem dál. Nepředbíhat odložené funkce.
 
-## 1 Audio Foundation — NEXT
+## 1 Audio Foundation — installer acceptance pending
 Čistá samostatná microSD, Raspberry Pi OS Lite, MPD, ALSA Allo Boss, SMB read-only. Zachovat původní Volumio SD nedotčenou. Zjistit skutečný OS/kernel/MPD a ověřit syntax konfigurace. Idempotentní instalační skript, dokumentace a základní diagnostika. Akceptace: FLAC běžné/hi-res bez zbytečné konverze, skutečný ALSA hw_params, DSD64 do PCM, gapless album, bez soft volume, stabilní playback, ověřit MPD input_cache a paměť, výpadek SMB/reconnect, restart bez autoplay. Neprovádět rozsáhlé benchmarky. Žádná závislost na Volumiu.
 ## 2 Core & Player
 FastAPI/SQLite, Docker Compose, persistent oddělený, registrace, WS, REST, Master Queue a krátká MPD queue, historie, restore, Web Playback. Základní index celé knihovny nutný pro standardní přehrávání. Akceptace: dlouhá fronta >100 a celá knihovna, rychlé stránkování, změny pořadí, refill, restart Core bez přerušení, outage dohrát/stop, restart Player čeká, transfer pozice, více než dvě zóny bez hardcodingu, deduplikace událostí.

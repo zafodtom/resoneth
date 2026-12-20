@@ -1,0 +1,27 @@
+playlist_directory "/var/lib/mpd/playlists"
+state_file "/var/lib/mpd/state"
+sticker_file "/var/lib/mpd/sticker.sql"
+user "mpd"
+bind_to_address "/run/mpd/socket"
+log_level "default"
+restore_paused "yes"
+audio_buffer_size "8192"
+replaygain "off"
+volume_normalization "no"
+audio_output {
+    type "alsa"
+    name "Resoneth - Allo Boss DAC"
+    device "hw:CARD=BossDAC,DEV=0"
+    mixer_type "none"
+    auto_resample "no"
+    auto_channels "no"
+    auto_format "no"
+    dop "no"
+}
+decoder {
+    plugin "wildmidi"
+    enabled "no"
+}
+input_cache {
+    size "128 MB"
+}

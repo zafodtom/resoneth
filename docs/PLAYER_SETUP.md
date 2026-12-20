@@ -1,0 +1,28 @@
+# Audio Foundation / instalace přehrávače
+Reference: Sokar, Pi 3B+ rev1.3, 32 GB test SD, Raspberry Pi OS Lite arm64 Debian 13.8, kernel 6.18.65+rpt-rpi-v8, MPD 0.24.4. Old Volumio SD preserved.
+
+## Install / instalace
+Dedicated fresh OS only; scripts modify boot config, fstab and MPD and stop playback. Copy source ZIP to Pi; no GitHub credentials needed. Update OS first. Run:
+```bash
+sudo bash scripts/install-player.sh //SERVER/SHARE USER
+sudo reboot
+```
+After reboot:
+```bash
+amixer -c BossDAC
+sudo amixer -c BossDAC sset Deemphasis off
+sudo alsactl store
+sudo bash scripts/check-player.sh
+export MPD_HOST=/run/mpd/socket
+```
+Verify digital/analogue gain 0 dB, no boost, no DSP. External amplifier controls volume. Credentials entered locally, root-only. Scripts preserve initial config backups, refuse conflicting storage entry. No automatic rollback. Installer is a candidate, not yet tested end-to-end. Do not run on existing production player without approval.
+
+## Verified manual baseline / ruční akceptace
+- Direct ALSA hw BossDAC, no mixer, no forced format, DoP off; MPD without music_directory/db_file/auto_update. Unix socket local file URI. No MPD TCP listener observed.
+- Core alone indexes library; player receives relative paths, resolves within mounted root and passes local file URI to MPD. Agent must validate paths and restrict socket access.
+- FLAC stereo 16/44.1 and 24-bit at 44.1/48/88.2/96/176.4/192/352.8/384 kHz matched ALSA hw_params; synthetic silence used for rate matrix. DSD64 decoded to S24_LE stereo 352.8 kHz. Four-channel 24/48 FLAC output stereo; downmix mechanism/quality not verified.
+- Gapless two local same-format files: continuous ALSA RUNNING, unchanged trigger_time and increasing frame counters. No physical listening or bitwise comparison yet.
+- 128 MB MPD input cache accepted, RSS increased about 42 MiB on album playback; available RAM about 676 MiB, swap zero. Exact prefetch and Linux cache contribution unknown.
+- Temporary SMB block: ALSA remained running across track boundary, control timed out and returned Invalid argument; recovered without MPD restart. CIFS logged 180-second response timeout. Exact block duration not measured. Agent must distinguish audio/control/storage health, avoid restarting active audio, use bounded asynchronous control calls. Consider echo_interval tuning later.
+- Reboot: 13 tracks retained, selected track 7 at 49 seconds paused, ALSA closed, NAS accessible, no failed units, 689 MiB available RAM. This is native MPD behavior; final Core policy remains first track from start on explicit Play, no autoplay.
+- Deferred: physical audio test, exact bit-perfect verification, long-term stability, power supply (historical undervoltage), DSI display missing after reboot and touch timeouts, Unix socket mode 0666, installer clean-install/re-run acceptance. Do not publish raw logs or private paths.

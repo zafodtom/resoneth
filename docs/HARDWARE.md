@@ -6,3 +6,6 @@ Observed in previous Volumio diagnostics; not verified on Resoneth. Private netw
 - Core reference Synology DS923+, Ryzen R1600 2C/4T, RAM capacity/config verify, Docker Container Manager, SMB library ~22.5k tracks / 1.6k albums / 1,389 hours at planning time, mostly FLAC/DSD. Source and persistent separate. 
 - Optional remote worker: Windows 10/11 workstation Xeon E5-2680 v4 14C/28T, 32GB RAM, Quadro K2200 4GB, CPU-first. No need permanent worker.
 - Hardware profiles configurable, not hardcoded names; generic ALSA/USB/headless possible later. No unused drivers started.
+
+## Resoneth reference test
+Sokar verified on separate 32 GB SD, Pi OS Lite arm64, 904 MiB usable RAM, MPD 0.24.4. DAC and SMB operational. DSI not detected after warm reboot; touch timeouts and historical undervoltage deferred. See PLAYER_SETUP.md.
