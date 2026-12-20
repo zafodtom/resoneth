@@ -1,9 +1,9 @@
 # Roadmap / plán vývoje
-Stav: Stage 1 vývojová akceptace dokončena na Sokaru; čistá automatizovaná instalace a poslech odloženy. Každou etapu ověřit prakticky před přechodem dál. Nepředbíhat odložené funkce.
+Stav: Stage 1 vývojová akceptace dokončena na Sokaru; čistá automatizovaná instalace odložena; poslech ověřen. Každou etapu ověřit prakticky před přechodem dál. Nepředbíhat odložené funkce.
 
 ## 1 Audio Foundation — development acceptance complete
 Čistá samostatná microSD, Raspberry Pi OS Lite, MPD, ALSA Allo Boss, SMB read-only. Zachovat původní Volumio SD nedotčenou. Zjistit skutečný OS/kernel/MPD a ověřit syntax konfigurace. Idempotentní instalační skript, dokumentace a základní diagnostika. Akceptace: FLAC běžné/hi-res bez zbytečné konverze, skutečný ALSA hw_params, DSD64 do PCM, gapless album, bez soft volume, stabilní playback, ověřit MPD input_cache a paměť, výpadek SMB/reconnect, restart bez autoplay. Neprovádět rozsáhlé benchmarky. Žádná závislost na Volumiu.
-## 2 Core & Player — development preview, acceptance pending
+## 2 Core & Player — single-player acceptance complete; multi-player pending
 FastAPI/SQLite, Docker Compose, persistent oddělený, registrace, WS, REST, Master Queue a krátká MPD queue, historie, restore, Web Playback. Základní index celé knihovny nutný pro standardní přehrávání. Akceptace: dlouhá fronta >100 a celá knihovna, rychlé stránkování, změny pořadí, refill, restart Core bez přerušení, outage dohrát/stop, restart Player čeká, transfer pozice, více než dvě zóny bez hardcodingu, deduplikace událostí.
 ## 3 GUI / hardware
 Schválené pořadí GUI: Web Playback → základní Web Studio (knihovna/config/devices) → vlastní Osiris LCD/GPIO → Sokar Touch → Windows Player → pokročilé Studio. Windows realizovat až po stabilním Linux/Core, neblokuje knihovnu a doporučování. Akceptace: landscape/portrait, Quick Play, URL player, CZ/EN, témata, analytics default off a export, krátký/dlouhý GPIO bez dvojí akce, dlouhý stisk při nedostupném Core nesmaže frontu, pád GUI nepřeruší hudbu. Windows backend ověřit samostatně.
