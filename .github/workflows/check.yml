@@ -22,3 +22,7 @@ jobs:
         working-directory: control
       - run: npm test && npm run build
         working-directory: control
+      - name: Studio browser smoke test
+        run: |
+          pip install 'playwright>=1.50,<2'
+          PYTHONPATH=. python tests/studio_browser.py

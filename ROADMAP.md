@@ -20,3 +20,7 @@ Centrální aktualizace, diagnostika ZIP, systemd recovery, Seth API, ověření
 Pracovní cíle, ne naměřené: Core ~300 MB, Osiris ~150 MB, Sokar ~220 MB bez audio cache; LAN control ~200ms, search ~100ms, player start ~30s, 100k tracks jako budoucí test. Měřit přiměřeně, nepřidávat složitost kvůli číslům.
 
 UI-009: measure manual transitions, optimize cursor updates, direct Agent selection, integrate safe fallback, then refine web timeline. Deploy only after ongoing stability acceptance.
+
+## Priorita / priority · 0.3.0-alpha.1
+Před lokálním GUI následuje [Library & Studio](docs/STUDIO_0.3.md). UI-009 prakticky přijato vlastníkem (6/6). Test MPD 0.25.2, opakovatelná instalace a uzavření 0.2.1 zůstávají otevřené.
+Studio prototype precedes dedicated hardware UI. Validate migration and restore on an isolated copy before any approved rollout.

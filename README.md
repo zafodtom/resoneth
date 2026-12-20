@@ -9,3 +9,5 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md), [DECISIONS.md](DECISIONS.md), [ROADMAP.
 Version 0.2.0: [Core and Player setup](docs/CORE_PLAYER.md). Single-player NAS integration accepted; see [acceptance results](docs/ACCEPTANCE_0.2.md). Stable single-player development baseline; multi-player acceptance pending.
 
 Development 0.2.1: [combined acceptance and MPD experiment](docs/ACCEPTANCE_0.2.1.md). Not yet released.
+
+Development prototype [0.3.0-alpha.1 · Library & Studio](docs/STUDIO_0.3.md). SQLite v2 migration on first start. Test with an isolated database copy only. / První spuštění migruje databázi, testovat na oddělené kopii.

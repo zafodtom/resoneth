@@ -3,7 +3,7 @@ import {createRoot} from "react-dom/client";
 import {api,record,type Player} from "./api";
 import {usePolling,type Action} from "./ui";
 import {Playback} from "./Playback";
-import {Studio} from "./Studio";
+const Studio=React.lazy(()=>import("./Studio"));
 import {Icon} from "./Icon";
 import "./style.css";
 function App(){
@@ -44,7 +44,7 @@ function App(){
 </span>
 <button aria-label="Zavřít" onClick={()=>setNotice("")}><Icon name="close"/></button>
 </div>}
-  {studio?<Studio run={run} busy={busy} players={players}/>:selected?<Playback key={selected.id} player={selected} players={players} run={run} busy={busy}/>:<section className="empty">
+  {studio?<React.Suspense fallback="Načítám Studio…"><Studio selected={selected} run={run} busy={busy} players={players}/></React.Suspense>:selected?<Playback key={selected.id} player={selected} players={players} run={run} busy={busy}/>:<section className="empty">
 <h1>Žádný přehrávač</h1>
 <p>Nejprve připojte Player Agent pomocí párovacího kódu ve Studiu.</p>
 <a className="primary" href="/studio">Otevřít Studio</a>

@@ -81,3 +81,7 @@ Selection transport returns enriched now-playing state (existing state fields re
 
 ## 0.2.1 — UI-009.6
 Final review: freeze displayed progress even when polling updates elapsed during a pending selection; use the latest observed session elapsed for explicit skip history and reject a stopped state before local selection. Remaining limitations: backward/outside-window transitions use legacy sync; natural MPD transitions are not atomic with command validation; real hardware and browser timing pending. No deployment until stability acceptance.
+
+## 0.3.0-alpha.1 · Library & Studio
+D-01 Album → Release → stávající skladba. D-02 interní katalog, soubory pouze pro čtení. D-03 hlavní žánr, podžánr a aliasy. D-04 nedostupnost místo mazání. D-05 zálohy Synology, kontrola konzistence před migrací. D-06 přepínatelné dlaždice a seznam, tabulka skladeb.
+Core owns the derived catalog. Keep v1 track IDs and playback protocol, with no tag writes, Agent changes or automatic deployment. See [prototype scope](docs/STUDIO_0.3.md).

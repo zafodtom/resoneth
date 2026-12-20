@@ -14,14 +14,16 @@ from .db import Store, uid
 from .library import scan, search
 from .models import Pair, QueueChange, Transport, Transfer, Preference, AnalyticsSetting, ActionEvent
 from .players import Players
+from .studio import studio_router, full_scan
 from protocol.messages import media_path, MAX_QUEUE, VERSION
 
-APP_VERSION="0.2.1"
+APP_VERSION="0.3.0-alpha.1"
 def create_app(db_path=None,music_root=None,web_root=None):
     store=Store(db_path or os.environ.get("RESONETH_DB","/data/resoneth.sqlite"))
     music=Path(music_root or os.environ.get("RESONETH_MUSIC","/music"))
     players=Players(store)
     app=FastAPI(title="Resoneth Core",version=APP_VERSION)
+    app.include_router(studio_router(store))
     app.state.store=store
     app.state.players=players
     app.state.scan_task=None
@@ -77,8 +79,8 @@ def create_app(db_path=None,music_root=None,web_root=None):
 
     @app.get("/api/v1/library/albums")
     def artist_albums(artist:str,offset:int=Query(0,ge=0),limit:int=Query(30,ge=1,le=200)):
-        total=store.one("SELECT count(*) n FROM (SELECT album,album_artist FROM tracks WHERE artist=? OR album_artist=? GROUP BY album,album_artist)",(artist,artist))["n"]
-        items=store.all("SELECT album,album_artist,count(*) tracks FROM tracks WHERE artist=? OR album_artist=? "
+        total=store.one("SELECT count(*) n FROM (SELECT album,album_artist FROM tracks WHERE (artist=? OR album_artist=?) AND id NOT IN (SELECT track_id FROM unavailable) GROUP BY album,album_artist)",(artist,artist))["n"]
+        items=store.all("SELECT album,album_artist,count(*) tracks FROM tracks WHERE (artist=? OR album_artist=?) AND id NOT IN (SELECT track_id FROM unavailable) "
                         "GROUP BY album,album_artist ORDER BY album COLLATE NOCASE,album_artist COLLATE NOCASE LIMIT ? OFFSET ?",(artist,artist,limit,offset))
         return {"total":total,"items":items}
 
@@ -93,7 +95,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
             raise HTTPException(409,"Scan already running")
         id=uid()
         store.execute("INSERT INTO jobs(id,state,started) VALUES(?,'running',?)",(id,time.time()))
-        app.state.scan_task=asyncio.create_task(asyncio.to_thread(scan,store,music,id))
+        app.state.scan_task=asyncio.create_task(asyncio.to_thread(scan,store,music,id,full=full_scan(store)))
         return {"id":id}
 
     @app.get("/api/v1/tracks/{id}/artwork")
@@ -229,7 +231,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
             else:
                 ids=body.track_ids
                 if body.scope!="selection":
-                    where=[]; args=[]
+                    where=["t.id NOT IN (SELECT track_id FROM unavailable)"]; args=[]
                     if body.scope=="artist":
                         where.append("(artist=? OR album_artist=?)");args.extend([body.value,body.value])
                     elif body.scope=="album":
@@ -247,7 +249,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
                     for i in range(0,len(ids),500):
                         chunk=ids[i:i+500]
                         valid.update(r["id"] for r in store.all(
-                            "SELECT id FROM tracks WHERE id IN ("+",".join("?" for _ in chunk)+")",chunk))
+                            "SELECT id FROM tracks WHERE id NOT IN (SELECT track_id FROM unavailable) AND id IN ("+",".join("?" for _ in chunk)+")",chunk))
                     if set(ids)!=valid: raise HTTPException(422,"Unknown track")
                     if body.mode=="random":
                         dislikes={r["track_id"] for r in store.all("SELECT track_id FROM preferences WHERE value=-1")}
