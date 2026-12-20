@@ -1,5 +1,5 @@
 # Technická specifikace / Architecture
-Stav: schválená koncepce, nikoli implementace. Číselné limity níže jsou pracovní návrhy, pokud není uvedeno jinak.
+Stav: schválená koncepce; Stage 1 verified, Stage 2 development preview (see docs/CORE_PLAYER.md). Číselné limity níže jsou pracovní návrhy, pokud není uvedeno jinak.
 
 ## Komponenty
 Core: modulární monolit Python/FastAPI, SQLite + FTS5, WAL na lokálním NAS volume, SQLAlchemy/Alembic kandidáti. React/TypeScript Control (Playback a Studio) v témže Docker kontejneru. Player Linux: standardní Raspberry Pi OS Lite, MPD, ALSA, lehký Python agent, samostatné služby LCD/touch/GPIO podle profilu. Worker: lokální background jobs, později volitelný vzdálený Windows worker. Windows Player později samostatný nativní klient (C#/.NET, libmpv kandidát, WASAPI shared/exclusive; ověřit backend). Žádné dekódování ani streaming audia přes Core. Player čte původní soubory přímo z NAS přes SMB/CIFS read-only. Core může po schválení zapisovat. Worker read-only. Počet zařízení dynamický, žádné pevné omezení na dvě.

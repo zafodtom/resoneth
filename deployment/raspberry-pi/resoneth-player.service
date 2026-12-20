@@ -1,0 +1,27 @@
+[Unit]
+Description=Resoneth Linux Player Agent
+After=network.target mpd.service
+Wants=mpd.service
+ConditionPathExists=/var/lib/resoneth-player/config.json
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=resoneth
+Group=resoneth
+SupplementaryGroups=audio
+StateDirectory=resoneth-player
+StateDirectoryMode=0700
+WorkingDirectory=/opt/resoneth-player
+ExecStart=/opt/resoneth-player/.venv/bin/python -m resoneth_player run
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

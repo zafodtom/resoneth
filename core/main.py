@@ -1,0 +1,350 @@
+import asyncio
+import csv
+import io
+import ipaddress
+import os
+import random
+import sqlite3
+import time
+from pathlib import Path
+from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from .db import Store, uid
+from .library import scan, search
+from .models import Pair, QueueChange, Transport, Transfer, Preference, AnalyticsSetting, ActionEvent
+from .players import Players
+from protocol.messages import media_path, MAX_QUEUE, VERSION
+
+APP_VERSION="0.2.0-dev"
+def create_app(db_path=None,music_root=None,web_root=None):
+    store=Store(db_path or os.environ.get("RESONETH_DB","/data/resoneth.sqlite"))
+    music=Path(music_root or os.environ.get("RESONETH_MUSIC","/music"))
+    players=Players(store)
+    app=FastAPI(title="Resoneth Core",version=APP_VERSION)
+    app.state.store=store
+    app.state.players=players
+    app.state.scan_task=None
+    pair_attempts=[]
+
+    def host_allowed(host):
+        configured=os.environ.get("RESONETH_ALLOWED_HOSTS","")
+        if configured:
+            return host in [h.strip() for h in configured.split(",")]
+        # Prevent browser DNS-rebinding to arbitrary Internet hostnames.
+        from urllib.parse import urlsplit
+        try:
+            name=urlsplit("//"+host).hostname or ""
+            try:
+                addr=ipaddress.ip_address(name)
+                return addr.is_private or addr.is_loopback or addr.is_link_local
+            except ValueError:
+                return bool(name and "." not in name and all(c.isalnum() or c=="-" for c in name))
+        except ValueError:
+            return False
+
+    @app.middleware("http")
+    async def lan_guard(request:Request,call_next):
+        origin=request.headers.get("origin")
+        expected=f"{request.url.scheme}://{request.headers.get('host','')}"
+        if origin and origin!=expected:
+            return JSONResponse({"detail":"Cross-origin access denied"},403)
+        if request.method not in ("GET","HEAD","OPTIONS"):
+            if request.headers.get("x-resoneth")!="1":
+                return JSONResponse({"detail":"Missing Resoneth request header"},403)
+            if not request.headers.get("content-type","").startswith("application/json"):
+                return JSONResponse({"detail":"JSON required"},415)
+        if not host_allowed(request.headers.get("host","")):
+            return JSONResponse({"detail":"Unrecognized host"},403)
+        return await call_next(request)
+
+    def device(key):
+        d=store.device(key)
+        if not d: raise HTTPException(404,"Unknown player")
+        return d
+
+    def queue_response(id,offset=0,limit=100):
+        return store.queue(id,offset,limit)
+
+    @app.get("/api/v1/health")
+    def health():
+        return {"status":"ok","version":APP_VERSION,"protocol":VERSION}
+
+    @app.get("/api/v1/library")
+    def library(q:str=Query("",max_length=200),offset:int=Query(0,ge=0),limit:int=Query(40,ge=1,le=200),
+                artist:str|None=None,album:str|None=None,genre:str|None=None):
+        return search(store,q,offset,limit,artist,album,genre)
+
+    @app.get("/api/v1/library/summary")
+    def library_summary():
+        return {**store.one("SELECT count(*) tracks,count(DISTINCT album_artist) artists FROM tracks"),
+                "scan":store.one("SELECT * FROM jobs ORDER BY started DESC LIMIT 1")}
+
+    @app.post("/api/v1/library/scan",status_code=202)
+    async def start_scan():
+        if app.state.scan_task and not app.state.scan_task.done():
+            raise HTTPException(409,"Scan already running")
+        id=uid()
+        store.execute("INSERT INTO jobs(id,state,started) VALUES(?,'running',?)",(id,time.time()))
+        app.state.scan_task=asyncio.create_task(asyncio.to_thread(scan,store,music,id))
+        return {"id":id}
+
+    @app.get("/api/v1/tracks/{id}/artwork")
+    def artwork(id:str):
+        row=store.one("SELECT artwork,path,mtime_ns FROM tracks WHERE id=?",(id,))
+        if not row:
+            raise HTTPException(404,"No artwork")
+        try:
+            if row["artwork"]:
+                path=media_path(music,row["artwork"])
+                if path.suffix.lower() not in (".jpg",".jpeg",".png",".webp"):
+                    raise ValueError()
+                return FileResponse(path,headers={"Cache-Control":"private, max-age=3600"})
+            # Embedded artwork is loaded on demand, not during the initial scan.
+            import mutagen
+            audio=mutagen.File(media_path(music,row["path"]))
+            pictures=getattr(audio,"pictures",[])
+            if not pictures and audio and audio.tags:
+                pictures=[v for k,v in audio.tags.items() if str(k).startswith("APIC")]
+            if pictures:
+                pic=pictures[0]
+                if pic.mime in ("image/jpeg","image/png","image/webp") and len(pic.data)<=16*1024*1024:
+                    return Response(pic.data,media_type=pic.mime,headers={"Cache-Control":"private, max-age=3600"})
+        except Exception:
+            pass
+        raise HTTPException(404,"No artwork")
+
+    @app.put("/api/v1/tracks/{id}/preference")
+    def preference(id:str,body:Preference):
+        if not store.one("SELECT id FROM tracks WHERE id=?",(id,)):
+            raise HTTPException(404,"Unknown track")
+        if body.value==0:
+            store.execute("DELETE FROM preferences WHERE track_id=?",(id,))
+        else:
+            store.execute("INSERT INTO preferences VALUES(?,?) ON CONFLICT(track_id) DO UPDATE SET value=excluded.value",(id,body.value))
+        return {"value":body.value}
+
+    @app.get("/api/v1/players")
+    def list_players():
+        return [{**d,**players.status(d["id"])} for d in store.all("SELECT id,slug,name,created FROM devices ORDER BY name")]
+
+    @app.post("/api/v1/players/pairing-code")
+    async def code():
+        return players.issue_code()
+
+    @app.post("/api/v1/players/pair")
+    async def pair(body:Pair):
+        now=time.monotonic()
+        pair_attempts[:]=[t for t in pair_attempts if t>now-60]
+        if len(pair_attempts)>=20:
+            raise HTTPException(429,"Pairing busy; try again in a minute")
+        pair_attempts.append(now)
+        return players.pair(body.code,body.name.strip() or "Player")
+
+    @app.websocket("/ws/v1/players/{id}")
+    async def player_ws(ws:WebSocket,id:str):
+        if not host_allowed(ws.headers.get("host","")):
+            await ws.close(code=1008)
+            return
+        try:
+            await players.serve(ws,id)
+        except WebSocketDisconnect:
+            pass
+
+    @app.get("/api/v1/players/{key}/status")
+    def status(key:str):
+        d=device(key); s=players.status(d["id"])
+        q=store.queue(d["id"],0,0)
+        return {**d,**s,"queue_revision":q["revision"],"queue_total":q["total"],"cursor":q["cursor"],"mode":q["mode"]}
+
+    @app.get("/api/v1/players/{key}/now-playing")
+    def now_playing(key:str):
+        d=device(key); s=players.status(d["id"])
+        q=store.queue(d["id"],0,0)
+        item=store.queue(d["id"],q["cursor"],1)["items"]
+        track=item[0] if item else None
+        if track:
+            p=store.one("SELECT value FROM preferences WHERE track_id=?",(track["id"],))
+            track["preference"]=p["value"] if p else 0
+        return {**s,"track":track,"cursor":q["cursor"],"total":q["total"],"mode":q["mode"]}
+
+    @app.get("/api/v1/players/{key}/queue")
+    def queue(key:str,offset:int=Query(0,ge=0),limit:int=Query(50,ge=1,le=200)):
+        return queue_response(device(key)["id"],offset,limit)
+
+    @app.post("/api/v1/players/{key}/queue")
+    async def change_queue(key:str,body:QueueChange):
+        id=device(key)["id"]
+        async with players.lock(id):
+            conn=players.get(id)
+            q=store.queue(id,0,0)
+            if q["revision"]!=body.revision:
+                raise HTTPException(409,"Queue changed; reload")
+            entries=store.entries(id)
+            cursor=q["cursor"]
+            if body.operation=="clear":
+                new=[];cursor=0
+            elif body.operation=="move":
+                index=next((i for i,e in enumerate(entries) if e[0]==body.move_id),-1)
+                if body.move_to is None or index<=cursor or not cursor<body.move_to<len(entries):
+                    raise HTTPException(422,"Only upcoming entries can be moved")
+                new=entries.copy()
+                new.insert(body.move_to,new.pop(index))
+            elif body.operation=="reorder":
+                by_id=dict(entries)
+                if len(body.entry_ids)!=len(entries) or set(body.entry_ids)!=set(by_id):
+                    raise HTTPException(422,"Reorder must contain every existing entry exactly once")
+                new=[(e,by_id[e]) for e in body.entry_ids]
+                # Current and completed prefix immutable until next explicit replace.
+                if new[:cursor+1]!=entries[:cursor+1]:
+                    raise HTTPException(409,"Cannot move current or completed entries")
+            else:
+                ids=body.track_ids
+                if body.scope!="selection":
+                    where=[]; args=[]
+                    if body.scope=="artist":
+                        where.append("album_artist=?");args.append(body.value)
+                    elif body.scope=="album":
+                        where.extend(["album=?","album_artist=?"]);args.extend([body.value,body.album_artist])
+                    elif body.scope=="genre":
+                        where.append("genre=?");args.append(body.value)
+                    if body.mode=="random": where.append("COALESCE(p.value,0)!=-1")
+                    rows=store.all("SELECT t.id FROM tracks t LEFT JOIN preferences p ON p.track_id=t.id"+
+                        (" WHERE "+" AND ".join(where) if where else "")+
+                        " ORDER BY album_artist,album,disc,track,path LIMIT ?",[*args,MAX_QUEUE+1])
+                    ids=[r["id"] for r in rows]
+                else:
+                    # Validate in batches rather than one query per track.
+                    valid=set()
+                    for i in range(0,len(ids),500):
+                        chunk=ids[i:i+500]
+                        valid.update(r["id"] for r in store.all(
+                            "SELECT id FROM tracks WHERE id IN ("+",".join("?" for _ in chunk)+")",chunk))
+                    if set(ids)!=valid: raise HTTPException(422,"Unknown track")
+                    if body.mode=="random":
+                        dislikes={r["track_id"] for r in store.all("SELECT track_id FROM preferences WHERE value=-1")}
+                        ids=[t for t in ids if t not in dislikes]
+                if body.mode=="random": random.shuffle(ids)
+                additions=[(uid(),t) for t in ids]
+                if not additions: raise HTTPException(422,"No eligible tracks")
+                if body.operation=="replace": new=additions; cursor=0
+                elif body.operation=="append": new=entries+additions
+                else: new=entries[:cursor+1]+additions+entries[cursor+1:]
+            if len(new)>MAX_QUEUE:
+                raise HTTPException(422,"Queue too large")
+            try:
+                revision=store.revise_queue(id,q["revision"],new,cursor,
+                   body.mode if body.operation=="replace" else q["mode"],
+                   {"scope":body.scope,"value":body.value,"album_artist":body.album_artist} if body.operation=="replace" else q["context"])
+            except (ValueError,sqlite3.IntegrityError) as exc:
+                raise HTTPException(409,"Queue changed; reload") from exc
+            await players.sync(conn,preserve_current=body.operation in ("append","insert","move","reorder"))
+            if body.start and new:
+                await conn.request("play")
+            return queue_response(id)
+
+    @app.post("/api/v1/players/{key}/transport")
+    async def transport(key:str,body:Transport):
+        id=device(key)["id"]
+        async with players.lock(id):
+            conn=players.get(id)
+            if body.action=="select" or body.action in ("next","previous"):
+                q=store.queue(id,0,0)
+                if body.action=="select":
+                    row=store.one("SELECT position FROM queue_entries WHERE device_id=? AND id=?",(id,body.entry_id))
+                else:
+                    actual=await conn.request("snapshot")
+                    if actual.get("revision")!=q["revision"]:
+                        raise HTTPException(409,"Queue is not synchronized")
+                    q=store.queue(id,0,0)
+                    current=store.one("SELECT position FROM queue_entries WHERE device_id=? AND id=?",(id,actual.get("entry_id")))
+                    pos=(current["position"] if current else q["cursor"])+(1 if body.action=="next" else -1)
+                    row={"position":pos} if 0<=pos<q["total"] else None
+                    if not row: raise HTTPException(409,"End of queue" if body.action=="next" else "Beginning of queue")
+                if not row: raise HTTPException(404,"Unknown queue entry")
+                q=store.queue(id,0,0)
+                # Select makes a new revision to permit moving backwards or outside the local window.
+                store.revise_queue(id,q["revision"],store.entries(id),row["position"],q["mode"],q["context"])
+                await players.sync(conn,reason="skip" if body.action in ("next","previous") else "change")
+                return await conn.request("play")
+            if body.action=="seek" and body.position is None:
+                raise HTTPException(422,"Position required")
+            if body.action=="play":
+                q=store.queue(id,0,0)
+                if not q["total"]: raise HTTPException(409,"Queue empty")
+                if conn.state.get("revision")!=q["revision"]:
+                    await players.sync(conn)
+            return await conn.request(body.action,position=body.position)
+
+    @app.post("/api/v1/players/{key}/transfer")
+    async def transfer(key:str,body:Transfer):
+        source=device(key)["id"]; target=device(body.target_id)["id"]
+        if source==target: raise HTTPException(422,"Choose a different player")
+        first,second=sorted((source,target))
+        async with players.lock(first),players.lock(second):
+            src=players.get(source); dst=players.get(target)
+            state=await src.request("snapshot")
+            q=store.queue(source,0,0)
+            if state.get("mpd")!="ok" or state.get("revision")!=q["revision"] or not state.get("entry_id") or state.get("state") not in ("play","pause"):
+                raise HTTPException(409,"Source state not synchronized")
+            row=store.one("SELECT position FROM queue_entries WHERE device_id=? AND id=?",(source,state["entry_id"]))
+            if not row: raise HTTPException(409,"No source track")
+            target_state=await dst.request("snapshot")
+            if target_state.get("mpd")!="ok": raise HTTPException(503,"Target MPD unavailable")
+            if target_state.get("state") in ("play","pause"):
+                raise HTTPException(409,"Stop target before replacing its queue")
+            entries=store.entries(source)[row["position"]:]
+            target_q=store.queue(target,0,0)
+            store.revise_queue(target,target_q["revision"],[(uid(),t) for _,t in entries],0,q["mode"],q["context"])
+            await players.sync(dst)
+            # Pause first to capture a stable point without resuming on failure.
+            confirmed=await src.request("hold")
+            if confirmed.get("entry_id")!=state["entry_id"]:
+                raise HTTPException(409,"Source advanced during transfer; source paused, retry")
+            await src.request("stop")
+            await dst.request("resume_at",position=confirmed.get("elapsed",0),playing=state.get("state")=="play")
+            return {"ok":True}
+
+    @app.get("/api/v1/history")
+    def history(limit:int=Query(50,ge=1,le=200),offset:int=Query(0,ge=0)):
+        return store.all("""SELECT h.*,t.title,t.artist,t.album,d.name player FROM history h
+            JOIN tracks t ON h.track_id=t.id JOIN devices d ON h.device_id=d.id
+            ORDER BY ended DESC LIMIT ? OFFSET ?""",(limit,offset))
+
+    def analytics_enabled():
+        row=store.one("SELECT value FROM settings WHERE key='analytics'")
+        return bool(row and row["value"]=="1")
+    @app.get("/api/v1/analytics")
+    def analytics(): return {"enabled":analytics_enabled()}
+    @app.put("/api/v1/analytics")
+    def analytics_toggle(body:AnalyticsSetting):
+        store.execute("INSERT INTO settings VALUES('analytics',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                      ("1" if body.enabled else "0",))
+        return {"enabled":body.enabled}
+    @app.post("/api/v1/analytics/events")
+    def analytics_events(body:list[ActionEvent]):
+        if not analytics_enabled(): return {"stored":0}
+        if len(body)>100: raise HTTPException(422,"Batch too large")
+        with store.connect() as c:
+            c.executemany("INSERT OR IGNORE INTO analytics VALUES(?,?,?,?,?,?,?,?)",
+                ((e.id,e.timestamp,e.client_id,e.session_id,e.player_id,e.action,e.screen,e.ui_version) for e in body))
+        return {"stored":len(body)}
+    @app.get("/api/v1/analytics/export")
+    def analytics_export():
+        out=io.StringIO(); rows=store.all("SELECT * FROM analytics ORDER BY timestamp")
+        w=csv.writer(out); w.writerow(["id","timestamp","client_id","session_id","player_id","action","screen","ui_version"])
+        # Text columns are client supplied; avoid spreadsheet formula injection.
+        w.writerows([[("'"+v if isinstance(v,str) and v.startswith(("=","+","-","@","\t","\r")) else v) for v in row.values()] for row in rows])
+        return Response(out.getvalue(),media_type="text/csv",headers={"Content-Disposition":"attachment; filename=resoneth-analytics.csv"})
+    @app.delete("/api/v1/analytics")
+    def analytics_delete():
+        return {"deleted":store.execute("DELETE FROM analytics")}
+
+    web=Path(web_root or os.environ.get("RESONETH_WEB","/app/control/dist"))
+    if (web/"index.html").is_file():
+        app.mount("/assets",StaticFiles(directory=web/"assets"),name="assets")
+        @app.get("/")
+        @app.get("/playback")
+        @app.get("/studio")
+        def ui(): return FileResponse(web/"index.html")
+    return app

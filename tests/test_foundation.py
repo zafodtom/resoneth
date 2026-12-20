@@ -1,0 +1,331 @@
+import asyncio
+import json
+import socket
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+import httpx
+import uvicorn
+from fastapi.testclient import TestClient
+
+from core.db import Store, uid
+from core.library import FIELDS, scan, search
+from core.main import create_app
+from protocol.messages import media_path, relative_path, WINDOW
+from resoneth_player.agent import Agent
+from resoneth_player.mpd import quote, MPDError, MPD
+
+HEADERS={"X-Resoneth":"1"}
+
+def seed(store,root,count=15):
+    ids=[]
+    for i in range(count):
+        id=uid();ids.append(id)
+        file=Path(root)/f"file {i:03}.flac";file.write_bytes(b"fixture")
+        data=dict(id=id,path=file.name,title=f"Track {i:03}",artist="Žluťoučký",album="Test",
+            album_artist="Žluťoučký",genre="Rock",disc=1,track=i+1,duration=120,
+            sample_rate=44100,bits=16,channels=2,codec="FLAC",mtime_ns=file.stat().st_mtime_ns,size=7)
+        store.execute("INSERT INTO tracks("+",".join(FIELDS)+") VALUES ("+",".join("?" for _ in FIELDS)+")",
+                      tuple(data.get(f) for f in FIELDS))
+    return ids
+
+class FakeMPD:
+    def __init__(self):
+        self.items=[]; self.current=None; self.state="stop"; self.elapsed=0; self.seq=0
+        self.commands=[];self.fail=False
+    async def status(self):
+        if self.fail: raise MPDError("MPD unavailable")
+        result={"state":self.state,"elapsed":str(self.elapsed),"duration":"120","playlistlength":str(len(self.items))}
+        if self.current is not None: result["songid"]=self.current
+        return result
+    async def playlist(self): return [dict(e) for e in self.items]
+    async def call(self,cmd,*args,**kwargs):
+        if self.fail: raise MPDError("MPD unavailable")
+        self.commands.append((cmd,args))
+        if cmd=="addid":
+            self.seq+=1
+            id=str(self.seq);self.items.append({"Id":id,"file":args[0]})
+            return ["Id: "+id]
+        if cmd=="deleteid": self.items=[e for e in self.items if e["Id"]!=args[0]]
+        elif cmd=="clear": self.items=[];self.current=None
+        elif cmd=="stop": self.state="stop";self.elapsed=0
+        elif cmd=="playid": self.current=str(args[0]);self.state="play";self.elapsed=0
+        elif cmd=="pause": self.state="pause" if args[0]==1 else "play"
+        elif cmd=="seekcur": self.elapsed=float(args[0])
+        return []
+    def advance(self):
+        pos=next(i for i,e in enumerate(self.items) if e["Id"]==self.current)
+        if pos+1<len(self.items):
+            self.current=self.items[pos+1]["Id"];self.elapsed=0
+        else:self.state="stop";self.elapsed=120
+
+class StoreTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.root=Path(self.temp.name)
+        self.store=Store(self.root/"db.sqlite")
+    def tearDown(self): self.temp.cleanup()
+    def test_unicode_fts_and_incremental_scan_retains_catalog(self):
+        music=self.root/"music";music.mkdir()
+        (music/"test.flac").write_bytes(b"test")
+        def tags(file,path):
+            return dict(title="Příliš žluťoučký kůň",artist="Čech",album="Album",album_artist="Čech",genre="Rock",
+                        disc=1,track=1,duration=2,sample_rate=48000,bits=24,channels=2,codec="FLAC",dr="12")
+        job=uid();self.store.execute("INSERT INTO jobs(id,state,started) VALUES(?,'running',?)",(job,time.time()))
+        scan(self.store,music,job,tags)
+        found=search(self.store,"prilis zlutoucky",0,10)
+        self.assertEqual(found["total"],1)
+        id=found["items"][0]["id"]
+        (music/"test.flac").write_bytes(b"changed")
+        scan(self.store,music,job,tags)
+        self.assertEqual(search(self.store,"",0,10)["items"][0]["id"],id)
+        scan(self.store,music,job,lambda *_: self.fail("unchanged file reread"))
+        self.assertEqual(self.store.one("SELECT changed FROM jobs WHERE id=?",(job,))["changed"],0)
+        scan(self.store,music/"unavailable",job,tags)
+        self.assertEqual(search(self.store,"",0,10)["total"],1)
+    def test_path_guard(self):
+        for value in ("../file","/tmp/file","a/../b","a//b","a\\b","a\nfile",""):
+            with self.assertRaises(ValueError): relative_path(value)
+        (self.root/"music").mkdir()
+        (self.root/"outside").write_text("x")
+        (self.root/"music"/"escape").symlink_to(self.root/"outside")
+        with self.assertRaises(ValueError): media_path(self.root/"music","escape")
+        self.assertEqual(quote('a"b\\c'),'"a\\"b\\\\c"')
+    def test_queue_revision_pagination_and_history_dedup(self):
+        ids=seed(self.store,self.root,120)
+        id=uid()
+        self.store.execute("INSERT INTO devices VALUES(?,?,?,?,?)",(id,"test","Test","hash",time.time()))
+        self.store.execute("INSERT INTO queues(device_id) VALUES(?)",(id,))
+        entries=[(uid(),t) for t in ids]
+        self.assertEqual(self.store.revise_queue(id,0,entries),1)
+        self.assertEqual(self.store.queue(id,100,10)["total"],120)
+        self.assertEqual(len(self.store.queue(id,100,10)["items"]),10)
+        with self.assertRaises(ValueError): self.store.revise_queue(id,0,[])
+        self.store.set_cursor(id,0,entries[3][0])
+        self.assertEqual(self.store.queue(id,0,0)["cursor"],0)
+        self.store.set_cursor(id,1,entries[3][0])
+        self.assertEqual(self.store.queue(id,0,0)["cursor"],3)
+        event=dict(id=uid(),entry_id=entries[3][0],track_id=ids[3],revision=1,started=10,ended=20,elapsed=10,duration=120,reason="skip")
+        self.store.record_event(id,event);self.store.record_event(id,event)
+        self.assertEqual(len(self.store.all("SELECT * FROM history")),1)
+
+class APITests(unittest.TestCase):
+    def test_pairing_write_guard_and_analytics(self):
+        with tempfile.TemporaryDirectory() as t:
+            app=create_app(Path(t)/"db.sqlite",t)
+            with TestClient(app) as c:
+                self.assertEqual(c.post("/api/v1/players/pairing-code",json={}).status_code,403)
+                self.assertEqual(c.post("/api/v1/players/pairing-code",json={},headers={**HEADERS,"Origin":"http://other.invalid"}).status_code,403)
+                self.assertEqual(c.get("/api/v1/health",headers={"Host":"rebind.example.com"}).status_code,403)
+                code=c.post("/api/v1/players/pairing-code",json={},headers=HEADERS).json()["code"]
+                p=c.post("/api/v1/players/pair",json={"code":code,"name":"Zone"},headers=HEADERS).json()
+                self.assertEqual(c.post("/api/v1/players/pair",json={"code":code,"name":"Again"},headers=HEADERS).status_code,403)
+                self.assertNotIn("token",c.get("/api/v1/players").json()[0])
+                self.assertNotEqual(app.state.store.one("SELECT token_hash FROM devices")["token_hash"],p["token"])
+                self.assertFalse(c.get("/api/v1/analytics").json()["enabled"])
+                self.assertEqual(c.post("/api/v1/analytics/events",json=[],headers=HEADERS).json()["stored"],0)
+                self.assertEqual(c.post("/api/v1/players/"+p["id"]+"/transport",json={"action":"play"},headers=HEADERS).status_code,409)
+
+class AgentTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.temp=tempfile.TemporaryDirectory();self.root=Path(self.temp.name)
+        self.mpd=FakeMPD();self.agent=Agent({"music_root":str(self.root)},self.root/"state",self.mpd)
+        self.entries=[]
+        for i in range(20):
+            filename=f"{i}.flac";(self.root/filename).write_bytes(b"music")
+            self.entries.append({"entry_id":uid(),"track_id":uid(),"path":filename,"position":i})
+    async def asyncTearDown(self):self.temp.cleanup()
+    async def command(self,action,**kw):
+        ack=await self.agent.command({"id":uid(),"action":action,**kw})
+        self.assertTrue(ack["ok"],ack)
+        return ack["result"]
+    async def test_window_refill_reconnect_no_clear_and_outage(self):
+        await self.command("sync",revision=1,items=self.entries[:WINDOW])
+        await self.command("play")
+        for _ in range(6):
+            self.mpd.elapsed=119;await self.agent.observe();self.mpd.advance();await self.agent.observe()
+        active=self.mpd.current;clears=self.mpd.commands.count(("clear",()))
+        await self.command("sync",revision=1,items=self.entries[6:17])
+        self.assertEqual(self.mpd.current,active)
+        self.assertEqual(self.mpd.state,"play")
+        self.assertEqual(len(self.mpd.items),WINDOW)
+        self.assertEqual(self.mpd.commands.count(("clear",())),clears)
+        self.assertEqual(len(self.agent.data["events"]),6)
+        await self.command("sync",revision=1,items=self.entries[6:17])
+        self.assertEqual(self.mpd.commands.count(("clear",())),clears)
+        # Agent process restart on same host boot does not interrupt playback.
+        other=Agent(self.agent.config,self.root/"state",self.mpd)
+        self.assertEqual((await other.observe())["state"],"play")
+        self.mpd.fail=True
+        state=await other.observe()
+        self.assertEqual(state["mpd"],"unavailable")
+        self.assertEqual(self.mpd.state,"play")
+        self.mpd.fail=False
+        # Core outage: no more refills, only remaining local entries play.
+        for _ in range(11): self.mpd.advance() if self.mpd.state=="play" else None
+        self.assertEqual(self.mpd.state,"stop")
+    async def test_new_boot_waits_and_starts_at_zero(self):
+        await self.command("sync",revision=1,items=self.entries[:WINDOW])
+        await self.command("play")
+        self.mpd.elapsed=42;self.mpd.state="pause"
+        other=Agent(self.agent.config,self.root/"state",self.mpd)
+        other.boot="simulated-new-boot";other.boot_pending=True
+        result=await other.observe()
+        self.assertEqual(result["state"],"stop")
+        self.assertEqual(result["elapsed"],0)
+        ack=await other.command({"id":uid(),"action":"play"})
+        self.assertTrue(ack["ok"])
+        self.assertEqual(self.mpd.elapsed,0)
+    async def test_mpd_stream_command_timeout(self):
+        path=self.root/"mpd.sock"
+        captured=[]
+        async def handler(reader,writer):
+            writer.write(b"OK MPD 0.24.4\n")
+            await writer.drain()
+            cmd=(await reader.readline()).decode()
+            captured.append(cmd)
+            if cmd.startswith("addid "): writer.write(b"Id: 7\nOK\n")
+            else: await asyncio.sleep(.2)
+            await writer.drain()
+            writer.close()
+        from unittest.mock import patch
+        # Some CI sandboxes deny AF_UNIX; exercise the same protocol via a real TCP stream there.
+        try:
+            server=await asyncio.start_unix_server(handler,path)
+            from contextlib import nullcontext
+            transport=nullcontext()
+        except PermissionError:
+            server=await asyncio.start_server(handler,"127.0.0.1",0)
+            port=server.sockets[0].getsockname()[1]
+            async def through_tcp(_path,limit):
+                return await asyncio.open_connection("127.0.0.1",port,limit=limit)
+            transport=patch("asyncio.open_unix_connection",through_tcp)
+        async with server:
+            with transport:
+                mpd=MPD(str(path),timeout=.05)
+                self.assertEqual(await mpd.call("addid",'file:///test "name".flac'),["Id: 7"])
+                self.assertEqual(captured[0], 'addid "file:///test '+chr(92)+'"name'+chr(92)+'".flac"'+chr(10))
+                with self.assertRaises(MPDError): await mpd.status()
+            await asyncio.sleep(.2)
+
+    async def test_validation_before_clear_and_idempotent_command(self):
+        await self.command("sync",revision=1,items=self.entries[:WINDOW])
+        await self.command("play")
+        bad={**self.entries[0],"entry_id":uid(),"path":"../escape"}
+        ack=await self.agent.command({"id":uid(),"action":"sync","revision":2,"items":[bad]})
+        self.assertFalse(ack["ok"]); self.assertEqual(self.mpd.state,"play")
+        cmd={"id":uid(),"action":"seek","position":10}
+        first=await self.agent.command(cmd)
+        self.mpd.elapsed=20
+        self.assertEqual(await self.agent.command(cmd),first)
+        self.assertEqual(self.mpd.elapsed,20)
+
+class IntegrationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_real_rest_websocket_queue_refill_and_core_restart(self):
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t);music=root/"music";music.mkdir()
+            app=create_app(root/"db.sqlite",music)
+            ids=seed(app.state.store,music,120)
+            sock=socket.socket();sock.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);sock.bind(("127.0.0.1",0));sock.listen()
+            port=sock.getsockname()[1]
+            server=uvicorn.Server(uvicorn.Config(app,log_level="error",lifespan="off"))
+            task=asyncio.create_task(server.serve(sockets=[sock]))
+            agent_task=None
+            target_task=None
+            async def until(fn,timeout=12):
+                end=time.monotonic()+timeout
+                while time.monotonic()<end:
+                    if await fn(): return
+                    await asyncio.sleep(.1)
+                self.fail("Condition did not become true")
+            async def started():return server.started
+            try:
+                await until(started)
+                url=f"http://127.0.0.1:{port}"
+                async with httpx.AsyncClient(base_url=url,headers=HEADERS,timeout=30,trust_env=False) as c:
+                    code=(await c.post("/api/v1/players/pairing-code",json={})).json()["code"]
+                    p=(await c.post("/api/v1/players/pair",json={"code":code,"name":"Test"})).json()
+                    path="/api/v1/players/"+p["id"]
+                    mpd=FakeMPD()
+                    agent=Agent({**p,"core_url":url,"music_root":str(music)},root/"agent",mpd)
+                    agent_task=asyncio.create_task(agent.connect())
+                    async def ready():
+                        result=(await c.get(path+"/status")).json()
+                        return result.get("mpd")=="ok" and result.get("revision")==0
+                    await until(ready)
+                    response=await c.post(path+"/queue",json={"revision":0,"track_ids":ids,"start":True})
+                    self.assertEqual(response.status_code,200,response.text)
+                    self.assertEqual(response.json()["total"],120)
+                    self.assertEqual(len(mpd.items),WINDOW)
+                    self.assertEqual(mpd.state,"play")
+                    for _ in range(6):
+                        mpd.elapsed=119;await agent.observe();mpd.advance();await agent.observe()
+                    async def refilled():
+                        return len(agent.data["items"])==WINDOW and agent.data["items"][0]["position"]==6
+                    await until(refilled)
+                    position=mpd.current;clears=mpd.commands.count(("clear",()))
+                    page=(await c.get(path+"/queue?offset=100&limit=10")).json()
+                    self.assertEqual(len(page["items"]),10)
+                    move=page["items"][1]
+                    response=await c.post(path+"/queue",json={"revision":1,"operation":"move","move_id":move["entry_id"],"move_to":100})
+                    self.assertEqual(response.status_code,200,response.text)
+                    self.assertEqual(mpd.current,position)
+                    self.assertEqual(mpd.commands.count(("clear",())),clears)
+                    # Disconnect WS, create a fresh Core process state over the same DB.
+                    agent_task.cancel()
+                    await asyncio.gather(agent_task,return_exceptions=True)
+                    agent_task=None
+                    server.should_exit=True
+                    await task
+                    sock.close()
+                    self.assertEqual(mpd.state,"play")
+                    sock=socket.socket();sock.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);sock.bind(("127.0.0.1",port));sock.listen()
+                    app2=create_app(root/"db.sqlite",music)
+                    server=uvicorn.Server(uvicorn.Config(app2,log_level="error",lifespan="off"))
+                    task=asyncio.create_task(server.serve(sockets=[sock]))
+                    await until(started)
+                    agent_task=asyncio.create_task(agent.connect())
+                    async def reconnected():
+                        result=(await c.get(path+"/status")).json()
+                        return result.get("revision")==2 and result.get("mpd")=="ok"
+                    await until(reconnected)
+                    self.assertEqual(mpd.current,position)
+                    self.assertEqual(mpd.commands.count(("clear",())),clears)
+                    self.assertEqual((await c.get(path+"/queue")).json()["total"],120)
+                    async def history():
+                        return len((await c.get("/api/v1/history")).json())>=6
+                    await until(history)
+                    code=(await c.post("/api/v1/players/pairing-code",json={})).json()["code"]
+                    p2=(await c.post("/api/v1/players/pair",json={"code":code,"name":"Target"})).json()
+                    target_path="/api/v1/players/"+p2["id"]
+                    target_mpd=FakeMPD()
+                    target=Agent({**p2,"core_url":url,"music_root":str(music)},root/"target",target_mpd)
+                    target_task=asyncio.create_task(target.connect())
+                    async def target_ready():
+                        data=(await c.get(target_path+"/status")).json()
+                        return data.get("revision")==0 and data.get("mpd")=="ok"
+                    await until(target_ready)
+                    mpd.elapsed=55
+                    response=await c.post(path+"/transfer",json={"target_id":p2["id"]})
+                    self.assertEqual(response.status_code,200,response.text)
+                    self.assertEqual(mpd.state,"stop")
+                    self.assertEqual(target_mpd.state,"play")
+                    self.assertEqual(target_mpd.elapsed,55)
+                    self.assertEqual((await c.get(target_path+"/queue")).json()["total"],114)
+                    await c.put("/api/v1/tracks/"+ids[0]+"/preference",json={"value":-1})
+                    response=await c.post(target_path+"/queue",json={"revision":1,"scope":"all","mode":"random","start":False})
+                    self.assertEqual(response.status_code,200,response.text)
+                    self.assertEqual(response.json()["total"],119)
+                    self.assertEqual(target_mpd.state,"stop")
+                    self.assertEqual((await c.post(target_path+"/queue",json={"revision":2,"operation":"clear"})).json()["total"],0)
+            finally:
+                if target_task:
+                    target_task.cancel();await asyncio.gather(target_task,return_exceptions=True)
+                if agent_task:
+                    agent_task.cancel();await asyncio.gather(agent_task,return_exceptions=True)
+                server.should_exit=True
+                await task
+
+if __name__=="__main__":unittest.main()

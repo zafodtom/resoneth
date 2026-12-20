@@ -16,3 +16,6 @@ Otevřené: MPD cache a přesná konfigurace, gapless/bit-perfect/DSD test, DR a
 
 ## 2026-12-20 — Stage 1 baseline
 Core indexes library exclusively; MPD uses local file URIs over Unix socket, no local index. 128 MB input cache accepted on Sokar. Separate audio/control/storage health; never restart MPD solely for control timeout while ALSA runs. Native MPD restores paused position; final Core restart policy unchanged. See docs/PLAYER_SETUP.md for verified results and limitations.
+
+## Stage 2 development preview
+Initial Core/Agent/Control implementation in dev. SQLite schema v1 and WS protocol v1; working choices and acceptance gaps in docs/CORE_PLAYER.md. No changes to the verified audio template.

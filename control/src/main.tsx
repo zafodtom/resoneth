@@ -1,0 +1,53 @@
+import React,{useEffect,useState,useCallback} from "react";
+import {createRoot} from "react-dom/client";
+import {api,record,type Player} from "./api";
+import {usePolling,type Action} from "./ui";
+import {Playback} from "./Playback";
+import {Studio} from "./Studio";
+import "./style.css";
+function App(){
+  const studio=location.pathname==="/studio";
+  const [slug,setSlug]=useState(new URLSearchParams(location.search).get("player")??"");
+  const {value:players,error:connectionError}=usePolling(useCallback(()=>api<Player[]>("/players"),[]),3000,[]);
+  const selected=players.find(p=>p.slug===slug)||(!slug?players[0]:undefined);
+  useEffect(()=>{if(selected&&!slug){setSlug(selected.slug);history.replaceState(null,"","?player="+encodeURIComponent(selected.slug));}},[selected?.slug,slug]);
+  useEffect(()=>{api<{enabled:boolean}>("/analytics").then(s=>localStorage.setItem("resoneth.analytics",s.enabled?"1":"0")).catch(()=>localStorage.removeItem("resoneth.analytics"));},[]);
+  const [notice,setNotice]=useState("");
+  const [busy,setBusy]=useState(false);
+  const run:Action=async(name,fn)=>{if(busy)return;setBusy(true);setNotice("");record(name,studio?"studio":"playback",selected?.id);try{await fn();}catch(e){setNotice(e instanceof Error?e.message:String(e));}finally{setBusy(false);}};
+  const suffix=selected?"?player="+encodeURIComponent(selected.slug):"";
+  return <>
+<header className="top">
+<a className="brand" href={"/"+suffix}>
+<span className="mark">≋</span>
+<span>resoneth<small>Open High Fidelity</small>
+</span>
+</a>
+<nav>
+<a className={!studio?"active":""} href={"/"+suffix}>Přehrávač</a>
+<a className={studio?"active":""} href={"/studio"+suffix}>Studio</a>
+</nav>
+<label className="zone">
+<span className={"dot "+(selected?.online?"online":"")}/>
+<select aria-label="Přehrávač" value={selected?.slug??""} onChange={e=>{setSlug(e.target.value);history.replaceState(null,"","?player="+encodeURIComponent(e.target.value));record("player.select",studio?"studio":"playback",players.find(p=>p.slug===e.target.value)?.id);}}>
+<option value="" disabled>Vyberte zařízení</option>{players.map(p=>
+<option key={p.id} value={p.slug}>{p.name}{p.online?"":" (offline)"}
+</option>)}
+</select>
+</label>
+</header>
+  <main>{connectionError&&<div role="alert" className="alert">Core je nedostupný. {connectionError}
+</div>}{notice&&<div role="alert" className="alert">
+<span>{notice}
+</span>
+<button onClick={()=>setNotice("")}>Zavřít</button>
+</div>}
+  {studio?<Studio run={run} busy={busy} players={players}/>:selected?<Playback key={selected.id} player={selected} players={players} run={run} busy={busy}/>:<section className="empty">
+<h1>Žádný přehrávač</h1>
+<p>Nejprve připojte Player Agent pomocí párovacího kódu ve Studiu.</p>
+<a className="primary" href="/studio">Otevřít Studio</a>
+</section>}
+</main>
+</>;
+}
+createRoot(document.getElementById("root")!).render(<App/>);

@@ -5,3 +5,5 @@ Personal-first, local-first high-fidelity music system. Architecture approved 20
 Česky: vlastní lehký hudební systém pro NAS, Raspberry Pi a později Windows. Prioritou je kvalita zvuku, stabilita a jednoduché používání.
 
 Read [ARCHITECTURE.md](ARCHITECTURE.md), [DECISIONS.md](DECISIONS.md), [ROADMAP.md](ROADMAP.md), [AGENTS.md](AGENTS.md) and [docs/HARDWARE.md](docs/HARDWARE.md) before development. Czech specification is authoritative; maintain English documentation alongside implementation. License decision pending dependency review (Apache-2.0 preferred). See [Player setup](docs/PLAYER_SETUP.md) for verified baseline and remaining clean-install and listening acceptance.
+
+Stage 2 development preview: [Core and Player setup](docs/CORE_PLAYER.md). First NAS/Player integration pending.

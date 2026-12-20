@@ -1,0 +1,30 @@
+import React,{useEffect,useState} from "react";
+import type {Track} from "./api";
+export type Action=(name:string,fn:()=>Promise<unknown>)=>Promise<void>;
+export function usePolling<T>(load:()=>Promise<T>,period:number,initial:T){
+  const [value,setValue]=useState<T>(initial);
+  const [error,setError]=useState("");
+  useEffect(()=>{
+    let done=false;let timer:ReturnType<typeof setTimeout>;
+    async function tick(){try{const next=await load();if(!done){setValue(next);setError("");}}catch(e){if(!done)setError(String(e));}finally{if(!done)timer=setTimeout(tick,period);}}
+    void tick();return()=>{done=true;clearTimeout(timer);};
+  },[load,period]);
+  return {value,error};
+}
+export function Artwork({track}:{track:Track|null}){
+  const [failed,setFailed]=useState(false);
+  useEffect(()=>setFailed(false),[track?.id]);
+  return <div className="artwork">{track&&!failed?<img src={"/api/v1/tracks/"+track.id+"/artwork"} alt={track.album} onError={()=>setFailed(true)}/>:<div className="record-art" aria-label="Obal není dostupný">
+<i/>
+<span>resoneth</span>
+</div>}
+</div>;
+}
+export function Pager({page,total,size,onChange}:{page:number;total:number;size:number;onChange:(page:number)=>void}){
+  return <div className="pager">
+<button disabled={page===0} onClick={()=>onChange(page-1)}>←</button>
+<span>{total?Math.min(page*size+1,total):0}–{Math.min((page+1)*size,total)} / {total}
+</span>
+<button disabled={(page+1)*size>=total} onClick={()=>onChange(page+1)}>→</button>
+</div>;
+}
