@@ -38,10 +38,13 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
   const [moveError,setMoveError]=useState("");
   const moveState=useRef<{active:boolean;generation:number;revision:number;settling?:boolean;pending:{id:string;to?:number}[]}>({active:false,generation:0,revision:0,pending:[]});
   const queueRef=useRef(queue);
-  const drag=useRef<{id:string;pointer:number;target:number|null}|null>(null);
+  const drag=useRef<{id:string;pointer:number;target:number|null;from:number;x:number;y:number;frame:number;rows:HTMLElement;ghost:HTMLElement;height:number}|null>(null);
+  const [dragFrom,setDragFrom]=useState<number|null>(null);
+  const [dragHeight,setDragHeight]=useState(48);
   const [dragTarget,setDragTarget]=useState<number|null>(null);
   const [dragId,setDragId]=useState<string|null>(null);
-  const endDrag=()=>{drag.current=null;setDragTarget(null);setDragId(null);};
+  const endDrag=()=>{const d=drag.current;if(d){cancelAnimationFrame(d.frame);d.ghost.remove();}drag.current=null;setDragTarget(null);setDragId(null);setDragFrom(null);};
+  useEffect(()=>()=>{const d=drag.current;if(d){cancelAnimationFrame(d.frame);d.ghost.remove();drag.current=null;}},[]);
   const showQueue=(q:Queue)=>{queueRef.current=q;setQueue(q);};
   const [query,setQuery]=useState("");
   const [searchPage,setSearchPage]=useState(0);
@@ -149,10 +152,24 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
       }
     })();
   };
-  const dragPosition=(e:React.PointerEvent)=>{
-    const row=document.elementFromPoint(e.clientX,e.clientY)?.closest<HTMLElement>("[data-queue-position]");
+  const dragPosition=(x:number,y:number)=>{
+    const row=document.elementFromPoint(x,y)?.closest<HTMLElement>("[data-queue-position]");
     const pos=row?Number(row.dataset.queuePosition):NaN;
     return Number.isInteger(pos)&&pos>now.cursor&&pos>=offset&&pos<offset+queue.items.length?pos:null;
+  };
+  const dragFrame=()=>{
+    const d=drag.current;if(!d)return;
+    const rect=d.rows.getBoundingClientRect();
+    const edge=56;
+    if(d.x>=rect.left&&d.x<=rect.right&&d.y>=rect.top-edge&&d.y<=rect.bottom+edge){
+      const speed=d.y<rect.top+edge?-Math.min(24,(rect.top+edge-d.y)/3):d.y>rect.bottom-edge?Math.min(24,(d.y-rect.bottom+edge)/3):0;
+      if(speed)d.rows.scrollTop+=speed;
+    }
+    d.ghost.style.transform=`translate3d(${d.x+12}px,${d.y+12}px,0)`;
+    const target=dragPosition(d.x,Math.max(rect.top+1,Math.min(rect.bottom-1,d.y)));
+    d.target=d.x>=rect.left&&d.x<=rect.right&&d.y>=rect.top-edge&&d.y<=rect.bottom+edge?target:null;
+    setDragTarget(d.target);
+    d.frame=requestAnimationFrame(dragFrame);
   };
   const add=(t:Track,op:string,play=false)=>run("queue."+op,()=>update({track_ids:[t.id],operation:op,start:play}));
   const openQuick=(q:Quick,addOnly=false)=>{
@@ -210,11 +227,15 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
           <button title="Vyprázdnit frontu" aria-label="Vyprázdnit frontu" disabled={disabled||!queue.total} onClick={()=>{if(confirm("Vyprázdnit frontu a zastavit přehrávání?"))void run("queue.clear",async()=>{await update({operation:"clear"});setQueuePage(0);});}}><Icon name="trash"/></button>
         </div>
         {moving&&<small className="muted" role="status">Ukládám pořadí…</small>}{moveError&&<p className="warning" role="alert">{moveError}</p>}
-        <div className="rows">{!queue.items.length&&<p className="muted placeholder">Fronta je prázdná.</p>}{queue.items.map(t=><div key={t.entry_id} data-queue-position={t.position} className={"track-row "+(t.position===now.cursor?"current":"")+(dragId===t.entry_id?" dragging":"")+(dragTarget!==null&&dragTarget===t.position?" drop-target":"")}>
+        <div className="rows">{!queue.items.length&&<p className="muted placeholder">Fronta je prázdná.</p>}{queue.items.map(t=><div key={t.entry_id} data-queue-position={t.position} className={"track-row "+(t.position===now.cursor?"current":"")+(dragId===t.entry_id?" dragging":"")+(dragTarget!==null&&dragTarget===t.position&&dragFrom!==dragTarget?(dragTarget> (dragFrom??0)?" drop-after":" drop-before"):"")} style={{"--drag-height":`${dragHeight}px`} as React.CSSProperties}>
           <button type="button" className="drag-handle" title="Přetáhnout skladbu" aria-label={"Přetáhnout skladbu: "+t.title} disabled={moveDisabled||(t.position??0)<=now.cursor||!t.entry_id} onPointerDown={e=>{
             if(e.button!==0||!t.entry_id||moveState.current.settling||drag.current)return;
-            e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);drag.current={id:t.entry_id,pointer:e.pointerId,target:null};setDragId(t.entry_id);
-          }} onPointerMove={e=>{const d=drag.current;if(!d||d.pointer!==e.pointerId)return;d.target=dragPosition(e);setDragTarget(d.target);}} onPointerUp={e=>{const d=drag.current;if(!d||d.pointer!==e.pointerId)return;const target=dragPosition(e);endDrag();if(target!==null)moveTrack(d.id,target);}} onPointerCancel={endDrag} onLostPointerCapture={endDrag}><span aria-hidden="true">⠿</span></button>
+            const row=e.currentTarget.closest<HTMLElement>(".track-row"),rows=row?.closest<HTMLElement>(".rows");if(!row||!rows)return;
+            e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);
+            const ghost=document.createElement("div");ghost.className="queue-drag-ghost";ghost.textContent=t.title+" · "+(t.artist||"");document.body.appendChild(ghost);
+            const height=row.getBoundingClientRect().height;const from=t.position??0;
+            drag.current={id:t.entry_id,pointer:e.pointerId,target:from,from,x:e.clientX,y:e.clientY,frame:0,rows,ghost,height};setDragId(t.entry_id);setDragFrom(from);setDragHeight(height);dragFrame();
+          }} onPointerMove={e=>{const d=drag.current;if(!d||d.pointer!==e.pointerId)return;d.x=e.clientX;d.y=e.clientY;}} onPointerUp={e=>{const d=drag.current;if(!d||d.pointer!==e.pointerId)return;const target=d.target;endDrag();if(target!==null)moveTrack(d.id,target);}} onPointerCancel={endDrag} onLostPointerCapture={endDrag}><span aria-hidden="true">⠿</span></button>
           <button className="track-main" disabled={disabled} onClick={()=>send("select",{entry_id:t.entry_id})}><span className="index">{(t.position??0)+1}</span><span><b>{t.title}</b><small>{t.artist} · {t.album}</small></span></button>
           <span className="track-time">{clock(t.duration)}</span><div className="row-actions">
             <button title="Posunout výše" aria-label="Posunout výše" disabled={moveDisabled||(t.position??0)<=Math.max(now.cursor+1,offset)} onClick={()=>moveTrack(t.entry_id,(t.position??0)-1)}><Icon name="up"/></button>
