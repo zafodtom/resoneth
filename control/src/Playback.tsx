@@ -18,6 +18,20 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
   const base=endpoint(player.id);
   const {value:now,error,receivedAt}=usePolling(useCallback(()=>api<Now>(base+"/now-playing"),[base]),1800,blankNow);
   const [queuePage,setQueuePage]=useState(0);
+  const [expanded,setExpanded]=useState(false);
+  const [queueLoading,setQueueLoading]=useState(false);
+  const offset=expanded?0:queuePage*size;
+  const loadQueue=async():Promise<Queue>=>{
+    if(!expanded)return api<Queue>(base+"/queue?limit="+size+"&offset="+offset);
+    const first=await api<Queue>(base+"/queue?limit=200&offset=0");
+    const items=first.items.slice();
+    for(let i=200;i<first.total;i+=200){
+      const page=await api<Queue>(base+"/queue?limit=200&offset="+i);
+      if(page.revision!==first.revision||page.total!==first.total)throw Error("Fronta se během načítání změnila.");
+      items.push(...page.items);
+    }
+    return {...first,items};
+  };
   const [queue,setQueue]=useState<Queue>({revision:0,cursor:0,total:0,items:[],mode:"sequential"});
   const [refresh,setRefresh]=useState(0);
   const [moving,setMoving]=useState(false);
@@ -56,12 +70,12 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
   const playing=now.state==="play";
   const online=player.online&&now.online&&!error;
   const degraded=online&&now.mpd!=="ok";
-  const moveDisabled=busy||!online||degraded;
+  const moveDisabled=busy||!online||degraded||queueLoading;
   const disabled=moveDisabled||moving;
 
-  useEffect(()=>{let done=false;const generation=moveState.current.generation;api<Queue>(base+"/queue?limit="+size+"&offset="+queuePage*size).then(q=>{
+  useEffect(()=>{let done=false;const generation=moveState.current.generation;if(moveState.current.active)return;setQueueLoading(true);loadQueue().then(q=>{
     if(!done&&!moveState.current.active&&generation===moveState.current.generation){showQueue(q);if(queuePage>0&&queuePage*size>=q.total)setQueuePage(Math.max(0,Math.ceil(q.total/size)-1));}
-  }).catch(()=>{});return()=>{done=true;};},[base,queuePage,now.revision,now.cursor,now.total,refresh]);
+  }).catch(e=>{if(!done)setMoveError(String(e));}).finally(()=>{if(!done)setQueueLoading(false);});return()=>{done=true;};},[base,queuePage,expanded,now.revision,now.total,refresh]);
   useEffect(()=>{
     if(tab!=="search")return;
     let done=false;setSearchLoading(true);setSearchError("");
@@ -99,10 +113,10 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
   const moveTrack=(id:string|undefined,to:number)=>{
     const state=moveState.current,q=queueRef.current;
     if(!id||moveDisabled||state.settling)return;
-    const from=q.items.findIndex(t=>t.entry_id===id),target=to-queuePage*size;
+    const from=q.items.findIndex(t=>t.entry_id===id),target=to-offset;
     if(from<0||target<0||target>=q.items.length||to<=now.cursor||(q.items[from].position??0)<=now.cursor||from===target)return;
     const items=q.items.slice();items.splice(target,0,items.splice(from,1)[0]);
-    showQueue({...q,items:items.map((t,i)=>({...t,position:queuePage*size+i}))});
+    showQueue({...q,items:items.map((t,i)=>({...t,position:offset+i}))});
     state.pending.push({id,to});setMoveError("");record("queue.move","playback",player.id);
     if(state.active)return;
     state.active=true;state.generation++;state.revision=q.revision;setMoving(true);
@@ -116,7 +130,7 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
       }catch(e){state.pending=[];setMoveError("Přesun se nepodařilo potvrdit. Obnovuji frontu: "+String(e));}
       finally{
         state.settling=true;
-        try{const actual=await api<Queue>(base+"/queue?limit="+size+"&offset="+queuePage*size);showQueue(actual);}
+        try{const actual=await loadQueue();showQueue(actual);}
         catch(e){setMoveError("Frontu nelze ověřit. Obnovte stránku: "+String(e));}
         state.active=false;state.settling=false;state.generation++;setMoving(false);setRefresh(n=>n+1);
       }
@@ -125,7 +139,7 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
   const dragPosition=(e:React.PointerEvent)=>{
     const row=document.elementFromPoint(e.clientX,e.clientY)?.closest<HTMLElement>("[data-queue-position]");
     const pos=row?Number(row.dataset.queuePosition):NaN;
-    return Number.isInteger(pos)&&pos>now.cursor&&pos>=queuePage*size&&pos<queuePage*size+queue.items.length?pos:null;
+    return Number.isInteger(pos)&&pos>now.cursor&&pos>=offset&&pos<offset+queue.items.length?pos:null;
   };
   const add=(t:Track,op:string,play=false)=>run("queue."+op,()=>update({track_ids:[t.id],operation:op,start:play}));
   const openQuick=(q:Quick,addOnly=false)=>{
@@ -179,7 +193,7 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
     <div className="panels">
       <section className="panel queue-panel">
         <div className="panel-head"><h2>Fronta <small>{queue.total.toLocaleString("cs")}</small></h2>
-          <Pager page={queuePage} total={queue.total} size={size} onChange={p=>{if(moveState.current.active||drag.current)return;record("queue.page","playback",player.id);setQueuePage(p);}}/>
+          {!expanded&&<Pager page={queuePage} total={queue.total} size={size} onChange={p=>{if(moveState.current.active||drag.current)return;record("queue.page","playback",player.id);setQueuePage(p);}}/>}
           <button title="Quick Play celé knihovny" aria-label="Quick Play celé knihovny" disabled={disabled} onClick={()=>openQuick({scope:"all",value:""})}><Icon name="list"/></button>
           <button title="Vyprázdnit frontu" aria-label="Vyprázdnit frontu" disabled={disabled||!queue.total} onClick={()=>{if(confirm("Vyprázdnit frontu a zastavit přehrávání?"))void run("queue.clear",async()=>{await update({operation:"clear"});setQueuePage(0);});}}><Icon name="trash"/></button>
         </div>
@@ -191,9 +205,11 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
           }} onPointerMove={e=>{const d=drag.current;if(!d||d.pointer!==e.pointerId)return;d.target=dragPosition(e);setDragTarget(d.target);}} onPointerUp={e=>{const d=drag.current;if(!d||d.pointer!==e.pointerId)return;const target=dragPosition(e);endDrag();if(target!==null)moveTrack(d.id,target);}} onPointerCancel={endDrag} onLostPointerCapture={endDrag}><span aria-hidden="true">⠿</span></button>
           <button className="track-main" disabled={disabled} onClick={()=>send("select",{entry_id:t.entry_id})}><span className="index">{(t.position??0)+1}</span><span><b>{t.title}</b><small>{t.artist} · {t.album}</small></span></button>
           <span className="track-time">{clock(t.duration)}</span><div className="row-actions">
-            <button title="Posunout výše" aria-label="Posunout výše" disabled={moveDisabled||(t.position??0)<=Math.max(now.cursor+1,queuePage*size)} onClick={()=>moveTrack(t.entry_id,(t.position??0)-1)}><Icon name="up"/></button>
-            <button title="Posunout níže" aria-label="Posunout níže" disabled={moveDisabled||(t.position??0)<=now.cursor||(t.position??0)>=Math.min(queue.total-1,(queuePage+1)*size-1)} onClick={()=>moveTrack(t.entry_id,(t.position??0)+1)}><Icon name="down"/></button>
-          </div></div>)}</div>
+            <button title="Posunout výše" aria-label="Posunout výše" disabled={moveDisabled||(t.position??0)<=Math.max(now.cursor+1,offset)} onClick={()=>moveTrack(t.entry_id,(t.position??0)-1)}><Icon name="up"/></button>
+            <button title="Posunout níže" aria-label="Posunout níže" disabled={moveDisabled||(t.position??0)<=now.cursor||(t.position??0)>=Math.min(queue.total-1,offset+queue.items.length-1)} onClick={()=>moveTrack(t.entry_id,(t.position??0)+1)}><Icon name="down"/></button>
+          </div></div>)}
+          <button className="queue-expand" disabled={moving||queueLoading||!!dragId} onClick={()=>{setExpanded(v=>!v);setQueuePage(0);setMoveError("");}}>{queueLoading?"Načítám frontu…":expanded?"Sbalit frontu":"Rozbalit frontu"}</button>
+        </div>
       </section>
       <section className="panel detail-panel">
         <div className="panel-tabs" aria-label="Informace a vyhledávání">{tabs.map(t=><button key={t} aria-pressed={tab===t} className={tab===t?"active":""} onClick={()=>changeTab(t)}>{t==="search"&&<Icon name="search"/>}{labels[t]}</button>)}</div>
