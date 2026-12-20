@@ -180,6 +180,56 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         ack=await self.agent.command({"id":uid(),"action":action,**kw})
         self.assertTrue(ack["ok"],ack)
         return ack["result"]
+    async def test_select_local_preserves_window_and_history(self):
+        await self.command("sync",revision=1,items=self.entries[:WINDOW])
+        await self.command("play")
+        self.mpd.elapsed=37
+        before=list(self.mpd.commands)
+        self.agent.data["pending_seek"]=70
+        cmd={"id":uid(),"action":"select_local","revision":1,"entry_id":self.entries[2]["entry_id"],"expected_entry_id":self.entries[0]["entry_id"],"reason":"skip"}
+        ack=await self.agent.command(cmd)
+        self.assertTrue(ack["ok"],ack)
+        self.assertEqual(ack["result"]["entry_id"],self.entries[2]["entry_id"])
+        self.assertEqual(ack["result"]["elapsed"],0)
+        self.assertEqual(self.mpd.commands[len(before):],[("playid",(self.mpd.items[2]["Id"],))])
+        self.assertEqual(len(self.agent.data["events"]),1)
+        self.assertEqual(self.agent.data["events"][0]["reason"],"skip")
+        self.assertEqual(self.agent.data["events"][0]["elapsed"],37)
+        self.assertNotIn("pending_seek",self.agent.data)
+        self.assertEqual(await self.agent.command(cmd),ack)
+        self.assertEqual(len(self.agent.data["events"]),1)
+        other=Agent(self.agent.config,self.root/"state",self.mpd)
+        self.assertEqual((await other.observe())["entry_id"],self.entries[2]["entry_id"])
+
+    async def test_select_local_rejects_stale_missing_and_changed_mapping(self):
+        await self.command("sync",revision=1,items=self.entries[:WINDOW])
+        await self.command("play")
+        before=list(self.mpd.commands)
+        for args in ({"revision":0,"entry_id":self.entries[1]["entry_id"]},
+                     {"revision":1,"entry_id":self.entries[-1]["entry_id"]},
+                     {"revision":1,"entry_id":self.entries[1]["entry_id"],"expected_entry_id":self.entries[3]["entry_id"]}):
+            ack=await self.agent.command({"id":uid(),"action":"select_local",**args})
+            self.assertFalse(ack["ok"])
+        self.mpd.items[1]["file"]="unmanaged.flac"
+        ack=await self.agent.command({"id":uid(),"action":"select_local","revision":1,"entry_id":self.entries[1]["entry_id"]})
+        self.assertFalse(ack["ok"])
+        self.assertEqual(self.mpd.commands,before)
+        self.assertEqual(self.agent.data["events"],[])
+
+    async def test_select_local_failed_play_does_not_finish_session(self):
+        await self.command("sync",revision=1,items=self.entries[:WINDOW])
+        await self.command("play")
+        original=self.mpd.call
+        async def fail_play(action,*args):
+            if action=="playid": raise MPDError("Test failure")
+            return await original(action,*args)
+        with patch.object(self.mpd,"call",side_effect=fail_play):
+            ack=await self.agent.command({"id":uid(),"action":"select_local","revision":1,"entry_id":self.entries[1]["entry_id"]})
+        self.assertFalse(ack["ok"])
+        self.assertEqual(self.agent.data["events"],[])
+        self.assertEqual(self.agent.session["entry_id"],self.entries[0]["entry_id"])
+        self.assertTrue(self.agent.check_playlist)
+
     async def test_window_refill_reconnect_no_clear_and_outage(self):
         await self.command("sync",revision=1,items=self.entries[:WINDOW])
         await self.command("play")

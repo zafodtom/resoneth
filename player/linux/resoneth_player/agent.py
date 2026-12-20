@@ -282,12 +282,52 @@ class Agent:
         elif s.get("state")=="pause":
             await self.mpd.call("pause",0)
 
+    async def select_local(self,cmd):
+        """Explicit selection in a verified local window; never rebuild or retry here."""
+        if type(cmd.get("revision")) is not int or cmd["revision"]!=self.data["revision"]:
+            raise ValueError("Local queue revision mismatch")
+        target=next((e for e in self.data["items"] if e["entry_id"]==cmd.get("entry_id")),None)
+        if target is None: raise ValueError("Target not in local queue")
+        reason=cmd.get("reason","change")
+        if reason not in ("skip","change"): raise ValueError("Invalid selection reason")
+        # Verify the live mapping even if MPD restarted between observations.
+        before=await self.mpd.status()
+        await self.reconcile_playlist(before)
+        if self.data["revision"]!=cmd["revision"]:
+            raise ValueError("Local queue revision mismatch")
+        before=await self.mpd.status()
+        current=self.match(before.get("songid"))
+        if "expected_entry_id" in cmd and (current["entry_id"] if current else None)!=cmd["expected_entry_id"]:
+            raise ValueError("Current track changed")
+        # Observe any natural advance before attributing the explicit skip.
+        state=await self.observe()
+        if state["mpd"]!="ok": raise MPDError("MPD control unavailable")
+        if state.get("entry_id")!=(current["entry_id"] if current else self.data["anchor"]):
+            raise ValueError("Current track changed")
+        started=time.monotonic()
+        await self.mpd.call("playid",target["mpd_id"])
+        confirmed=await self.mpd.status()
+        if confirmed.get("state")!="play" or confirmed.get("songid")!=target["mpd_id"]:
+            raise MPDError("Selection outcome uncertain")
+        if self.session:
+            self.finish(reason,number(before.get("elapsed")) if current and self.session["entry_id"]==current["entry_id"] else self.session.get("elapsed",0))
+        self.data.pop("pending_seek",None)
+        self.data["restart_from_zero"]=False
+        self.data["anchor"]=target["entry_id"]
+        self.save()
+        print(f"UI-009 agent select_local_ms={(time.monotonic()-started)*1000:.1f}",flush=True)
+        result=await self.observe()
+        if result.get("mpd")!="ok" or result.get("entry_id")!=target["entry_id"] or result.get("state")!="play":
+            raise MPDError("Selection outcome uncertain")
+        return result
+
     async def execute(self,cmd):
         action=cmd["action"]
         await self.boot_policy()
         if self.check_playlist:
             await self.reconcile_playlist(await self.mpd.status())
         reason=None
+        if action=="select_local": return await self.select_local(cmd)
         if action=="sync": await self.sync(cmd)
         elif action=="play": await self.play()
         elif action=="pause": await self.mpd.call("pause",1)

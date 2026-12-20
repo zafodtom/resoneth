@@ -69,3 +69,6 @@ UI-007 and UI-008 accepted; UI-006 manual transition still slow, automatic trans
 
 ## 0.2.1 — UI-009.2
 Cursor-only transport revisions update the queues row atomically with revision CAS, preserving queue entries and mode. Stop, select/next/previous and Play after Stop retain existing synchronization semantics. Regression test forbids entry writes and checks stale revision and context. / Změna pozice bez přepisu položek; Agent beze změny. Practical timing pending.
+
+## 0.2.1 — UI-009.3
+Agent-only select_local command verifies existing revision, target mapping and optional expected current entry, uses playid and confirms status before recording explicit history. No automatic retry or queue rebuild. Core does not call it yet; integration must reconcile cursor/revision and uncertain outcomes. / Přímý přechod připraven v Agentu, bez nasazení.
