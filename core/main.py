@@ -197,6 +197,12 @@ def create_app(db_path=None,music_root=None,web_root=None):
                     upcoming=new[cursor+1:]
                     random.shuffle(upcoming)
                     new[cursor+1:]=upcoming
+            elif body.operation=="remove":
+                index=next((i for i,e in enumerate(entries) if e[0]==body.move_id),-1)
+                if index<=cursor:
+                    raise HTTPException(422,"Only upcoming entries can be removed")
+                new=entries.copy()
+                new.pop(index)
             elif body.operation=="move":
                 index=next((i for i,e in enumerate(entries) if e[0]==body.move_id),-1)
                 if body.move_to is None or index<=cursor or not cursor<body.move_to<len(entries):

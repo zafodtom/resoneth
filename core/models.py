@@ -9,7 +9,7 @@ class Pair(Model):
 class QueueChange(Model):
     revision: int=Field(ge=0)
     track_ids: list[str]=Field(default_factory=list,max_length=100000)
-    operation: Literal["replace","append","insert","reorder","move","clear","mode"]="replace"
+    operation: Literal["replace","append","insert","reorder","move","clear","mode","remove"]="replace"
     entry_ids: list[str]=Field(default_factory=list,max_length=100000)
     move_id: str | None=None
     move_to: int | None=Field(default=None,ge=0)

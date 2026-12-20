@@ -36,7 +36,7 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
   const [refresh,setRefresh]=useState(0);
   const [moving,setMoving]=useState(false);
   const [moveError,setMoveError]=useState("");
-  const moveState=useRef<{active:boolean;generation:number;revision:number;settling?:boolean;pending:{id:string;to:number}[]}>({active:false,generation:0,revision:0,pending:[]});
+  const moveState=useRef<{active:boolean;generation:number;revision:number;settling?:boolean;pending:{id:string;to?:number}[]}>({active:false,generation:0,revision:0,pending:[]});
   const queueRef=useRef(queue);
   const drag=useRef<{id:string;pointer:number;target:number|null}|null>(null);
   const [dragTarget,setDragTarget]=useState<number|null>(null);
@@ -118,17 +118,29 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
     if(from<0||target<0||target>=q.items.length||to<=now.cursor||(q.items[from].position??0)<=now.cursor||from===target)return;
     const items=q.items.slice();items.splice(target,0,items.splice(from,1)[0]);
     showQueue({...q,items:items.map((t,i)=>({...t,position:offset+i}))});
-    state.pending.push({id,to});setMoveError("");record("queue.move","playback",player.id);
+    enqueueEdit(id,to);
+  };
+  const removeTrack=(id:string|undefined)=>{
+    const q=queueRef.current,state=moveState.current;
+    if(!id||moveDisabled||state.active||state.settling||drag.current)return;
+    const index=q.items.findIndex(t=>t.entry_id===id);
+    if(index<0||(q.items[index].position??0)<=now.cursor)return;
+    showQueue({...q,total:q.total-1,items:q.items.filter(t=>t.entry_id!==id).map((t,i)=>({...t,position:offset+i}))});
+    enqueueEdit(id);
+  };
+  const enqueueEdit=(id:string,to?:number)=>{
+    const state=moveState.current,q=queueRef.current;
+    state.pending.push({id,to});setMoveError("");record(to===undefined?"queue.remove":"queue.move","playback",player.id);
     if(state.active)return;
     state.active=true;state.generation++;state.revision=q.revision;setMoving(true);
     void (async()=>{
       try{
         while(state.pending.length){
           const next=state.pending.shift()!;
-          const result=await api<Queue>(base+"/queue","POST",{revision:state.revision,operation:"move",move_id:next.id,move_to:next.to});
+          const result=await api<Queue>(base+"/queue","POST",{revision:state.revision,operation:next.to===undefined?"remove":"move",move_id:next.id,move_to:next.to});
           state.revision=result.revision;
         }
-      }catch(e){state.pending=[];setMoveError("Přesun se nepodařilo potvrdit. Obnovuji frontu: "+String(e));}
+      }catch(e){state.pending=[];setMoveError("Změnu fronty se nepodařilo potvrdit. Obnovuji frontu: "+String(e));}
       finally{
         state.settling=true;
         try{const actual=await loadQueue();showQueue(actual);}
@@ -207,6 +219,7 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
           <span className="track-time">{clock(t.duration)}</span><div className="row-actions">
             <button title="Posunout výše" aria-label="Posunout výše" disabled={moveDisabled||(t.position??0)<=Math.max(now.cursor+1,offset)} onClick={()=>moveTrack(t.entry_id,(t.position??0)-1)}><Icon name="up"/></button>
             <button title="Posunout níže" aria-label="Posunout níže" disabled={moveDisabled||(t.position??0)<=now.cursor||(t.position??0)>=Math.min(queue.total-1,offset+queue.items.length-1)} onClick={()=>moveTrack(t.entry_id,(t.position??0)+1)}><Icon name="down"/></button>
+            <button title="Odstranit z fronty" aria-label={"Odstranit z fronty: "+t.title} disabled={disabled||queueLoading||!!dragId||(t.position??0)<=now.cursor} onClick={()=>removeTrack(t.entry_id)}><Icon name="close"/></button>
           </div></div>)}
           <button className="queue-expand" disabled={moving||queueLoading||!!dragId} onClick={()=>{setExpanded(v=>!v);setQueuePage(0);setMoveError("");}}>{queueLoading?"Načítám frontu…":expanded?"Sbalit frontu":"Rozbalit frontu"}</button>
         </div>
