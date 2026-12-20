@@ -506,6 +506,18 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
                     # Explicit stop unlocks the complete master queue; pause does not.
                     r=await c.post(target_path+"/transport",json={"action":"select","entry_id":inserted[0]})
                     self.assertEqual(r.status_code,200,r.text)
+                    q=(await c.get(target_path+"/queue")).json()
+                    rev=q["revision"]
+                    before_commands=len(target_mpd.commands)
+                    r=await c.post(target_path+"/transport",json={"action":"next"})
+                    self.assertEqual(r.status_code,200,r.text)
+                    self.assertEqual(r.json()["entry_id"],original[1][0])
+                    self.assertEqual((await c.get(target_path+"/queue")).json()["revision"],rev)
+                    self.assertEqual((await c.get(target_path+"/queue")).json()["cursor"],2)
+                    self.assertFalse(any(cmd in ("clear","stop","addid") for cmd,_ in target_mpd.commands[before_commands:]))
+                    r=await c.post(target_path+"/transport",json={"action":"previous"})
+                    self.assertEqual(r.status_code,200,r.text)
+                    self.assertEqual(r.json()["entry_id"],inserted[0])
                     target_mpd.elapsed=42
                     r=await c.post(target_path+"/transport",json={"action":"pause"})
                     self.assertEqual(r.status_code,200,r.text)

@@ -402,7 +402,7 @@ class Agent:
                     async with self.lock:
                         status=await self.observe()
                         events=self.data["events"][:50]
-                    await send({"type":"state","state":status})
+                    await send({"type":"state","select_local":True,"state":status})
                     for e in events: await send({"type":"event","event":e})
                     await asyncio.sleep(2)
             async def receive():
@@ -412,7 +412,7 @@ class Agent:
                     if message.get("type")=="command":
                         ack=await self.command(message)
                         await send({"type":"ack","id":message["id"],**ack})
-                        if ack["ok"]: await send({"type":"state","state":ack["result"]})
+                        if ack["ok"]: await send({"type":"state","select_local":True,"state":ack["result"]})
                     elif message.get("type")=="event_ack":
                         async with self.lock:
                             self.data["events"]=[e for e in self.data["events"] if e["id"]!=message["id"]]

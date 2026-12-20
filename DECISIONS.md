@@ -72,3 +72,6 @@ Cursor-only transport revisions update the queues row atomically with revision C
 
 ## 0.2.1 — UI-009.3
 Agent-only select_local command verifies existing revision, target mapping and optional expected current entry, uses playid and confirms status before recording explicit history. No automatic retry or queue rebuild. Core does not call it yet; integration must reconcile cursor/revision and uncertain outcomes. / Přímý přechod připraven v Agentu, bez nasazení.
+
+## 0.2.1 — UI-009.4
+Agent advertises select_local in state envelopes; absent capability retains legacy transport. Active synchronized forward targets within local_remaining use verified explicit selection and existing revision, then set_cursor. Backward, stopped and outside-window selections retain sync/play. No fallback after attempted local selection: later observed state reconciles ambiguous outcomes. Integration regression checks Next and Previous. / Rychlá cesta pro dostupné dopředné cíle; bez nasazení.

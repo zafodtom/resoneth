@@ -22,6 +22,7 @@ class Connection:
     last_seen: float = field(default_factory=time.monotonic)
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     repair: asyncio.Task | None = None
+    select_local: bool = False
 
     async def send(self,data):
         async with self.send_lock:
@@ -164,6 +165,7 @@ class Players:
                     except ValueError:
                         continue
                     conn.state=state
+                    conn.select_local=message.get("select_local") is True
                     if state["mpd"]=="ok" and state["entry_id"] and not self.store.queue(id,0,0)["context"].get("stopped_reset"):
                         self.store.set_cursor(id,state["revision"],state["entry_id"])
                     if not conn.repair or conn.repair.done():

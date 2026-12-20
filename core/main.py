@@ -313,8 +313,11 @@ def create_app(db_path=None,music_root=None,web_root=None):
             if body.action=="select" or body.action in ("next","previous"):
                 locked=time.monotonic()
                 q=store.queue(id,0,0)
+                actual=None
                 if body.action=="select":
                     row=store.one("SELECT position FROM queue_entries WHERE device_id=? AND id=?",(id,body.entry_id))
+                    if conn.select_local and not q["context"].get("stopped_reset"):
+                        actual=await conn.request("snapshot")
                 else:
                     actual=await conn.request("snapshot")
                     if actual.get("revision")!=q["revision"]:
@@ -327,6 +330,22 @@ def create_app(db_path=None,music_root=None,web_root=None):
                 if not row: raise HTTPException(404,"Unknown queue entry")
                 q=store.queue(id,0,0)
                 resolved=time.monotonic()
+                # Forward selection in the verified window retains the revision.
+                if (conn.select_local and actual and actual.get("mpd")=="ok"
+                    and actual.get("revision")==q["revision"] and actual.get("state") in ("play","pause")
+                    and not q["context"].get("stopped_reset")):
+                    current=store.one("SELECT position FROM queue_entries WHERE device_id=? AND id=?",(id,actual.get("entry_id")))
+                    if current and current["position"]<row["position"]<current["position"]+actual.get("local_remaining",0):
+                        target=store.one("SELECT id FROM queue_entries WHERE device_id=? AND position=?",(id,row["position"]))
+                        if target:
+                            # Never retry with sync/play after an ambiguous acknowledgement.
+                            result=await conn.request("select_local",revision=q["revision"],entry_id=target["id"],
+                                expected_entry_id=actual["entry_id"],reason="skip" if body.action in ("next","previous") else "change")
+                            if result.get("mpd")!="ok" or result.get("revision")!=q["revision"] or result.get("entry_id")!=target["id"] or result.get("state")!="play":
+                                raise HTTPException(503,"Selection outcome uncertain; refresh status")
+                            store.set_cursor(id,q["revision"],target["id"])
+                            print(f"UI-009 core action={body.action} path=local total_ms={(time.monotonic()-started)*1000:.1f}",flush=True)
+                            return result
                 # Select makes a new revision to permit moving backwards or outside the local window.
                 context=dict(q["context"]);context.pop("stopped_reset",None)
                 store.revise_cursor(id,q["revision"],row["position"],context)
