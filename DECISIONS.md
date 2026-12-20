@@ -60,3 +60,6 @@ Web now-playing polling 500 ms (previously 1800 ms), immediate refresh after tra
 
 ## 0.2.1 — UI-007
 Player Library tab shows matching tracks only after a meaningful search; empty or punctuation-only input does not browse the entire catalog. Hide stale results during query/page changes. Keep track/album/artist add menu and contextual artist/album panels; full library management belongs to Studio. / Knihovna Playeru pouze pro hledání skladeb; správa knihovny ve Studio. Practical acceptance pending.
+
+## 0.2.1 — UI-008 (supersedes UI-005)
+Always show the entire virtualized queue without user paging or expand/collapse. Keep internal 200-entry requests in batches of up to four, revision checks, auto-follow and queue editing. / Trvale rozbalená virtualizovaná fronta; interní dávkové načítání zachováno. Practical acceptance pending.

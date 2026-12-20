@@ -19,12 +19,9 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
   const base=endpoint(player.id);
   const [stateRefresh,setStateRefresh]=useState(0);
   const {value:now,error,receivedAt}=usePolling(useCallback(()=>api<Now>(base+"/now-playing"),[base]),500,blankNow,stateRefresh);
-  const [queuePage,setQueuePage]=useState(0);
-  const [expanded,setExpanded]=useState(false);
   const [queueLoading,setQueueLoading]=useState(false);
-  const offset=expanded?0:queuePage*size;
+  const offset=0;
   const loadQueue=async():Promise<Queue>=>{
-    if(!expanded)return api<Queue>(base+"/queue?limit="+size+"&offset="+offset);
     const first=await api<Queue>(base+"/queue?limit=200&offset=0");
     const items=first.items.slice();
     for(let i=200;i<first.total;i+=800){
@@ -47,15 +44,12 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
   const [viewport,setViewport]=useState(600);
   const rowsRef=useRef<HTMLDivElement>(null);
   useEffect(()=>{const el=rowsRef.current;if(!el)return;const observer=new ResizeObserver(()=>setViewport(el.clientHeight));observer.observe(el);setViewport(el.clientHeight);return()=>observer.disconnect();},[]);
-  const anchor=useRef<{id?:string;position:number;inset:number;expanded:boolean;page:number;base:string}|null>(null);
-  useEffect(()=>{anchor.current=null;if(rowsRef.current)rowsRef.current.scrollTop=0;setScrollTop(0);},[base]);
+  useEffect(()=>{if(rowsRef.current)rowsRef.current.scrollTop=0;setScrollTop(0);},[base]);
   const [dragTarget,setDragTarget]=useState<number|null>(null);
   const [dragId,setDragId]=useState<string|null>(null);
   const endDrag=()=>{const d=drag.current;if(d){cancelAnimationFrame(d.frame);d.ghost.remove();}drag.current=null;setDragTarget(null);setDragId(null);setDragFrom(null);};
   useEffect(()=>()=>{const d=drag.current;if(d){cancelAnimationFrame(d.frame);d.ghost.remove();drag.current=null;}},[]);
   const showQueue=(q:Queue)=>{queueRef.current=q;setQueue(q);};
-  const toggleExpanded=()=>{const el=rowsRef.current;const top=el?.scrollTop??0;const index=Math.min(Math.max(0,queue.items.length-1),Math.floor(top/48));const item=queue.items[index];const position=item?.position??offset;const page=Math.floor(position/size);anchor.current={id:item?.entry_id,position,inset:top%48,expanded:!expanded,page,base};setQueueLoading(true);setQueuePage(page);setExpanded(!expanded);setMoveError("");};
-  useLayoutEffect(()=>{const a=anchor.current,el=rowsRef.current;if(!a||!el||a.base!==base||a.expanded!==expanded||a.page!==queuePage||queueLoading)return;const first=queue.items[0]?.position??offset;if(first!==offset|| (expanded&&queue.items.length!==queue.total))return;const found=a.id?queue.items.findIndex(t=>t.entry_id===a.id):-1;const index=found>=0?found:Math.max(0,Math.min(queue.items.length-1,a.position-offset));el.scrollTop=index*48+a.inset;setScrollTop(el.scrollTop);anchor.current=null;},[queue,queueLoading,expanded,queuePage,base,offset]);
   const [query,setQuery]=useState("");
   const [searchPage,setSearchPage]=useState(0);
   const [library,setLibrary]=useState<Page<Track>>(emptyPage);
@@ -101,22 +95,20 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
     const target=followTarget(previous,current);
     if(target===null)return;
     if(drag.current||moveState.current.active){pendingFollow.current=null;return;}
-    anchor.current=null;pendingFollow.current=target;
-    if(!expanded)setQueuePage(Math.floor(target/size));
-  },[base,online,degraded,now.cursor,now.state,now.queue_unlocked,entry,expanded]);
+    pendingFollow.current=target;
+  },[base,online,degraded,now.cursor,now.state,now.queue_unlocked,entry]);
   useLayoutEffect(()=>{
     const position=pendingFollow.current,el=rowsRef.current;
     if(position===null||!el||queueLoading||drag.current||moveState.current.active)return;
-    if(!expanded&&Math.floor(position/size)!==queuePage)return;
     if(now.revision!==undefined&&queue.revision!==now.revision)return;
-    const index=followIndex(position,offset,queue.items,queue.total,expanded);
+    const index=followIndex(position,offset,queue.items,queue.total,true);
     if(index===null)return;
     el.scrollTop=index*48;setScrollTop(el.scrollTop);pendingFollow.current=null;
-  },[queue,queueLoading,expanded,queuePage,offset,base,online,degraded,now.revision,now.cursor,now.state,now.queue_unlocked,entry,viewport]);
+  },[queue,queueLoading,offset,base,online,degraded,now.revision,now.cursor,now.state,now.queue_unlocked,entry,viewport]);
 
   useEffect(()=>{let done=false;const generation=moveState.current.generation;if(moveState.current.active)return;setQueueLoading(true);loadQueue().then(q=>{
-    if(!done&&!moveState.current.active&&generation===moveState.current.generation){showQueue(q);if(!expanded&&queuePage>0&&queuePage*size>=q.total)setQueuePage(Math.max(0,Math.ceil(q.total/size)-1));}
-  }).catch(e=>{if(!done)setMoveError(String(e));}).finally(()=>{if(!done)setQueueLoading(false);});return()=>{done=true;};},[base,queuePage,expanded,now.revision,now.total,refresh]);
+    if(!done&&!moveState.current.active&&generation===moveState.current.generation){showQueue(q);}
+  }).catch(e=>{if(!done)setMoveError(String(e));}).finally(()=>{if(!done)setQueueLoading(false);});return()=>{done=true;};},[base,now.revision,now.total,refresh]);
   useEffect(()=>{
     if(tab!=="search")return;
     setSearchError("");
@@ -179,7 +171,7 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
       }catch(e){state.pending=[];setMoveError("Změnu fronty se nepodařilo potvrdit. Obnovuji frontu: "+String(e));}
       finally{
         state.settling=true;setSettling(true);
-        try{const actual=await loadQueue();showQueue(actual);if(!expanded&&queuePage>0&&offset>=actual.total)setQueuePage(Math.max(0,Math.ceil(actual.total/size)-1));}
+        try{const actual=await loadQueue();showQueue(actual);}
         catch(e){setMoveError("Frontu nelze ověřit. Obnovuji stav: "+String(e));setRefresh(n=>n+1);}
         state.active=false;state.settling=false;setSettling(false);state.generation++;setMoving(false);
       }
@@ -219,8 +211,8 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
     </button><span className="track-time">{clock(t.duration)}</span>
     <div className="row-actions"><button title="Přidat skladbu, album nebo interpreta" aria-label={"Přidat do fronty: "+t.title} disabled={disabled} onClick={()=>openSearchAdd(t)}><Icon name="plus"/></button></div>
   </div>;
-  const firstVisible=expanded?Math.max(0,Math.floor(scrollTop/48)-12):0;
-  const lastVisible=expanded?Math.min(queue.items.length,Math.ceil((scrollTop+viewport)/48)+12):queue.items.length;
+  const firstVisible=Math.max(0,Math.floor(scrollTop/48)-12);
+  const lastVisible=Math.min(queue.items.length,Math.ceil((scrollTop+viewport)/48)+12);
   const visible=queue.items.slice(firstVisible,lastVisible);
   const pinned=dragId?queue.items.find(t=>t.entry_id===dragId):undefined;
   if(pinned&&!visible.some(t=>t.entry_id===dragId))visible.push(pinned);
@@ -255,13 +247,12 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
     <div className="panels">
       <section className="panel queue-panel">
         <div className="panel-head"><h2>Fronta <small>{queue.total.toLocaleString("cs")}</small></h2>
-          {!expanded&&<Pager page={queuePage} total={queue.total} size={size} onChange={p=>{if(moveState.current.active||drag.current)return;record("queue.page","playback",player.id);anchor.current=null;pendingFollow.current=null;if(rowsRef.current)rowsRef.current.scrollTop=0;setScrollTop(0);setQueuePage(p);}}/>}
-          <button disabled={moving||queueLoading||!!dragId} onClick={toggleExpanded}>{queueLoading?"Načítám…":expanded?"Sbalit":"Rozbalit"}</button>
+          {queueLoading&&<small role="status">Načítám…</small>}
           <small className="queue-saving" role="status" style={{visibility:moving?"visible":"hidden"}}>Ukládám…</small>
-          <button title="Vyprázdnit frontu" aria-label="Vyprázdnit frontu" disabled={disabled||!queue.total} onClick={()=>{if(confirm("Vyprázdnit frontu a zastavit přehrávání?"))void run("queue.clear",async()=>{await update({operation:"clear"});setQueuePage(0);});}}><Icon name="trash"/></button>
+          <button title="Vyprázdnit frontu" aria-label="Vyprázdnit frontu" disabled={disabled||!queue.total} onClick={()=>{if(confirm("Vyprázdnit frontu a zastavit přehrávání?"))void run("queue.clear",async()=>{await update({operation:"clear"});});}}><Icon name="trash"/></button>
         </div>
         {moveError&&<p className="warning" role="alert">{moveError}</p>}
-        <div className="rows queue-rows" ref={rowsRef} onWheel={()=>{pendingFollow.current=null;}} onTouchStart={()=>{pendingFollow.current=null;}} onPointerDown={()=>{pendingFollow.current=null;}} onScroll={e=>setScrollTop(e.currentTarget.scrollTop)}>{!queue.items.length&&<p className="muted placeholder">Fronta je prázdná.</p>}<div className="queue-virtual" style={{height:queue.items.length*48+(queue.items.length?Math.max(0,viewport-48):0)}}>{visible.map(t=><div key={t.entry_id} data-queue-position={t.position} className={"track-row "+(!now.queue_unlocked&&t.position===now.cursor?"current":"")+(dragId===t.entry_id?" dragging":"")+(dragTarget!==null&&dragTarget===t.position&&dragFrom!==dragTarget?(dragTarget> (dragFrom??0)?" drop-after":" drop-before"):"")} style={{top:((t.position??offset)-offset)*48,transform:dragFrom!==null&&dragTarget!==null&&t.entry_id!==dragId?`translateY(${dragFrom<dragTarget&&(t.position??0)>dragFrom&&(t.position??0)<=dragTarget?-48:dragFrom>dragTarget&&(t.position??0)>=dragTarget&&(t.position??0)<dragFrom?48:0}px)`:undefined}}>
+        <div className="rows queue-rows" ref={rowsRef} onWheel={()=>{pendingFollow.current=null;}} onTouchStart={()=>{pendingFollow.current=null;}} onPointerDown={()=>{pendingFollow.current=null;}} onScroll={e=>setScrollTop(e.currentTarget.scrollTop)}>{!queue.items.length&&<p className="muted placeholder">{queueLoading?"Načítám frontu…":"Fronta je prázdná."}</p>}<div className="queue-virtual" style={{height:queue.items.length*48+(queue.items.length?Math.max(0,viewport-48):0)}}>{visible.map(t=><div key={t.entry_id} data-queue-position={t.position} className={"track-row "+(!now.queue_unlocked&&t.position===now.cursor?"current":"")+(dragId===t.entry_id?" dragging":"")+(dragTarget!==null&&dragTarget===t.position&&dragFrom!==dragTarget?(dragTarget> (dragFrom??0)?" drop-after":" drop-before"):"")} style={{top:((t.position??offset)-offset)*48,transform:dragFrom!==null&&dragTarget!==null&&t.entry_id!==dragId?`translateY(${dragFrom<dragTarget&&(t.position??0)>dragFrom&&(t.position??0)<=dragTarget?-48:dragFrom>dragTarget&&(t.position??0)>=dragTarget&&(t.position??0)<dragFrom?48:0}px)`:undefined}}>
           <button type="button" className="drag-handle" title="Přetáhnout skladbu" aria-label={"Přetáhnout skladbu: "+t.title} disabled={moveDisabled||(t.position??0)<=protectedCursor||!t.entry_id} onPointerDown={e=>{
             if(e.button!==0||!t.entry_id||moveState.current.settling||drag.current)return;
             const row=e.currentTarget.closest<HTMLElement>(".track-row"),rows=row?.closest<HTMLElement>(".rows");if(!row||!rows)return;
@@ -296,7 +287,7 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
       <form className="dialog" role="dialog" aria-modal="true" aria-label="Přidat do fronty" onClick={e=>e.stopPropagation()} onSubmit={e=>{e.preventDefault();void run("queue.quick_play",async()=>{
         const t=quick.track;
         const body=quick.scope==="selection"&&t?{track_ids:[t.id]}:{scope:quick.scope,value:quick.value,album_artist:quick.artist??""};
-        await update({...body,operation,mode,start});if(operation==="replace")setQueuePage(0);setQuick(null);
+        await update({...body,operation,mode,start});if(operation==="replace"&&rowsRef.current){rowsRef.current.scrollTop=0;setScrollTop(0);}setQuick(null);
       });}}>
         <h2>{quick.addOnly?"Přidat do fronty":quick.value||"Celá knihovna"}</h2>
         {quick.track&&<label>Rozsah<select value={quick.scope} onChange={e=>{
