@@ -22,3 +22,6 @@ Initial Core/Agent/Control implementation in dev. SQLite schema v1 and WS protoc
 
 ## Stage 2 practical acceptance
 Single-player NAS/Core/Agent baseline accepted; retain audio configuration. See docs/ACCEPTANCE_0.2.md. Multi-player hardware validation remains pending. Version 0.2.0 is the single-player reference baseline.
+
+## 0.2.1 — Web Playback refinement
+Compact player, independently scrollable queue and four context/search tabs; search additions offer track/album/artist with append or insert, no automatic replacement. Artist scope matches track or album artist; album scope remains album + album artist. Use only indexed metadata; external enrichment and touch UI deferred. Physical acceptance pending.

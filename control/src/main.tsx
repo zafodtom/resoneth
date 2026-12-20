@@ -4,6 +4,7 @@ import {api,record,type Player} from "./api";
 import {usePolling,type Action} from "./ui";
 import {Playback} from "./Playback";
 import {Studio} from "./Studio";
+import {Icon} from "./Icon";
 import "./style.css";
 function App(){
   const studio=location.pathname==="/studio";
@@ -19,7 +20,7 @@ function App(){
   return <>
 <header className="top">
 <a className="brand" href={"/"+suffix}>
-<span className="mark">≋</span>
+<span className="mark"><Icon name="wave"/></span>
 <span>resoneth<small>Open High Fidelity</small>
 </span>
 </a>
@@ -36,11 +37,11 @@ function App(){
 </select>
 </label>
 </header>
-  <main>{connectionError&&<div role="alert" className="alert">Core je nedostupný. {connectionError}
+  <main className={studio?"":"playback-main"}>{connectionError&&<div role="alert" className="alert">Core je nedostupný. {connectionError}
 </div>}{notice&&<div role="alert" className="alert">
 <span>{notice}
 </span>
-<button onClick={()=>setNotice("")}>Zavřít</button>
+<button aria-label="Zavřít" onClick={()=>setNotice("")}><Icon name="close"/></button>
 </div>}
   {studio?<Studio run={run} busy={busy} players={players}/>:selected?<Playback key={selected.id} player={selected} players={players} run={run} busy={busy}/>:<section className="empty">
 <h1>Žádný přehrávač</h1>

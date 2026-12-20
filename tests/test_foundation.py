@@ -112,6 +112,19 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(len(self.store.all("SELECT * FROM history")),1)
 
 class APITests(unittest.TestCase):
+    def test_artist_albums_group_compilations_and_paginate(self):
+        with tempfile.TemporaryDirectory() as t:
+            app=create_app(Path(t)/"db.sqlite",t)
+            ids=seed(app.state.store,t,4)
+            app.state.store.execute("UPDATE tracks SET album='Collection',album_artist='Various' WHERE id=?",(ids[0],))
+            app.state.store.execute("UPDATE tracks SET artist='Other',album_artist='Other' WHERE id=?",(ids[1],))
+            with TestClient(app) as c:
+                result=c.get("/api/v1/library/albums",params={"artist":"Žluťoučký","limit":1}).json()
+                self.assertEqual(result["total"],2)
+                self.assertEqual(result["items"],[{"album":"Collection","album_artist":"Various","tracks":1}])
+                second=c.get("/api/v1/library/albums",params={"artist":"Žluťoučký","limit":1,"offset":1}).json()
+                self.assertEqual(second["items"],[{"album":"Test","album_artist":"Žluťoučký","tracks":2}])
+
     def test_pairing_write_guard_and_analytics(self):
         with tempfile.TemporaryDirectory() as t:
             app=create_app(Path(t)/"db.sqlite",t)
@@ -320,6 +333,19 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(response.json()["total"],119)
                     self.assertEqual(target_mpd.state,"stop")
                     self.assertEqual((await c.post(target_path+"/queue",json={"revision":2,"operation":"clear"})).json()["total"],0)
+                    # Search additions preserve the queue and include tracks on compilations.
+                    app2.state.store.execute("UPDATE tracks SET album='Collection',album_artist='Various' WHERE id=?",(ids[0],))
+                    r=await c.post(target_path+"/queue",json={"revision":3,"operation":"append","track_ids":[ids[1]]})
+                    self.assertEqual(r.status_code,200,r.text)
+                    r=await c.post(target_path+"/queue",json={"revision":4,"operation":"append","scope":"album","value":"Collection","album_artist":"Various"})
+                    self.assertEqual(r.status_code,200,r.text)
+                    self.assertEqual([x["id"] for x in r.json()["items"]],[ids[1],ids[0]])
+                    r=await c.post(target_path+"/queue",json={"revision":5,"operation":"insert","scope":"artist","value":"Žluťoučký"})
+                    self.assertEqual(r.status_code,200,r.text)
+                    self.assertEqual(r.json()["total"],122)
+                    self.assertEqual(r.json()["items"][0]["id"],ids[1])
+                    self.assertEqual(target_mpd.state,"stop")
+
             finally:
                 if target_task:
                     target_task.cancel();await asyncio.gather(target_task,return_exceptions=True)

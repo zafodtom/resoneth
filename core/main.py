@@ -16,7 +16,7 @@ from .models import Pair, QueueChange, Transport, Transfer, Preference, Analytic
 from .players import Players
 from protocol.messages import media_path, MAX_QUEUE, VERSION
 
-APP_VERSION="0.2.0"
+APP_VERSION="0.2.1"
 def create_app(db_path=None,music_root=None,web_root=None):
     store=Store(db_path or os.environ.get("RESONETH_DB","/data/resoneth.sqlite"))
     music=Path(music_root or os.environ.get("RESONETH_MUSIC","/music"))
@@ -74,6 +74,13 @@ def create_app(db_path=None,music_root=None,web_root=None):
     def library(q:str=Query("",max_length=200),offset:int=Query(0,ge=0),limit:int=Query(40,ge=1,le=200),
                 artist:str|None=None,album:str|None=None,genre:str|None=None):
         return search(store,q,offset,limit,artist,album,genre)
+
+    @app.get("/api/v1/library/albums")
+    def artist_albums(artist:str,offset:int=Query(0,ge=0),limit:int=Query(30,ge=1,le=200)):
+        total=store.one("SELECT count(*) n FROM (SELECT album,album_artist FROM tracks WHERE artist=? OR album_artist=? GROUP BY album,album_artist)",(artist,artist))["n"]
+        items=store.all("SELECT album,album_artist,count(*) tracks FROM tracks WHERE artist=? OR album_artist=? "
+                        "GROUP BY album,album_artist ORDER BY album COLLATE NOCASE,album_artist COLLATE NOCASE LIMIT ? OFFSET ?",(artist,artist,limit,offset))
+        return {"total":total,"items":items}
 
     @app.get("/api/v1/library/summary")
     def library_summary():
@@ -203,7 +210,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
                 if body.scope!="selection":
                     where=[]; args=[]
                     if body.scope=="artist":
-                        where.append("album_artist=?");args.append(body.value)
+                        where.append("(artist=? OR album_artist=?)");args.extend([body.value,body.value])
                     elif body.scope=="album":
                         where.extend(["album=?","album_artist=?"]);args.extend([body.value,body.album_artist])
                     elif body.scope=="genre":
