@@ -15,7 +15,7 @@ sudo alsactl store
 sudo bash scripts/check-player.sh
 export MPD_HOST=/run/mpd/socket
 ```
-Verify digital/analogue gain 0 dB, no boost, no DSP. External amplifier controls volume. Credentials entered locally, root-only. Scripts preserve initial config backups, refuse conflicting storage entry. No automatic rollback. Installer is a candidate, not yet tested end-to-end. Do not run on existing production player without approval.
+Verify digital/analogue gain 0 dB, no boost, no DSP. External amplifier controls volume. Credentials entered locally, root-only. Scripts preserve initial config backups, refuse conflicting storage entry. No automatic rollback. Installer re-run verified on existing reference system; fresh unattended/clean installation not yet verified. Do not run on existing production player without approval.
 
 ## Verified manual baseline / ruční akceptace
 - Direct ALSA hw BossDAC, no mixer, no forced format, DoP off; MPD without music_directory/db_file/auto_update. Unix socket local file URI. No MPD TCP listener observed.
@@ -25,4 +25,7 @@ Verify digital/analogue gain 0 dB, no boost, no DSP. External amplifier controls
 - 128 MB MPD input cache accepted, RSS increased about 42 MiB on album playback; available RAM about 676 MiB, swap zero. Exact prefetch and Linux cache contribution unknown.
 - Temporary SMB block: ALSA remained running across track boundary, control timed out and returned Invalid argument; recovered without MPD restart. CIFS logged 180-second response timeout. Exact block duration not measured. Agent must distinguish audio/control/storage health, avoid restarting active audio, use bounded asynchronous control calls. Consider echo_interval tuning later.
 - Reboot: 13 tracks retained, selected track 7 at 49 seconds paused, ALSA closed, NAS accessible, no failed units, 689 MiB available RAM. This is native MPD behavior; final Core policy remains first track from start on explicit Play, no autoplay.
-- Deferred: physical audio test, exact bit-perfect verification, long-term stability, power supply (historical undervoltage), DSI display missing after reboot and touch timeouts, Unix socket mode 0666, installer clean-install/re-run acceptance. Do not publish raw logs or private paths.
+- Deferred: physical audio test, exact bit-perfect verification, long-term stability, power supply (historical undervoltage), DSI display missing after reboot and touch timeouts, Unix socket mode 0666, installer clean-install acceptance. Do not publish raw logs or private paths.
+
+## Installer acceptance — 2026-12-20
+Downloaded public dev archive; all six shell scripts passed bash -n. Backed up boot, fstab, MPD config/state, credentials and ALSA state locally. Full installer re-run succeeded on configured Sokar; one DAC overlay and one mount entry, exact MPD template match, queue of 13 and paused position retained, NAS accessible, no failed units. Subsequent playback confirmed S16_LE stereo 44100 Hz, ALSA RUNNING, digital/analogue 0 dB, boost 0 dB, Deemphasis off, no overclock, pause functional. System RAM 219 MiB used / 685 MiB available, swap zero. MPDCONF unset warning non-blocking. Diagnostic output still includes private NAS address: do not publish raw output; redact before future export. Installer changes MPD config permissions to 0644 and restarts service; not a no-op. Clean installation and physical listening remain pending.
