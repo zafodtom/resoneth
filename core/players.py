@@ -164,7 +164,7 @@ class Players:
                     except ValueError:
                         continue
                     conn.state=state
-                    if state["mpd"]=="ok" and state["entry_id"]:
+                    if state["mpd"]=="ok" and state["entry_id"] and not self.store.queue(id,0,0)["context"].get("stopped_reset"):
                         self.store.set_cursor(id,state["revision"],state["entry_id"])
                     if not conn.repair or conn.repair.done():
                         conn.repair=asyncio.create_task(self.repair_queue(conn))

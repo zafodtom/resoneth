@@ -79,6 +79,7 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
   const entry=track?.entry_id??track?.id;
   const duration=now.duration??track?.duration??0;
   const playing=now.state==="play";
+  const protectedCursor=now.queue_unlocked?-1:now.cursor;
   const online=player.online&&now.online&&!error;
   const degraded=online&&now.mpd!=="ok";
   const moveDisabled=busy||!online||degraded||queueLoading||settling;
@@ -126,7 +127,7 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
     const state=moveState.current,q=queueRef.current;
     if(!id||moveDisabled||state.settling)return;
     const from=q.items.findIndex(t=>t.entry_id===id),target=to-offset;
-    if(from<0||target<0||target>=q.items.length||to<=now.cursor||(q.items[from].position??0)<=now.cursor||from===target)return;
+    if(from<0||target<0||target>=q.items.length||to<=protectedCursor||(q.items[from].position??0)<=protectedCursor||from===target)return;
     const items=q.items.slice();items.splice(target,0,items.splice(from,1)[0]);
     showQueue({...q,items:items.map((t,i)=>({...t,position:offset+i}))});
     enqueueEdit(id,to);
@@ -135,7 +136,7 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
     const q=queueRef.current,state=moveState.current;
     if(!id||moveDisabled||state.settling||drag.current)return;
     const index=q.items.findIndex(t=>t.entry_id===id);
-    if(index<0||(q.items[index].position??0)<=now.cursor)return;
+    if(index<0||(q.items[index].position??0)<=protectedCursor)return;
     showQueue({...q,total:q.total-1,items:q.items.filter(t=>t.entry_id!==id).map((t,i)=>({...t,position:offset+i}))});
     enqueueEdit(id);
   };
@@ -164,7 +165,7 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
     const el=rowsRef.current;if(!el)return null;
     const rect=el.getBoundingClientRect();
     const pos=offset+Math.floor((y-rect.top+el.scrollTop)/48);
-    return Number.isInteger(pos)&&pos>now.cursor&&pos>=offset&&pos<offset+queue.items.length?pos:null;
+    return Number.isInteger(pos)&&pos>protectedCursor&&pos>=offset&&pos<offset+queue.items.length?pos:null;
   };
   const dragFrame=()=>{
     const d=drag.current;if(!d)return;
@@ -243,8 +244,8 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
           <button title="Vyprázdnit frontu" aria-label="Vyprázdnit frontu" disabled={disabled||!queue.total} onClick={()=>{if(confirm("Vyprázdnit frontu a zastavit přehrávání?"))void run("queue.clear",async()=>{await update({operation:"clear"});setQueuePage(0);});}}><Icon name="trash"/></button>
         </div>
         {moveError&&<p className="warning" role="alert">{moveError}</p>}
-        <div className="rows queue-rows" ref={rowsRef} onScroll={e=>setScrollTop(e.currentTarget.scrollTop)}>{!queue.items.length&&<p className="muted placeholder">Fronta je prázdná.</p>}<div className="queue-virtual" style={{height:queue.items.length*48}}>{visible.map(t=><div key={t.entry_id} data-queue-position={t.position} className={"track-row "+(t.position===now.cursor?"current":"")+(dragId===t.entry_id?" dragging":"")+(dragTarget!==null&&dragTarget===t.position&&dragFrom!==dragTarget?(dragTarget> (dragFrom??0)?" drop-after":" drop-before"):"")} style={{top:((t.position??offset)-offset)*48,transform:dragFrom!==null&&dragTarget!==null&&t.entry_id!==dragId?`translateY(${dragFrom<dragTarget&&(t.position??0)>dragFrom&&(t.position??0)<=dragTarget?-48:dragFrom>dragTarget&&(t.position??0)>=dragTarget&&(t.position??0)<dragFrom?48:0}px)`:undefined}}>
-          <button type="button" className="drag-handle" title="Přetáhnout skladbu" aria-label={"Přetáhnout skladbu: "+t.title} disabled={moveDisabled||(t.position??0)<=now.cursor||!t.entry_id} onPointerDown={e=>{
+        <div className="rows queue-rows" ref={rowsRef} onScroll={e=>setScrollTop(e.currentTarget.scrollTop)}>{!queue.items.length&&<p className="muted placeholder">Fronta je prázdná.</p>}<div className="queue-virtual" style={{height:queue.items.length*48}}>{visible.map(t=><div key={t.entry_id} data-queue-position={t.position} className={"track-row "+(!now.queue_unlocked&&t.position===now.cursor?"current":"")+(dragId===t.entry_id?" dragging":"")+(dragTarget!==null&&dragTarget===t.position&&dragFrom!==dragTarget?(dragTarget> (dragFrom??0)?" drop-after":" drop-before"):"")} style={{top:((t.position??offset)-offset)*48,transform:dragFrom!==null&&dragTarget!==null&&t.entry_id!==dragId?`translateY(${dragFrom<dragTarget&&(t.position??0)>dragFrom&&(t.position??0)<=dragTarget?-48:dragFrom>dragTarget&&(t.position??0)>=dragTarget&&(t.position??0)<dragFrom?48:0}px)`:undefined}}>
+          <button type="button" className="drag-handle" title="Přetáhnout skladbu" aria-label={"Přetáhnout skladbu: "+t.title} disabled={moveDisabled||(t.position??0)<=protectedCursor||!t.entry_id} onPointerDown={e=>{
             if(e.button!==0||!t.entry_id||moveState.current.settling||drag.current)return;
             const row=e.currentTarget.closest<HTMLElement>(".track-row"),rows=row?.closest<HTMLElement>(".rows");if(!row||!rows)return;
             e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);
@@ -254,9 +255,9 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
           }} onPointerMove={e=>{const d=drag.current;if(!d||d.pointer!==e.pointerId)return;d.x=e.clientX;d.y=e.clientY;}} onPointerUp={e=>{const d=drag.current;if(!d||d.pointer!==e.pointerId)return;const target=d.target;endDrag();if(target!==null)moveTrack(d.id,target);}} onPointerCancel={endDrag} onLostPointerCapture={endDrag}><span aria-hidden="true">⠿</span></button>
           <button className="track-main" disabled={disabled} onClick={()=>send("select",{entry_id:t.entry_id})}><span className="index">{(t.position??0)+1}</span><span><b>{t.title}</b><small>{t.artist} · {t.album}</small></span></button>
           <span className="track-time">{clock(t.duration)}</span><div className="row-actions">
-            <button title="Posunout výše" aria-label="Posunout výše" disabled={moveDisabled||(t.position??0)<=Math.max(now.cursor+1,offset)} onClick={()=>moveTrack(t.entry_id,(t.position??0)-1)}><Icon name="up"/></button>
-            <button title="Posunout níže" aria-label="Posunout níže" disabled={moveDisabled||(t.position??0)<=now.cursor||(t.position??0)>=Math.min(queue.total-1,offset+queue.items.length-1)} onClick={()=>moveTrack(t.entry_id,(t.position??0)+1)}><Icon name="down"/></button>
-            <button title="Odstranit z fronty" aria-label={"Odstranit z fronty: "+t.title} disabled={moveDisabled||!!dragId||(t.position??0)<=now.cursor} onClick={()=>removeTrack(t.entry_id)}><Icon name="close"/></button>
+            <button title="Posunout výše" aria-label="Posunout výše" disabled={moveDisabled||(t.position??0)<=Math.max(protectedCursor+1,offset)} onClick={()=>moveTrack(t.entry_id,(t.position??0)-1)}><Icon name="up"/></button>
+            <button title="Posunout níže" aria-label="Posunout níže" disabled={moveDisabled||(t.position??0)<=protectedCursor||(t.position??0)>=Math.min(queue.total-1,offset+queue.items.length-1)} onClick={()=>moveTrack(t.entry_id,(t.position??0)+1)}><Icon name="down"/></button>
+            <button title="Odstranit z fronty" aria-label={"Odstranit z fronty: "+t.title} disabled={moveDisabled||!!dragId||(t.position??0)<=protectedCursor} onClick={()=>removeTrack(t.entry_id)}><Icon name="close"/></button>
           </div></div>)}</div>
           <button className="queue-expand" disabled={moving||queueLoading||!!dragId} onClick={toggleExpanded}>{queueLoading?"Načítám frontu…":expanded?"Sbalit frontu":"Rozbalit frontu"}</button>
         </div>

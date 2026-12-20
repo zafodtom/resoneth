@@ -33,3 +33,6 @@ Queue expansion loads all entries in revision-checked pages of 200; default pagi
 
 ## 0.2.1 — second follow-up
 Owner approved reversible shuffle: persist entry-ID baseline in queue context, restore upcoming entries only, preserve additions/removals and relative manual moves. Legacy shuffled queues cannot recover an absent baseline. Remove upcoming entries only, preserving current playback. Remove unsolicited whole-library shortcut. Fixed 48px virtual rows, four concurrent page requests, pointer preview and edge scrolling. Browser performance and touch acceptance pending.
+
+## 0.2.1 — explicit Stop
+Pause preserves position and protected prefix. Explicit Stop resets cursor to zero and unlocks all entries without changing order; Play locks the current entry again. Persist explicit reset in queue context, distinct from boot/reconnect or natural end. No return-to-current button requested. Practical acceptance pending.

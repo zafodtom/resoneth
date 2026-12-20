@@ -173,7 +173,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
         if track:
             p=store.one("SELECT value FROM preferences WHERE track_id=?",(track["id"],))
             track["preference"]=p["value"] if p else 0
-        return {**s,"track":track,"cursor":q["cursor"],"total":q["total"],"mode":q["mode"]}
+        return {**s,"track":track,"cursor":q["cursor"],"total":q["total"],"mode":q["mode"],"queue_unlocked":bool(q["context"].get("stopped_reset"))}
 
     @app.get("/api/v1/players/{key}/queue")
     def queue(key:str,offset:int=Query(0,ge=0),limit:int=Query(50,ge=1,le=200)):
@@ -188,8 +188,9 @@ def create_app(db_path=None,music_root=None,web_root=None):
             if q["revision"]!=body.revision:
                 raise HTTPException(409,"Queue changed; reload")
             entries=store.entries(id)
-            cursor=q["cursor"]
             context=dict(q["context"])
+            unlocked=bool(context.get("stopped_reset"))
+            cursor=-1 if unlocked else q["cursor"]
             baseline=context.get("shuffle_order")
             if body.operation=="clear":
                 new=[];cursor=0
@@ -207,13 +208,13 @@ def create_app(db_path=None,music_root=None,web_root=None):
                     context.pop("shuffle_order",None)
             elif body.operation=="remove":
                 index=next((i for i,e in enumerate(entries) if e[0]==body.move_id),-1)
-                if index<=cursor:
+                if index<0 or index<=cursor:
                     raise HTTPException(422,"Only upcoming entries can be removed")
                 new=entries.copy()
                 new.pop(index)
             elif body.operation=="move":
                 index=next((i for i,e in enumerate(entries) if e[0]==body.move_id),-1)
-                if body.move_to is None or index<=cursor or not cursor<body.move_to<len(entries):
+                if body.move_to is None or index<0 or index<=cursor or not cursor<body.move_to<len(entries):
                     raise HTTPException(422,"Only upcoming entries can be moved")
                 new=entries.copy()
                 new.insert(body.move_to,new.pop(index))
@@ -278,13 +279,16 @@ def create_app(db_path=None,music_root=None,web_root=None):
             if len(new)>MAX_QUEUE:
                 raise HTTPException(422,"Queue too large")
             try:
-                revision=store.revise_queue(id,q["revision"],new,cursor,
+                revision=store.revise_queue(id,q["revision"],new,max(0,cursor),
                    body.mode if body.operation in ("replace","mode") else q["mode"],
                    context)
             except (ValueError,sqlite3.IntegrityError) as exc:
                 raise HTTPException(409,"Queue changed; reload") from exc
-            await players.sync(conn,preserve_current=body.operation in ("append","insert","move","reorder","mode","remove"))
+            await players.sync(conn,preserve_current=not unlocked and body.operation in ("append","insert","move","reorder","mode","remove"))
             if body.start and new and body.operation not in ("mode","remove"):
+                if context.pop("stopped_reset",None):
+                    store.revise_queue(id,revision,new,0,body.mode if body.operation=="replace" else q["mode"],context)
+                    await players.sync(conn)
                 await conn.request("play")
             return queue_response(id)
 
@@ -293,6 +297,13 @@ def create_app(db_path=None,music_root=None,web_root=None):
         id=device(key)["id"]
         async with players.lock(id):
             conn=players.get(id)
+            if body.action=="stop":
+                result=await conn.request("stop")
+                q=store.queue(id,0,0)
+                context={**q["context"],"stopped_reset":True}
+                store.revise_queue(id,q["revision"],store.entries(id),0,q["mode"],context)
+                await players.sync(conn)
+                return result
             if body.action=="select" or body.action in ("next","previous"):
                 q=store.queue(id,0,0)
                 if body.action=="select":
@@ -309,7 +320,8 @@ def create_app(db_path=None,music_root=None,web_root=None):
                 if not row: raise HTTPException(404,"Unknown queue entry")
                 q=store.queue(id,0,0)
                 # Select makes a new revision to permit moving backwards or outside the local window.
-                store.revise_queue(id,q["revision"],store.entries(id),row["position"],q["mode"],q["context"])
+                context=dict(q["context"]);context.pop("stopped_reset",None)
+                store.revise_queue(id,q["revision"],store.entries(id),row["position"],q["mode"],context)
                 await players.sync(conn,reason="skip" if body.action in ("next","previous") else "change")
                 return await conn.request("play")
             if body.action=="seek" and body.position is None:
@@ -317,7 +329,11 @@ def create_app(db_path=None,music_root=None,web_root=None):
             if body.action=="play":
                 q=store.queue(id,0,0)
                 if not q["total"]: raise HTTPException(409,"Queue empty")
-                if conn.state.get("revision")!=q["revision"]:
+                if q["context"].get("stopped_reset"):
+                    context=dict(q["context"]);context.pop("stopped_reset",None)
+                    store.revise_queue(id,q["revision"],store.entries(id),0,q["mode"],context)
+                    await players.sync(conn)
+                elif conn.state.get("revision")!=q["revision"]:
                     await players.sync(conn)
             return await conn.request(body.action,position=body.position)
 

@@ -1,6 +1,6 @@
 export type Track = {id:string;title:string;artist:string;album:string;album_artist:string;genre:string;codec:string;duration:number|null;sample_rate:number|null;bits:number|null;channels:number|null;disc?:number;track?:number;dr?:string|null;album_dr?:string|null;preference?:number;entry_id?:string;position?:number};
 export type Player = {id:string;slug:string;name:string;online:boolean;state?:string;mpd?:string;storage?:string;audio?:string};
-export type Now = {online:boolean;state?:string;mpd?:string;storage?:string;audio?:string;error?:string;elapsed?:number;duration?:number;format?:Record<string,string>;track:Track|null;cursor:number;total:number;mode:string;revision?:number};
+export type Now = {queue_unlocked?:boolean;online:boolean;state?:string;mpd?:string;storage?:string;audio?:string;error?:string;elapsed?:number;duration?:number;format?:Record<string,string>;track:Track|null;cursor:number;total:number;mode:string;revision?:number};
 export type Queue = {revision:number;cursor:number;total:number;items:Track[];mode:string};
 export type Job = {id:string;state:string;scanned:number;changed:number;errors:number;message:string};
 export async function api<T>(path:string,method="GET",body:unknown={}):Promise<T>{
