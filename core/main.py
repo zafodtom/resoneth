@@ -189,14 +189,22 @@ def create_app(db_path=None,music_root=None,web_root=None):
                 raise HTTPException(409,"Queue changed; reload")
             entries=store.entries(id)
             cursor=q["cursor"]
+            context=dict(q["context"])
+            baseline=context.get("shuffle_order")
             if body.operation=="clear":
                 new=[];cursor=0
+                context.pop("shuffle_order",None)
             elif body.operation=="mode":
                 new=entries.copy()
                 if body.mode=="random" and q["mode"]!="random":
+                    context["shuffle_order"]=[e[0] for e in new]
                     upcoming=new[cursor+1:]
                     random.shuffle(upcoming)
                     new[cursor+1:]=upcoming
+                elif body.mode=="sequential" and q["mode"]=="random":
+                    order={eid:i for i,eid in enumerate(baseline or [])}
+                    new[cursor+1:]=sorted(new[cursor+1:],key=lambda e:order.get(e[0],len(order)))
+                    context.pop("shuffle_order",None)
             elif body.operation=="remove":
                 index=next((i for i,e in enumerate(entries) if e[0]==body.move_id),-1)
                 if index<=cursor:
@@ -243,22 +251,40 @@ def create_app(db_path=None,music_root=None,web_root=None):
                     if body.mode=="random":
                         dislikes={r["track_id"] for r in store.all("SELECT track_id FROM preferences WHERE value=-1")}
                         ids=[t for t in ids if t not in dislikes]
-                if body.mode=="random": random.shuffle(ids)
                 additions=[(uid(),t) for t in ids]
+                original_additions=[e[0] for e in additions]
+                if body.mode=="random": random.shuffle(additions)
                 if not additions: raise HTTPException(422,"No eligible tracks")
                 if body.operation=="replace": new=additions; cursor=0
                 elif body.operation=="append": new=entries+additions
                 else: new=entries[:cursor+1]+additions+entries[cursor+1:]
+            if body.operation=="replace":
+                context={"scope":body.scope,"value":body.value,"album_artist":body.album_artist}
+                if body.mode=="random": context["shuffle_order"]=original_additions
+            elif q["mode"]=="random" and body.operation not in ("mode","clear"):
+                live={e[0] for e in new[cursor+1:]}
+                order=[eid for eid in (baseline if baseline is not None else [e[0] for e in entries]) if eid in live]
+                known=set(order)
+                missing=[e[0] for e in new[cursor+1:] if e[0] not in known]
+                if body.operation=="insert": order=missing+order
+                else: order.extend(missing)
+                if body.operation=="move" and body.move_id in order:
+                    order.remove(body.move_id)
+                    pos=body.move_to
+                    if pos+1<len(new): order.insert(order.index(new[pos+1][0]),body.move_id)
+                    else: order.append(body.move_id)
+                elif body.operation=="reorder": order=[e[0] for e in new[cursor+1:]]
+                context["shuffle_order"]=order
             if len(new)>MAX_QUEUE:
                 raise HTTPException(422,"Queue too large")
             try:
                 revision=store.revise_queue(id,q["revision"],new,cursor,
                    body.mode if body.operation in ("replace","mode") else q["mode"],
-                   {"scope":body.scope,"value":body.value,"album_artist":body.album_artist} if body.operation=="replace" else q["context"])
+                   context)
             except (ValueError,sqlite3.IntegrityError) as exc:
                 raise HTTPException(409,"Queue changed; reload") from exc
-            await players.sync(conn,preserve_current=body.operation in ("append","insert","move","reorder","mode"))
-            if body.start and new and body.operation!="mode":
+            await players.sync(conn,preserve_current=body.operation in ("append","insert","move","reorder","mode","remove"))
+            if body.start and new and body.operation not in ("mode","remove"):
                 await conn.request("play")
             return queue_response(id)
 
