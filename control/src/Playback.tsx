@@ -59,6 +59,10 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
   const [query,setQuery]=useState("");
   const [searchPage,setSearchPage]=useState(0);
   const [library,setLibrary]=useState<Page<Track>>(emptyPage);
+  const searchTerm=query.trim();
+  const hasSearch=/[\p{L}\p{N}]/u.test(searchTerm);
+  const [resultKey,setResultKey]=useState("");
+  const searchKey=JSON.stringify([searchTerm,searchPage]);
   const [searchError,setSearchError]=useState("");
   const [searchLoading,setSearchLoading]=useState(false);
   const [tab,setTab]=useState<Tab>(()=>{const s=localStorage.getItem("resoneth.player.tab") as Tab;return tabs.includes(s)?s:"track";});
@@ -115,12 +119,14 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
   }).catch(e=>{if(!done)setMoveError(String(e));}).finally(()=>{if(!done)setQueueLoading(false);});return()=>{done=true;};},[base,queuePage,expanded,now.revision,now.total,refresh]);
   useEffect(()=>{
     if(tab!=="search")return;
-    let done=false;setSearchLoading(true);setSearchError("");
-    const timer=setTimeout(()=>{api<Page<Track>>("/library?limit="+size+"&offset="+searchPage*size+"&q="+encodeURIComponent(query)).then(data=>{
-      if(!done){setLibrary(data);setSearchLoading(false);}
-    }).catch(e=>{if(!done){setSearchError(String(e));setSearchLoading(false);}});},200);
+    setSearchError("");
+    if(!hasSearch){setLibrary(emptyPage);setResultKey("");setSearchLoading(false);return;}
+    let done=false;setSearchLoading(true);
+    const timer=setTimeout(()=>{api<Page<Track>>("/library?limit="+size+"&offset="+searchPage*size+"&q="+encodeURIComponent(searchTerm)).then(data=>{
+      if(!done){setLibrary(data);setResultKey(searchKey);setSearchLoading(false);}
+    }).catch(e=>{if(!done){setSearchError(String(e));setResultKey(searchKey);setSearchLoading(false);}});},200);
     return()=>{done=true;clearTimeout(timer);};
-  },[tab,query,searchPage]);
+  },[tab,searchTerm,hasSearch,searchPage,searchKey]);
   useEffect(()=>{setInfoPage(0);},[tab,artist,albumArtist,album]);
   useEffect(()=>{
     if(tab!=="artist"&&tab!=="album")return;
@@ -275,8 +281,8 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
       <section className="panel detail-panel">
         <div className="panel-tabs" aria-label="Informace a vyhledávání">{tabs.map(t=><button key={t} aria-pressed={tab===t} className={tab===t?"active":""} onClick={()=>changeTab(t)}>{t==="search"&&<Icon name="search"/>}{labels[t]}</button>)}</div>
         {tab==="search"?<>
-          <div className="search-head"><div className="search-input"><Icon name="search"/><input placeholder="Interpret, album, skladba…" aria-label="Hledání v knihovně" value={query} onChange={e=>{setQuery(e.target.value.slice(0,200));setSearchPage(0);}} onBlur={()=>record("library.search","playback",player.id)}/>{query&&<button title="Vymazat hledání" aria-label="Vymazat hledání" onClick={()=>{setQuery("");setSearchPage(0);}}><Icon name="close"/></button>}</div><Pager page={searchPage} total={library.total} size={size} onChange={p=>{record("library.page","playback",player.id);setSearchPage(p);}}/></div>
-          <div className="rows">{searchError?<p className="warning">{searchError}</p>:searchLoading?<p className="placeholder muted">Vyhledávání…</p>:library.items.length?library.items.map(searchRow):<p className="placeholder muted">Žádné skladby.</p>}</div>
+          <div className="search-head"><div className="search-input"><Icon name="search"/><input placeholder="Interpret, album, skladba…" aria-label="Hledání v knihovně" value={query} onChange={e=>{setQuery(e.target.value.slice(0,200));setSearchPage(0);}} onBlur={()=>record("library.search","playback",player.id)}/>{query&&<button title="Vymazat hledání" aria-label="Vymazat hledání" onClick={()=>{setQuery("");setSearchPage(0);}}><Icon name="close"/></button>}</div>{hasSearch&&resultKey===searchKey&&!searchLoading&&!searchError&&<Pager page={searchPage} total={library.total} size={size} onChange={p=>{record("library.page","playback",player.id);setSearchPage(p);}}/>}</div>
+          <div className="rows">{!hasSearch?<p className="placeholder muted">Zadejte název skladby, interpreta nebo alba.</p>:searchLoading||resultKey!==searchKey?<p className="placeholder muted">Vyhledávání…</p>:searchError?<p className="warning">{searchError}</p>:library.items.length?library.items.map(searchRow):<p className="placeholder muted">Žádné odpovídající skladby.</p>}</div>
         </>:!track?<p className="placeholder muted">Vyberte skladbu z knihovny.</p>:tab==="track"?<div className="rows info-content">
           <h2>{track.title}</h2><p className="muted">{track.artist} · {track.album}</p>
           <dl><dt>Formát souboru</dt><dd>{sourceFormat(track)}</dd><dt>Délka</dt><dd>{clock(track.duration)}</dd><dt>Žánr</dt><dd>{track.genre||"—"}</dd><dt>Disk / skladba</dt><dd>{track.disc||"—"} / {track.track||"—"}</dd><dt>Dynamický rozsah</dt><dd>{track.dr||"—"}</dd><dt>Výstup ALSA</dt><dd>{format||"—"}</dd></dl>

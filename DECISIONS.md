@@ -57,3 +57,6 @@ Jediné tlačítko Rozbalit/Sbalit v záhlaví fronty; zachovat existující obn
 
 ## 0.2.1 — UI-006
 Web now-playing polling 500 ms (previously 1800 ms), immediate refresh after transport and queue commands, isolated timeline animation at 100 ms and remount on queue entry change. Transport no longer forces full queue reload; revision/total changes still trigger it. Agent observation remains 2 s during MPD stability experiment; automatic transition latency remains bounded by upstream observation plus web polling, not measured yet. / Cílená optimalizace webu bez změny Agentu; praktická odezva a zatížení čekají na ověření.
+
+## 0.2.1 — UI-007
+Player Library tab shows matching tracks only after a meaningful search; empty or punctuation-only input does not browse the entire catalog. Hide stale results during query/page changes. Keep track/album/artist add menu and contextual artist/album panels; full library management belongs to Studio. / Knihovna Playeru pouze pro hledání skladeb; správa knihovny ve Studio. Practical acceptance pending.
