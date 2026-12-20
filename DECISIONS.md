@@ -39,3 +39,6 @@ Pause preserves position and protected prefix. Explicit Stop resets cursor to ze
 
 ## MPD-002 — process crash
 Reference player MPD 0.24.4 exited with SIGSEGV after approximately five hours. Agent remained running; storage and DAC were available at diagnosis. Repeated undervoltage was observed, but causality is unknown; no backtrace available. Install a systemd recovery drop-in (Restart=on-failure, 5 s delay, five starts per 60 s). Do not restart on socket timeout alone. Recovery and root cause remain separate; physical crash recovery requires verification.
+
+## UI-004 — queue follow
+Owner reported delayed/missing scroll on Play and natural advance. Schedule follow before applying it in ordered layout effects; wait for matching queue revision/page, follow on resume, cancel pending follow on manual interaction. Unit regression coverage; browser acceptance pending.

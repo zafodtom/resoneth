@@ -3,6 +3,7 @@ import {api,endpoint,clock,record,type Track,type Player,type Queue,type Now} fr
 import {Artwork,Pager,usePolling,type Action} from "./ui";
 import {Icon} from "./Icon";
 import {sourceFormat,outputFormat,progressAt} from "./audio";
+import {followTarget,followIndex,type FollowSample} from "./queueFollow";
 
 const blankNow:Now={online:false,track:null,cursor:0,total:0,mode:"sequential"};
 const tabs=["artist","album","track","search"] as const;
@@ -85,10 +86,30 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
   const moveDisabled=busy||!online||degraded||queueLoading||settling;
   const disabled=busy||!online||degraded||moving;
   const queueDisabled=disabled||queueLoading;
-  const follow=useRef<{base:string;cursor:number;state?:string;unlocked:boolean}|null>(null);
+  const follow=useRef<FollowSample|null>(null);
   const pendingFollow=useRef<number|null>(null);
-  useEffect(()=>{const previous=follow.current;const unlocked=!!now.queue_unlocked; if(!online||degraded)return;follow.current={base,cursor:now.cursor,state:now.state,unlocked};const reset=unlocked&&(!previous||previous.base!==base||!previous.unlocked);const advance=now.state==="play"&&(!previous||previous.base!==base||previous.cursor!==now.cursor||previous.state==="stop"||previous.unlocked);if(reset||advance){if(drag.current||moveState.current.active)return;anchor.current=null;pendingFollow.current=reset?0:now.cursor;if(!expanded)setQueuePage(Math.floor(pendingFollow.current/size));}},[base,online,degraded,now.cursor,now.state,now.queue_unlocked,expanded]);
-  useLayoutEffect(()=>{const position=pendingFollow.current,el=rowsRef.current;if(position===null||!el||queueLoading||drag.current||moveState.current.active)return;const index=queue.items.findIndex(t=>t.position===position);if(index<0){if(!queue.total)pendingFollow.current=null;return;}el.scrollTop=index*48;setScrollTop(el.scrollTop);pendingFollow.current=null;},[queue,queueLoading,expanded,queuePage,now.cursor,now.state,now.queue_unlocked]);
+  // Both effects run in declaration order before paint, including same-page advances.
+  useLayoutEffect(()=>{
+    if(!online||degraded){pendingFollow.current=null;follow.current=null;return;}
+    const current={base,cursor:now.cursor,state:now.state,unlocked:!!now.queue_unlocked,entry};
+    const previous=follow.current;
+    follow.current=current;
+    if(previous?.base!==base||now.state!=="play")pendingFollow.current=null;
+    const target=followTarget(previous,current);
+    if(target===null)return;
+    if(drag.current||moveState.current.active){pendingFollow.current=null;return;}
+    anchor.current=null;pendingFollow.current=target;
+    if(!expanded)setQueuePage(Math.floor(target/size));
+  },[base,online,degraded,now.cursor,now.state,now.queue_unlocked,entry,expanded]);
+  useLayoutEffect(()=>{
+    const position=pendingFollow.current,el=rowsRef.current;
+    if(position===null||!el||queueLoading||drag.current||moveState.current.active)return;
+    if(!expanded&&Math.floor(position/size)!==queuePage)return;
+    if(now.revision!==undefined&&queue.revision!==now.revision)return;
+    const index=followIndex(position,offset,queue.items,queue.total,expanded);
+    if(index===null)return;
+    el.scrollTop=index*48;setScrollTop(el.scrollTop);pendingFollow.current=null;
+  },[queue,queueLoading,expanded,queuePage,offset,base,online,degraded,now.revision,now.cursor,now.state,now.queue_unlocked,entry,viewport]);
 
   useEffect(()=>{let done=false;const generation=moveState.current.generation;if(moveState.current.active)return;setQueueLoading(true);loadQueue().then(q=>{
     if(!done&&!moveState.current.active&&generation===moveState.current.generation){showQueue(q);if(!expanded&&queuePage>0&&queuePage*size>=q.total)setQueuePage(Math.max(0,Math.ceil(q.total/size)-1));}
@@ -248,7 +269,7 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
           <button title="Vyprázdnit frontu" aria-label="Vyprázdnit frontu" disabled={disabled||!queue.total} onClick={()=>{if(confirm("Vyprázdnit frontu a zastavit přehrávání?"))void run("queue.clear",async()=>{await update({operation:"clear"});setQueuePage(0);});}}><Icon name="trash"/></button>
         </div>
         {moveError&&<p className="warning" role="alert">{moveError}</p>}
-        <div className="rows queue-rows" ref={rowsRef} onWheel={()=>{pendingFollow.current=null;}} onTouchStart={()=>{pendingFollow.current=null;}} onScroll={e=>setScrollTop(e.currentTarget.scrollTop)}>{!queue.items.length&&<p className="muted placeholder">Fronta je prázdná.</p>}<div className="queue-virtual" style={{height:queue.items.length*48+(queue.items.length?Math.max(0,viewport-48):0)}}>{visible.map(t=><div key={t.entry_id} data-queue-position={t.position} className={"track-row "+(!now.queue_unlocked&&t.position===now.cursor?"current":"")+(dragId===t.entry_id?" dragging":"")+(dragTarget!==null&&dragTarget===t.position&&dragFrom!==dragTarget?(dragTarget> (dragFrom??0)?" drop-after":" drop-before"):"")} style={{top:((t.position??offset)-offset)*48,transform:dragFrom!==null&&dragTarget!==null&&t.entry_id!==dragId?`translateY(${dragFrom<dragTarget&&(t.position??0)>dragFrom&&(t.position??0)<=dragTarget?-48:dragFrom>dragTarget&&(t.position??0)>=dragTarget&&(t.position??0)<dragFrom?48:0}px)`:undefined}}>
+        <div className="rows queue-rows" ref={rowsRef} onWheel={()=>{pendingFollow.current=null;}} onTouchStart={()=>{pendingFollow.current=null;}} onPointerDown={()=>{pendingFollow.current=null;}} onScroll={e=>setScrollTop(e.currentTarget.scrollTop)}>{!queue.items.length&&<p className="muted placeholder">Fronta je prázdná.</p>}<div className="queue-virtual" style={{height:queue.items.length*48+(queue.items.length?Math.max(0,viewport-48):0)}}>{visible.map(t=><div key={t.entry_id} data-queue-position={t.position} className={"track-row "+(!now.queue_unlocked&&t.position===now.cursor?"current":"")+(dragId===t.entry_id?" dragging":"")+(dragTarget!==null&&dragTarget===t.position&&dragFrom!==dragTarget?(dragTarget> (dragFrom??0)?" drop-after":" drop-before"):"")} style={{top:((t.position??offset)-offset)*48,transform:dragFrom!==null&&dragTarget!==null&&t.entry_id!==dragId?`translateY(${dragFrom<dragTarget&&(t.position??0)>dragFrom&&(t.position??0)<=dragTarget?-48:dragFrom>dragTarget&&(t.position??0)>=dragTarget&&(t.position??0)<dragFrom?48:0}px)`:undefined}}>
           <button type="button" className="drag-handle" title="Přetáhnout skladbu" aria-label={"Přetáhnout skladbu: "+t.title} disabled={moveDisabled||(t.position??0)<=protectedCursor||!t.entry_id} onPointerDown={e=>{
             if(e.button!==0||!t.entry_id||moveState.current.settling||drag.current)return;
             const row=e.currentTarget.closest<HTMLElement>(".track-row"),rows=row?.closest<HTMLElement>(".rows");if(!row||!rows)return;
