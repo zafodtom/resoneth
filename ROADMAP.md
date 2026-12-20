@@ -6,8 +6,9 @@ Stav: Stage 1 vývojová akceptace dokončena na Sokaru; čistá automatizovaná
 ## 2 Core & Player — single-player acceptance complete; multi-player pending
 FastAPI/SQLite, Docker Compose, persistent oddělený, registrace, WS, REST, Master Queue a krátká MPD queue, historie, restore, Web Playback. Základní index celé knihovny nutný pro standardní přehrávání. Akceptace: dlouhá fronta >100 a celá knihovna, rychlé stránkování, změny pořadí, refill, restart Core bez přerušení, outage dohrát/stop, restart Player čeká, transfer pozice, více než dvě zóny bez hardcodingu, deduplikace událostí.
 ## 3 GUI / hardware
-Aktuální dev 0.2.1: nejprve doladit Web Playback (kontext, rychlé hledání, ovládání), potom samostatné rozhraní Sokar; praktická akceptace změn čeká.
+Aktuální dev 0.2.1: nejprve doladit Web Playback (kontext, rychlé hledání, ovládání), potom samostatné rozhraní Sokar; první praktická akceptace 12/12; další úpravy čekají na ověření.
 Schválené pořadí GUI: Web Playback → základní Web Studio (knihovna/config/devices) → vlastní Osiris LCD/GPIO → Sokar Touch → Windows Player → pokročilé Studio. Windows realizovat až po stabilním Linux/Core, neblokuje knihovnu a doporučování. Akceptace: landscape/portrait, Quick Play, URL player, CZ/EN, témata, analytics default off a export, krátký/dlouhý GPIO bez dvojí akce, dlouhý stisk při nedostupném Core nesmaže frontu, pád GUI nepřeruší hudbu. Windows backend ověřit samostatně.
+Před lokálním GUI: rozšířená metadata, informační panely, texty a AI překlady do češtiny pouze na vyžádání, ukládání dle licencí a evidence nákladů.
 ## 4 Music Library
 Plný model, FTS, inkrementální sken, metadata/obaly cache, preferované release, žánry, playlisty, historie. Akceptace: rychlá dostupnost celé knihovny před analýzou, zachování ID po přesunu, NAS outage nevymaže DB, kompilace/vícedisková alba, offline základ, externí metadata nepřepisují ruční.
 ## 5 Intelligent Playback

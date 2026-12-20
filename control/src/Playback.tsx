@@ -110,13 +110,12 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
       <div className="now">
         <div className="statusline"><span className={"dot "+(degraded?"degraded":online?"online":"")}/>
           {!online?"Offline":degraded?(now.audio==="RUNNING"?"Zvuk běží · ovládání MPD nedostupné (poslední známý stav)":"Ovládání MPD nedostupné"):playing?"Přehrává se":now.state==="pause"?"Pozastaveno":"Zastaveno"}
-          <span className="muted">{player.name}</span>
         </div>
         <h1 title={track?.title}>{track?.title??"Připraveno k přehrávání"}</h1>
         <h2>{track?<button className="text-button" disabled={disabled||!artist} title="Quick Play interpreta" onClick={()=>openQuick({scope:"artist",value:artist})}>{track.artist||artist}</button>:"Vyberte hudbu z knihovny"}</h2>
         {track&&<p className="album"><button className="text-button" disabled={disabled||!album||!albumArtist} title="Quick Play alba" onClick={()=>openQuick({scope:"album",value:album,artist:albumArtist})}>{album}</button>
           {track.genre&&<> · <button className="text-button" disabled={disabled} title="Quick Play žánru" onClick={()=>openQuick({scope:"genre",value:track.genre})}>{track.genre}</button></>}</p>}
-        {track&&<div className="audio-info"><span>{sourceFormat(track)}</span>{format&&<span>{format}</span>}</div>}
+        {track&&<div className="audio-info"><span>{sourceFormat(track)}</span></div>}
         <div className="timeline">
           <input aria-label="Pozice skladby" type="range" min="0" max={duration||1} step="0.1" value={progress} disabled={disabled||!track||!duration||!(playing||now.state==="pause")} onChange={e=>setSeek(Number(e.target.value))} onPointerUp={commitSeek} onPointerCancel={()=>setSeek(null)} onKeyUp={commitSeek}/>
           <div><span>{clock(progress)}</span><span>{clock(duration)}</span></div>

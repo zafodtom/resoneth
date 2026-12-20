@@ -25,3 +25,6 @@ Single-player NAS/Core/Agent baseline accepted; retain audio configuration. See 
 
 ## 0.2.1 — Web Playback refinement
 Compact player, independently scrollable queue and four context/search tabs; search additions offer track/album/artist with append or insert, no automatic replacement. Artist scope matches track or album artist; album scope remains album + album artist. Use only indexed metadata; external enrichment and touch UI deferred. Physical acceptance pending.
+
+## 0.2.1 — follow-up refinement
+Initial 0.2.1 NAS acceptance: owner confirmed 12/12 checks. Show source format in hero, ALSA output in track details, and one emphasized player selector. Next: non-destructive search selection, current-queue shuffle, optimistic queue moves and drag/drop. Re-test after changes. Future lyrics and Czech AI translations on demand only, persistent reuse subject to source licensing; metadata enrichment before local touch UI.
