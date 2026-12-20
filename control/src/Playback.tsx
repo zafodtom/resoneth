@@ -99,8 +99,8 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
   const commitSeek=()=>{if(seek!==null){void send("seek",{position:seek}).finally(()=>setSeek(null));}};
   const format=outputFormat(now);
   const searchRow=(t:Track)=><div key={t.id} className="track-row">
-    <button className="track-main" disabled={disabled} title="Přehrát skladbu v nové frontě" onClick={()=>add(t,"replace",true)}>
-      <span className="index"><Icon name="play"/></span><span><b>{t.title}</b><small>{t.artist} · {t.album}</small></span>
+    <button className="track-main" disabled={disabled} title="Vložit jako následující skladbu" onClick={()=>add(t,"insert")}>
+      <span className="index"><Icon name="list"/></span><span><b>{t.title}</b><small>{t.artist} · {t.album}</small></span>
     </button><span className="track-time">{clock(t.duration)}</span>
     <div className="row-actions"><button title="Přidat skladbu, album nebo interpreta" aria-label={"Přidat do fronty: "+t.title} disabled={disabled} onClick={()=>openSearchAdd(t)}><Icon name="plus"/></button></div>
   </div>;
