@@ -298,7 +298,13 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
                     r=await c.post(path+"/queue",json={"revision":3,"operation":"mode","mode":"sequential"})
                     self.assertEqual(r.status_code,200,r.text)
                     self.assertEqual(r.json()["mode"],"sequential")
-                    self.assertEqual(app.state.store.entries(p["id"]),after)
+                    self.assertEqual(app.state.store.entries(p["id"]),before)
+                    victim=before[-1][0]
+                    r=await c.post(path+"/queue",json={"revision":4,"operation":"remove","move_id":before[cursor][0]})
+                    self.assertEqual(r.status_code,422)
+                    r=await c.post(path+"/queue",json={"revision":4,"operation":"remove","move_id":victim})
+                    self.assertEqual(r.status_code,200,r.text)
+                    self.assertEqual(app.state.store.entries(p["id"]),before[:-1])
                     self.assertEqual(mpd.current,position)
                     self.assertEqual(mpd.commands.count(("clear",())),clears)
                     # Disconnect WS, create a fresh Core process state over the same DB.
@@ -317,11 +323,11 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
                     agent_task=asyncio.create_task(agent.connect())
                     async def reconnected():
                         result=(await c.get(path+"/status")).json()
-                        return result.get("revision")==4 and result.get("mpd")=="ok"
+                        return result.get("revision")==5 and result.get("mpd")=="ok"
                     await until(reconnected)
                     self.assertEqual(mpd.current,position)
                     self.assertEqual(mpd.commands.count(("clear",())),clears)
-                    self.assertEqual((await c.get(path+"/queue")).json()["total"],120)
+                    self.assertEqual((await c.get(path+"/queue")).json()["total"],119)
                     async def history():
                         return len((await c.get("/api/v1/history")).json())>=6
                     await until(history)

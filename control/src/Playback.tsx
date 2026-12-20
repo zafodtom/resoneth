@@ -34,6 +34,7 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
   const [queue,setQueue]=useState<Queue>({revision:0,cursor:0,total:0,items:[],mode:"sequential"});
   const [refresh,setRefresh]=useState(0);
   const [moving,setMoving]=useState(false);
+  const [settling,setSettling]=useState(false);
   const [moveError,setMoveError]=useState("");
   const moveState=useRef<{active:boolean;generation:number;revision:number;settling?:boolean;pending:{id:string;to?:number}[]}>({active:false,generation:0,revision:0,pending:[]});
   const queueRef=useRef(queue);
@@ -77,7 +78,7 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
   const playing=now.state==="play";
   const online=player.online&&now.online&&!error;
   const degraded=online&&now.mpd!=="ok";
-  const moveDisabled=busy||!online||degraded||queueLoading;
+  const moveDisabled=busy||!online||degraded||queueLoading||settling;
   const disabled=busy||!online||degraded||moving;
   const queueDisabled=disabled||queueLoading;
 
@@ -149,10 +150,10 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
         }
       }catch(e){state.pending=[];setMoveError("Změnu fronty se nepodařilo potvrdit. Obnovuji frontu: "+String(e));}
       finally{
-        state.settling=true;
-        try{const actual=await loadQueue();showQueue(actual);}
-        catch(e){setMoveError("Frontu nelze ověřit. Obnovte stránku: "+String(e));}
-        state.active=false;state.settling=false;state.generation++;setMoving(false);
+        state.settling=true;setSettling(true);
+        try{const actual=await loadQueue();showQueue(actual);if(!expanded&&queuePage>0&&offset>=actual.total)setQueuePage(Math.max(0,Math.ceil(actual.total/size)-1));}
+        catch(e){setMoveError("Frontu nelze ověřit. Obnovuji stav: "+String(e));setRefresh(n=>n+1);}
+        state.active=false;state.settling=false;setSettling(false);state.generation++;setMoving(false);
       }
     })();
   };
@@ -234,6 +235,7 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
       <section className="panel queue-panel">
         <div className="panel-head"><h2>Fronta <small>{queue.total.toLocaleString("cs")}</small></h2>
           {!expanded&&<Pager page={queuePage} total={queue.total} size={size} onChange={p=>{if(moveState.current.active||drag.current)return;record("queue.page","playback",player.id);setQueuePage(p);}}/>}
+          {expanded&&<button disabled={moving||queueLoading||!!dragId} onClick={()=>{setExpanded(false);setQueuePage(0);}}>Sbalit</button>}
           <button title="Vyprázdnit frontu" aria-label="Vyprázdnit frontu" disabled={disabled||!queue.total} onClick={()=>{if(confirm("Vyprázdnit frontu a zastavit přehrávání?"))void run("queue.clear",async()=>{await update({operation:"clear"});setQueuePage(0);});}}><Icon name="trash"/></button>
         </div>
         {moving&&<small className="muted" role="status">Ukládám pořadí…</small>}{moveError&&<p className="warning" role="alert">{moveError}</p>}
