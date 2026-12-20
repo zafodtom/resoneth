@@ -51,3 +51,6 @@ After Agent start or observed MPD control failure, verify ordered filenames and 
 
 ## 0.2.1 — combined acceptance
 All three follow-up code commits passed CI. Record prior acceptance and MPD incidents in docs/ACCEPTANCE_0.2.1.md. MPD 0.25.2 is an isolated experiment, not installer default. Finish combined Core/Agent/audio acceptance before release; metadata and Sokar touch follow.
+
+## 0.2.1 — UI-005
+Jediné tlačítko Rozbalit/Sbalit v záhlaví fronty; zachovat existující obnovu pozice a blokování při načítání či úpravách. / Single expand/collapse control in the queue header; retain scroll anchoring and loading/edit guards. Practical acceptance pending.

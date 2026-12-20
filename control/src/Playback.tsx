@@ -264,7 +264,7 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
       <section className="panel queue-panel">
         <div className="panel-head"><h2>Fronta <small>{queue.total.toLocaleString("cs")}</small></h2>
           {!expanded&&<Pager page={queuePage} total={queue.total} size={size} onChange={p=>{if(moveState.current.active||drag.current)return;record("queue.page","playback",player.id);anchor.current=null;pendingFollow.current=null;if(rowsRef.current)rowsRef.current.scrollTop=0;setScrollTop(0);setQueuePage(p);}}/>}
-          {expanded&&<button disabled={moving||queueLoading||!!dragId} onClick={toggleExpanded}>Sbalit</button>}
+          <button disabled={moving||queueLoading||!!dragId} onClick={toggleExpanded}>{queueLoading?"Načítám…":expanded?"Sbalit":"Rozbalit"}</button>
           <small className="queue-saving" role="status" style={{visibility:moving?"visible":"hidden"}}>Ukládám…</small>
           <button title="Vyprázdnit frontu" aria-label="Vyprázdnit frontu" disabled={disabled||!queue.total} onClick={()=>{if(confirm("Vyprázdnit frontu a zastavit přehrávání?"))void run("queue.clear",async()=>{await update({operation:"clear"});setQueuePage(0);});}}><Icon name="trash"/></button>
         </div>
@@ -284,7 +284,6 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
             <button title="Posunout níže" aria-label="Posunout níže" disabled={moveDisabled||(t.position??0)<=protectedCursor||(t.position??0)>=Math.min(queue.total-1,offset+queue.items.length-1)} onClick={()=>moveTrack(t.entry_id,(t.position??0)+1)}><Icon name="down"/></button>
             <button title="Odstranit z fronty" aria-label={"Odstranit z fronty: "+t.title} disabled={moveDisabled||!!dragId||(t.position??0)<=protectedCursor} onClick={()=>removeTrack(t.entry_id)}><Icon name="close"/></button>
           </div></div>)}</div>
-          <button className="queue-expand" disabled={moving||queueLoading||!!dragId} onClick={toggleExpanded}>{queueLoading?"Načítám frontu…":expanded?"Sbalit frontu":"Rozbalit frontu"}</button>
         </div>
       </section>
       <section className="panel detail-panel">
