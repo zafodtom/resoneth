@@ -268,8 +268,10 @@ def create_app(db_path=None,music_root=None,web_root=None):
                 known=set(order)
                 missing=[e[0] for e in new[cursor+1:] if e[0] not in known]
                 if body.operation=="insert":
-                    next_id=entries[cursor+1][0] if cursor+1<len(entries) else None
-                    at=order.index(next_id) if next_id in order else len(order)
+                    # Insert before the first baseline entry that is still upcoming.
+                    # The next shuffled entry is unrelated to the sequential order.
+                    upcoming_ids={e[0] for e in entries[cursor+1:]}
+                    at=next((i for i,eid in enumerate(order) if eid in upcoming_ids),len(order))
                     order[at:at]=missing
                 else: order.extend(missing)
                 if body.operation=="move" and body.move_id in order:

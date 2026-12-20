@@ -4,6 +4,7 @@ import socket
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import httpx
@@ -368,7 +369,9 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(target_mpd.state,"stop")
                     # Reversible shuffle with additions and removal while active.
                     original=app2.state.store.entries(p2["id"])
-                    r=await c.post(target_path+"/queue",json={"revision":6,"operation":"mode","mode":"random"})
+                    # Force a different next entry from the sequential baseline.
+                    with patch("core.main.random.shuffle",side_effect=lambda items:items.reverse()):
+                        r=await c.post(target_path+"/queue",json={"revision":6,"operation":"mode","mode":"random"})
                     self.assertEqual(r.status_code,200,r.text)
                     r=await c.post(target_path+"/queue",json={"revision":7,"operation":"remove","move_id":original[-1][0]})
                     self.assertEqual(r.status_code,200,r.text)
@@ -389,15 +392,23 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(r.status_code,200,r.text)
                     self.assertEqual(target_mpd.state,"pause")
                     self.assertEqual(target_mpd.elapsed,42)
+                    r=await c.post(target_path+"/transport",json={"action":"play"})
+                    self.assertEqual(r.status_code,200,r.text)
+                    self.assertEqual(target_mpd.state,"play")
+                    self.assertEqual(target_mpd.elapsed,42)
+                    r=await c.post(target_path+"/transport",json={"action":"pause"})
+                    self.assertEqual(r.status_code,200,r.text)
                     q=(await c.get(target_path+"/queue")).json()
                     self.assertEqual(q["cursor"],1)
                     r=await c.post(target_path+"/queue",json={"revision":q["revision"],"operation":"remove","move_id":original[0][0]})
                     self.assertEqual(r.status_code,422)
                     before=app2.state.store.entries(p2["id"])
+                    target.data["pending_seek"]=77
                     r=await c.post(target_path+"/transport",json={"action":"stop"})
                     self.assertEqual(r.status_code,200,r.text)
                     self.assertEqual(target_mpd.state,"stop")
                     now=(await c.get(target_path+"/now-playing")).json()
+                    self.assertNotIn("pending_seek",target.data)
                     self.assertTrue(now["queue_unlocked"])
                     self.assertEqual(now["cursor"],0)
                     self.assertEqual(app2.state.store.entries(p2["id"]),before)
@@ -419,6 +430,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertFalse(now["queue_unlocked"])
                     self.assertEqual(now["cursor"],0)
                     self.assertEqual(now["track"]["entry_id"],expected[0][0])
+                    self.assertEqual(target_mpd.elapsed,0)
 
             finally:
                 if target_task:

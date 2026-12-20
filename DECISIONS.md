@@ -42,3 +42,6 @@ Reference player MPD 0.24.4 exited with SIGSEGV after approximately five hours. 
 
 ## UI-004 — queue follow
 Owner reported delayed/missing scroll on Play and natural advance. Schedule follow before applying it in ordered layout effects; wait for matching queue revision/page, follow on resume, cancel pending follow on manual interaction. Unit regression coverage; browser acceptance pending.
+
+## Queue regression fixes
+Insert-next while shuffled is restored before the first still-upcoming entry in the sequential baseline (or at the beginning after explicit Stop). Explicit Stop discards any pending transfer seek. Regression checks use a deterministic reversed shuffle and verify pause/resume and zero-position restart. Physical acceptance pending.

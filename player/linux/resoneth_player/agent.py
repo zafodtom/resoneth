@@ -256,6 +256,7 @@ class Agent:
             s=await self.mpd.status()
             if self.session: self.finish("stop",number(s.get("elapsed")))
             await self.mpd.call("stop")
+            self.data.pop("pending_seek",None)
             self.data["restart_from_zero"]=True;self.save()
         elif action in ("next","previous"):
             s=await self.mpd.status()
