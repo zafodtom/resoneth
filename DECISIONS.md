@@ -48,3 +48,6 @@ Insert-next while shuffled is restored before the first still-upcoming entry in 
 
 ## MPD recovery — local queue reconciliation
 After Agent start or observed MPD control failure, verify ordered filenames and remap MPD IDs without changing playback when the window matches. If a stopped/paused window differs, invalidate local revision and let Core refill without autoplay. Defer repair of unknown actively playing audio until it stops. No service restart on control timeout. Physical acceptance pending; a restart entirely between polls may escape detection.
+
+## 0.2.1 — combined acceptance
+All three follow-up code commits passed CI. Record prior acceptance and MPD incidents in docs/ACCEPTANCE_0.2.1.md. MPD 0.25.2 is an isolated experiment, not installer default. Finish combined Core/Agent/audio acceptance before release; metadata and Sokar touch follow.
