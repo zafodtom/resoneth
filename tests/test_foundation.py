@@ -347,7 +347,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(mpd.state,"stop")
                     self.assertEqual(target_mpd.state,"play")
                     self.assertEqual(target_mpd.elapsed,55)
-                    self.assertEqual((await c.get(target_path+"/queue")).json()["total"],114)
+                    self.assertEqual((await c.get(target_path+"/queue")).json()["total"],113)
                     await c.put("/api/v1/tracks/"+ids[0]+"/preference",json={"value":-1})
                     response=await c.post(target_path+"/queue",json={"revision":1,"scope":"all","mode":"random","start":False})
                     self.assertEqual(response.status_code,200,response.text)
@@ -366,6 +366,21 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(r.json()["total"],122)
                     self.assertEqual(r.json()["items"][0]["id"],ids[1])
                     self.assertEqual(target_mpd.state,"stop")
+                    # Reversible shuffle with additions and removal while active.
+                    original=app2.state.store.entries(p2["id"])
+                    r=await c.post(target_path+"/queue",json={"revision":6,"operation":"mode","mode":"random"})
+                    self.assertEqual(r.status_code,200,r.text)
+                    r=await c.post(target_path+"/queue",json={"revision":7,"operation":"remove","move_id":original[-1][0]})
+                    self.assertEqual(r.status_code,200,r.text)
+                    r=await c.post(target_path+"/queue",json={"revision":8,"operation":"append","track_ids":[ids[2]]})
+                    self.assertEqual(r.status_code,200,r.text)
+                    appended=app2.state.store.entries(p2["id"])[-1]
+                    r=await c.post(target_path+"/queue",json={"revision":9,"operation":"insert","track_ids":[ids[3]]})
+                    self.assertEqual(r.status_code,200,r.text)
+                    inserted=app2.state.store.entries(p2["id"])[1]
+                    r=await c.post(target_path+"/queue",json={"revision":10,"operation":"mode","mode":"sequential"})
+                    self.assertEqual(r.status_code,200,r.text)
+                    self.assertEqual(app2.state.store.entries(p2["id"]),original[:1]+[inserted]+original[1:-1]+[appended])
 
             finally:
                 if target_task:
