@@ -195,7 +195,6 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
       <section className="panel queue-panel">
         <div className="panel-head"><h2>Fronta <small>{queue.total.toLocaleString("cs")}</small></h2>
           {!expanded&&<Pager page={queuePage} total={queue.total} size={size} onChange={p=>{if(moveState.current.active||drag.current)return;record("queue.page","playback",player.id);setQueuePage(p);}}/>}
-          <button title="Quick Play celé knihovny" aria-label="Quick Play celé knihovny" disabled={disabled} onClick={()=>openQuick({scope:"all",value:""})}><Icon name="list"/></button>
           <button title="Vyprázdnit frontu" aria-label="Vyprázdnit frontu" disabled={disabled||!queue.total} onClick={()=>{if(confirm("Vyprázdnit frontu a zastavit přehrávání?"))void run("queue.clear",async()=>{await update({operation:"clear"});setQueuePage(0);});}}><Icon name="trash"/></button>
         </div>
         {moving&&<small className="muted" role="status">Ukládám pořadí…</small>}{moveError&&<p className="warning" role="alert">{moveError}</p>}
