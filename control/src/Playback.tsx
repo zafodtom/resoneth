@@ -1,4 +1,4 @@
-import React,{useEffect,useState,useCallback,useMemo,useRef} from "react";
+import React,{useEffect,useLayoutEffect,useState,useCallback,useMemo,useRef} from "react";
 import {api,endpoint,clock,record,type Track,type Player,type Queue,type Now} from "./api";
 import {Artwork,Pager,usePolling,type Action} from "./ui";
 import {Icon} from "./Icon";
@@ -45,12 +45,15 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
   const [viewport,setViewport]=useState(600);
   const rowsRef=useRef<HTMLDivElement>(null);
   useEffect(()=>{const el=rowsRef.current;if(!el)return;const observer=new ResizeObserver(()=>setViewport(el.clientHeight));observer.observe(el);setViewport(el.clientHeight);return()=>observer.disconnect();},[]);
-  useEffect(()=>{if(rowsRef.current)rowsRef.current.scrollTop=0;setScrollTop(0);},[expanded,queuePage,base]);
+  const anchor=useRef<{id?:string;position:number;inset:number;expanded:boolean;page:number;base:string}|null>(null);
+  useEffect(()=>{anchor.current=null;if(rowsRef.current)rowsRef.current.scrollTop=0;setScrollTop(0);},[base]);
   const [dragTarget,setDragTarget]=useState<number|null>(null);
   const [dragId,setDragId]=useState<string|null>(null);
   const endDrag=()=>{const d=drag.current;if(d){cancelAnimationFrame(d.frame);d.ghost.remove();}drag.current=null;setDragTarget(null);setDragId(null);setDragFrom(null);};
   useEffect(()=>()=>{const d=drag.current;if(d){cancelAnimationFrame(d.frame);d.ghost.remove();drag.current=null;}},[]);
   const showQueue=(q:Queue)=>{queueRef.current=q;setQueue(q);};
+  const toggleExpanded=()=>{const el=rowsRef.current;const top=el?.scrollTop??0;const index=Math.min(Math.max(0,queue.items.length-1),Math.floor(top/48));const item=queue.items[index];const position=item?.position??offset;const page=Math.floor(position/size);anchor.current={id:item?.entry_id,position,inset:top%48,expanded:!expanded,page,base};setQueuePage(page);setExpanded(!expanded);setMoveError("");};
+  useLayoutEffect(()=>{const a=anchor.current,el=rowsRef.current;if(!a||!el||a.base!==base||a.expanded!==expanded||a.page!==queuePage||queueLoading)return;const first=queue.items[0]?.position??offset;if(first!==offset|| (expanded&&queue.items.length!==queue.total))return;const found=a.id?queue.items.findIndex(t=>t.entry_id===a.id):-1;const index=found>=0?found:Math.max(0,Math.min(queue.items.length-1,a.position-offset));el.scrollTop=index*48+a.inset;setScrollTop(el.scrollTop);anchor.current=null;},[queue,queueLoading,expanded,queuePage,base,offset]);
   const [query,setQuery]=useState("");
   const [searchPage,setSearchPage]=useState(0);
   const [library,setLibrary]=useState<Page<Track>>(emptyPage);
@@ -83,7 +86,7 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
   const queueDisabled=disabled||queueLoading;
 
   useEffect(()=>{let done=false;const generation=moveState.current.generation;if(moveState.current.active)return;setQueueLoading(true);loadQueue().then(q=>{
-    if(!done&&!moveState.current.active&&generation===moveState.current.generation){showQueue(q);if(queuePage>0&&queuePage*size>=q.total)setQueuePage(Math.max(0,Math.ceil(q.total/size)-1));}
+    if(!done&&!moveState.current.active&&generation===moveState.current.generation){showQueue(q);if(!expanded&&queuePage>0&&queuePage*size>=q.total)setQueuePage(Math.max(0,Math.ceil(q.total/size)-1));}
   }).catch(e=>{if(!done)setMoveError(String(e));}).finally(()=>{if(!done)setQueueLoading(false);});return()=>{done=true;};},[base,queuePage,expanded,now.revision,now.total,refresh]);
   useEffect(()=>{
     if(tab!=="search")return;
@@ -234,11 +237,12 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
     <div className="panels">
       <section className="panel queue-panel">
         <div className="panel-head"><h2>Fronta <small>{queue.total.toLocaleString("cs")}</small></h2>
-          {!expanded&&<Pager page={queuePage} total={queue.total} size={size} onChange={p=>{if(moveState.current.active||drag.current)return;record("queue.page","playback",player.id);setQueuePage(p);}}/>}
-          {expanded&&<button disabled={moving||queueLoading||!!dragId} onClick={()=>{setExpanded(false);setQueuePage(0);}}>Sbalit</button>}
+          {!expanded&&<Pager page={queuePage} total={queue.total} size={size} onChange={p=>{if(moveState.current.active||drag.current)return;record("queue.page","playback",player.id);anchor.current=null;if(rowsRef.current)rowsRef.current.scrollTop=0;setScrollTop(0);setQueuePage(p);}}/>}
+          {expanded&&<button disabled={moving||queueLoading||!!dragId} onClick={toggleExpanded}>Sbalit</button>}
+          <small className="queue-saving" role="status" style={{visibility:moving?"visible":"hidden"}}>Ukládám…</small>
           <button title="Vyprázdnit frontu" aria-label="Vyprázdnit frontu" disabled={disabled||!queue.total} onClick={()=>{if(confirm("Vyprázdnit frontu a zastavit přehrávání?"))void run("queue.clear",async()=>{await update({operation:"clear"});setQueuePage(0);});}}><Icon name="trash"/></button>
         </div>
-        {moving&&<small className="muted" role="status">Ukládám pořadí…</small>}{moveError&&<p className="warning" role="alert">{moveError}</p>}
+        {moveError&&<p className="warning" role="alert">{moveError}</p>}
         <div className="rows queue-rows" ref={rowsRef} onScroll={e=>setScrollTop(e.currentTarget.scrollTop)}>{!queue.items.length&&<p className="muted placeholder">Fronta je prázdná.</p>}<div className="queue-virtual" style={{height:queue.items.length*48}}>{visible.map(t=><div key={t.entry_id} data-queue-position={t.position} className={"track-row "+(t.position===now.cursor?"current":"")+(dragId===t.entry_id?" dragging":"")+(dragTarget!==null&&dragTarget===t.position&&dragFrom!==dragTarget?(dragTarget> (dragFrom??0)?" drop-after":" drop-before"):"")} style={{top:((t.position??offset)-offset)*48,transform:dragFrom!==null&&dragTarget!==null&&t.entry_id!==dragId?`translateY(${dragFrom<dragTarget&&(t.position??0)>dragFrom&&(t.position??0)<=dragTarget?-48:dragFrom>dragTarget&&(t.position??0)>=dragTarget&&(t.position??0)<dragFrom?48:0}px)`:undefined}}>
           <button type="button" className="drag-handle" title="Přetáhnout skladbu" aria-label={"Přetáhnout skladbu: "+t.title} disabled={moveDisabled||(t.position??0)<=now.cursor||!t.entry_id} onPointerDown={e=>{
             if(e.button!==0||!t.entry_id||moveState.current.settling||drag.current)return;
@@ -254,7 +258,7 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
             <button title="Posunout níže" aria-label="Posunout níže" disabled={moveDisabled||(t.position??0)<=now.cursor||(t.position??0)>=Math.min(queue.total-1,offset+queue.items.length-1)} onClick={()=>moveTrack(t.entry_id,(t.position??0)+1)}><Icon name="down"/></button>
             <button title="Odstranit z fronty" aria-label={"Odstranit z fronty: "+t.title} disabled={moveDisabled||!!dragId||(t.position??0)<=now.cursor} onClick={()=>removeTrack(t.entry_id)}><Icon name="close"/></button>
           </div></div>)}</div>
-          <button className="queue-expand" disabled={moving||queueLoading||!!dragId} onClick={()=>{setExpanded(v=>!v);setQueuePage(0);setMoveError("");}}>{queueLoading?"Načítám frontu…":expanded?"Sbalit frontu":"Rozbalit frontu"}</button>
+          <button className="queue-expand" disabled={moving||queueLoading||!!dragId} onClick={toggleExpanded}>{queueLoading?"Načítám frontu…":expanded?"Sbalit frontu":"Rozbalit frontu"}</button>
         </div>
       </section>
       <section className="panel detail-panel">
