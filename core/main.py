@@ -191,6 +191,12 @@ def create_app(db_path=None,music_root=None,web_root=None):
             cursor=q["cursor"]
             if body.operation=="clear":
                 new=[];cursor=0
+            elif body.operation=="mode":
+                new=entries.copy()
+                if body.mode=="random" and q["mode"]!="random":
+                    upcoming=new[cursor+1:]
+                    random.shuffle(upcoming)
+                    new[cursor+1:]=upcoming
             elif body.operation=="move":
                 index=next((i for i,e in enumerate(entries) if e[0]==body.move_id),-1)
                 if body.move_to is None or index<=cursor or not cursor<body.move_to<len(entries):
@@ -241,12 +247,12 @@ def create_app(db_path=None,music_root=None,web_root=None):
                 raise HTTPException(422,"Queue too large")
             try:
                 revision=store.revise_queue(id,q["revision"],new,cursor,
-                   body.mode if body.operation=="replace" else q["mode"],
+                   body.mode if body.operation in ("replace","mode") else q["mode"],
                    {"scope":body.scope,"value":body.value,"album_artist":body.album_artist} if body.operation=="replace" else q["context"])
             except (ValueError,sqlite3.IntegrityError) as exc:
                 raise HTTPException(409,"Queue changed; reload") from exc
-            await players.sync(conn,preserve_current=body.operation in ("append","insert","move","reorder"))
-            if body.start and new:
+            await players.sync(conn,preserve_current=body.operation in ("append","insert","move","reorder","mode"))
+            if body.start and new and body.operation!="mode":
                 await conn.request("play")
             return queue_response(id)
 

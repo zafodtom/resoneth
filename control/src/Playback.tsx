@@ -125,7 +125,7 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
           <button className="play" title={playing?"Pauza":"Přehrát"} aria-label={playing?"Pauza":"Přehrát"} disabled={disabled||!track} onClick={()=>send(playing?"pause":"play")}><Icon name={playing?"pause":"play"}/></button>
           <button title="Další skladba" aria-label="Další skladba" disabled={disabled||now.cursor+1>=now.total} onClick={()=>send("next")}><Icon name="next"/></button>
           <button title="Zastavit" aria-label="Zastavit" disabled={disabled||!track} onClick={()=>send("stop")}><Icon name="stop"/></button>
-          <button title="Náhodná hudba" aria-label="Náhodná hudba" disabled={disabled} onClick={()=>openQuick({scope:"all",value:""})}><Icon name="shuffle"/></button>
+          <button title="Náhodné přehrávání fronty" aria-label="Náhodné přehrávání fronty" aria-pressed={queue.mode==="random"} className={queue.mode==="random"?"chosen":""} disabled={disabled||!queue.total} onClick={()=>run("queue.mode",()=>update({operation:"mode",mode:queue.mode==="random"?"sequential":"random"}))}><Icon name="shuffle"/></button>
           <div className="spacer"/>{track&&<>
             <button title="Líbí" aria-label="Líbí" aria-pressed={track.preference===1} className={track.preference===1?"chosen":""} disabled={busy} onClick={()=>run("rating.like",()=>api("/tracks/"+track.id+"/preference","PUT",{value:track.preference===1?0:1}))}><Icon name="like"/></button>
             <button title="Nelíbí" aria-label="Nelíbí" aria-pressed={track.preference===-1} className={track.preference===-1?"chosen":""} disabled={busy} onClick={()=>run("rating.dislike",()=>api("/tracks/"+track.id+"/preference","PUT",{value:track.preference===-1?0:-1}))}><Icon name="dislike"/></button>
@@ -139,6 +139,7 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
       <section className="panel queue-panel">
         <div className="panel-head"><h2>Fronta <small>{queue.total.toLocaleString("cs")}</small></h2>
           <Pager page={queuePage} total={queue.total} size={size} onChange={p=>{record("queue.page","playback",player.id);setQueuePage(p);}}/>
+          <button title="Quick Play celé knihovny" aria-label="Quick Play celé knihovny" disabled={disabled} onClick={()=>openQuick({scope:"all",value:""})}><Icon name="list"/></button>
           <button title="Vyprázdnit frontu" aria-label="Vyprázdnit frontu" disabled={disabled||!queue.total} onClick={()=>{if(confirm("Vyprázdnit frontu a zastavit přehrávání?"))void run("queue.clear",async()=>{await update({operation:"clear"});setQueuePage(0);});}}><Icon name="trash"/></button>
         </div>
         <div className="rows">{!queue.items.length&&<p className="muted placeholder">Fronta je prázdná.</p>}{queue.items.map(t=><div key={t.entry_id} className={"track-row "+(t.position===now.cursor?"current":"")}>

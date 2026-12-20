@@ -286,6 +286,21 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(response.status_code,200,response.text)
                     self.assertEqual(mpd.current,position)
                     self.assertEqual(mpd.commands.count(("clear",())),clears)
+                    before=app.state.store.entries(p["id"])
+                    cursor=app.state.store.queue(p["id"],0,0)["cursor"]
+                    r=await c.post(path+"/queue",json={"revision":2,"operation":"mode","mode":"random"})
+                    self.assertEqual(r.status_code,200,r.text)
+                    self.assertEqual(r.json()["mode"],"random")
+                    after=app.state.store.entries(p["id"])
+                    self.assertEqual(before[:cursor+1],after[:cursor+1])
+                    self.assertCountEqual(before,after)
+                    self.assertEqual(mpd.current,position)
+                    r=await c.post(path+"/queue",json={"revision":3,"operation":"mode","mode":"sequential"})
+                    self.assertEqual(r.status_code,200,r.text)
+                    self.assertEqual(r.json()["mode"],"sequential")
+                    self.assertEqual(app.state.store.entries(p["id"]),after)
+                    self.assertEqual(mpd.current,position)
+                    self.assertEqual(mpd.commands.count(("clear",())),clears)
                     # Disconnect WS, create a fresh Core process state over the same DB.
                     agent_task.cancel()
                     await asyncio.gather(agent_task,return_exceptions=True)
@@ -302,7 +317,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
                     agent_task=asyncio.create_task(agent.connect())
                     async def reconnected():
                         result=(await c.get(path+"/status")).json()
-                        return result.get("revision")==2 and result.get("mpd")=="ok"
+                        return result.get("revision")==4 and result.get("mpd")=="ok"
                     await until(reconnected)
                     self.assertEqual(mpd.current,position)
                     self.assertEqual(mpd.commands.count(("clear",())),clears)
