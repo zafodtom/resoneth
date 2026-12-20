@@ -54,3 +54,6 @@ All three follow-up code commits passed CI. Record prior acceptance and MPD inci
 
 ## 0.2.1 — UI-005
 Jediné tlačítko Rozbalit/Sbalit v záhlaví fronty; zachovat existující obnovu pozice a blokování při načítání či úpravách. / Single expand/collapse control in the queue header; retain scroll anchoring and loading/edit guards. Practical acceptance pending.
+
+## 0.2.1 — UI-006
+Web now-playing polling 500 ms (previously 1800 ms), immediate refresh after transport and queue commands, isolated timeline animation at 100 ms and remount on queue entry change. Transport no longer forces full queue reload; revision/total changes still trigger it. Agent observation remains 2 s during MPD stability experiment; automatic transition latency remains bounded by upstream observation plus web polling, not measured yet. / Cílená optimalizace webu bez změny Agentu; praktická odezva a zatížení čekají na ověření.

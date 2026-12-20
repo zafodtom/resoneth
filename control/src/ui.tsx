@@ -2,7 +2,7 @@ import React,{useEffect,useState} from "react";
 import {Icon} from "./Icon";
 import type {Track} from "./api";
 export type Action=(name:string,fn:()=>Promise<unknown>)=>Promise<void>;
-export function usePolling<T>(load:()=>Promise<T>,period:number,initial:T){
+export function usePolling<T>(load:()=>Promise<T>,period:number,initial:T,refresh=0){
   const [value,setValue]=useState<T>(initial);
   const [error,setError]=useState("");
   const [receivedAt,setReceivedAt]=useState(0);
@@ -10,7 +10,7 @@ export function usePolling<T>(load:()=>Promise<T>,period:number,initial:T){
     let done=false;let timer:ReturnType<typeof setTimeout>;
     async function tick(){try{const next=await load();if(!done){setValue(next);setReceivedAt(performance.now());setError("");}}catch(e){if(!done)setError(String(e));}finally{if(!done)timer=setTimeout(tick,period);}}
     void tick();return()=>{done=true;clearTimeout(timer);};
-  },[load,period]);
+  },[load,period,refresh]);
   return {value,error,receivedAt};
 }
 export function Artwork({track}:{track:Track|null}){

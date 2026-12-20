@@ -17,7 +17,8 @@ const size=30;
 
 export function Playback({player,players,run,busy}:{player:Player;players:Player[];run:Action;busy:boolean}){
   const base=endpoint(player.id);
-  const {value:now,error,receivedAt}=usePolling(useCallback(()=>api<Now>(base+"/now-playing"),[base]),1800,blankNow);
+  const [stateRefresh,setStateRefresh]=useState(0);
+  const {value:now,error,receivedAt}=usePolling(useCallback(()=>api<Now>(base+"/now-playing"),[base]),500,blankNow,stateRefresh);
   const [queuePage,setQueuePage]=useState(0);
   const [expanded,setExpanded]=useState(false);
   const [queueLoading,setQueueLoading]=useState(false);
@@ -66,8 +67,6 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
   const [mode,setMode]=useState("sequential");
   const [start,setStart]=useState(true);
   const [transfer,setTransfer]=useState("");
-  const [seek,setSeek]=useState<number|null>(null);
-  const [tick,setTick]=useState(0);
   const [infoPage,setInfoPage]=useState(0);
   const [albums,setAlbums]=useState<Page<{album:string;album_artist:string;tracks:number}>>(emptyPage);
   const [albumTracks,setAlbumTracks]=useState<Page<Track>>(emptyPage);
@@ -133,12 +132,6 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
     request.catch(e=>{if(!done)setInfoError(String(e));}).finally(()=>{if(!done)setInfoLoading(false);});
     return()=>{done=true;};
   },[tab,artist,albumArtist,album,infoPage]);
-  useEffect(()=>{setSeek(null);},[entry]);
-  useEffect(()=>{
-    if(!playing||!online||degraded)return;
-    const timer=setInterval(()=>setTick(performance.now()),150);
-    return()=>clearInterval(timer);
-  },[playing,online,degraded]);
   useEffect(()=>{
     if(!quick)return;
     const onKey=(e:KeyboardEvent)=>{if(e.key==="Escape"&&!busy)setQuick(null);};
@@ -146,8 +139,8 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
   },[quick,busy]);
 
   const changeTab=(next:Tab)=>{setTab(next);localStorage.setItem("resoneth.player.tab",next);record("panel."+next,"playback",player.id);};
-  const send=(action:string,data:object={})=>run("transport."+action,async()=>{await api(base+"/transport","POST",{action,...data});setRefresh(n=>n+1);});
-  const update=async(body:object)=>{if(queueLoading)throw Error("Fronta se načítá.");await api(base+"/queue","POST",{revision:queue.revision,...body});setRefresh(n=>n+1);};
+  const send=(action:string,data:object={})=>run("transport."+action,async()=>{try{await api(base+"/transport","POST",{action,...data});}finally{setStateRefresh(n=>n+1);}});
+  const update=async(body:object)=>{if(queueLoading)throw Error("Fronta se načítá.");await api(base+"/queue","POST",{revision:queue.revision,...body});setRefresh(n=>n+1);setStateRefresh(n=>n+1);};
   const moveTrack=(id:string|undefined,to:number)=>{
     const state=moveState.current,q=queueRef.current;
     if(!id||moveDisabled||state.settling)return;
@@ -213,10 +206,6 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
     record("queue.quick_open","playback",player.id);
   };
   const openSearchAdd=(t:Track)=>openQuick({scope:"selection",value:t.title,track:t},true);
-  // A repeated server sample must not restart the interpolation clock.
-  const sampleTime=useMemo(()=>receivedAt,[entry,now.elapsed,now.state,online,degraded]);
-  const progress=seek??progressAt(now.elapsed??0,duration,Math.max(0,tick-sampleTime),playing&&online&&!degraded);
-  const commitSeek=()=>{if(seek!==null){void send("seek",{position:seek}).finally(()=>setSeek(null));}};
   const format=outputFormat(now);
   const searchRow=(t:Track)=><div key={t.id} className="track-row">
     <button className="track-main" disabled={queueDisabled} title="Vložit jako následující skladbu" onClick={()=>add(t,"insert")}>
@@ -241,10 +230,7 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
         {track&&<p className="album"><button className="text-button" disabled={disabled||!album||!albumArtist} title="Quick Play alba" onClick={()=>openQuick({scope:"album",value:album,artist:albumArtist})}>{album}</button>
           {track.genre&&<> · <button className="text-button" disabled={disabled} title="Quick Play žánru" onClick={()=>openQuick({scope:"genre",value:track.genre})}>{track.genre}</button></>}</p>}
         {track&&<div className="audio-info"><span>{sourceFormat(track)}</span></div>}
-        <div className="timeline">
-          <input aria-label="Pozice skladby" type="range" min="0" max={duration||1} step="0.1" value={progress} disabled={disabled||!track||!duration||!(playing||now.state==="pause")} onChange={e=>setSeek(Number(e.target.value))} onPointerUp={commitSeek} onPointerCancel={()=>setSeek(null)} onKeyUp={commitSeek}/>
-          <div><span>{clock(progress)}</span><span>{clock(duration)}</span></div>
-        </div>
+        <Timeline key={entry??"empty"} elapsed={now.elapsed??0} duration={duration} receivedAt={receivedAt} playing={playing&&online&&!degraded} disabled={disabled||!track||!duration||!(playing||now.state==="pause")} onSeek={position=>send("seek",{position})}/>
         <div className="transport">
           <button title="Předchozí skladba" aria-label="Předchozí skladba" disabled={disabled||now.cursor===0} onClick={()=>send("previous")}><Icon name="previous"/></button>
           <button className="play" title={playing?"Pauza":"Přehrát"} aria-label={playing?"Pauza":"Přehrát"} disabled={disabled||!track} onClick={()=>send(playing?"pause":"play")}><Icon name={playing?"pause":"play"}/></button>
@@ -317,5 +303,19 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
         <div className="dialog-actions"><button type="button" disabled={busy} onClick={()=>{setQuick(null);record("queue.quick_cancel","playback",player.id);}}>Zrušit</button><button className="primary" disabled={queueDisabled} type="submit">{quick.addOnly?"Přidat":"Potvrdit"}</button></div>
       </form>
     </div>}
+  </div>;
+}
+
+// Keep the animation clock local: queue and metadata need not render every frame.
+function Timeline({elapsed,duration,receivedAt,playing,disabled,onSeek}:{elapsed:number;duration:number;receivedAt:number;playing:boolean;disabled:boolean;onSeek:(position:number)=>Promise<void>}){
+  const [seek,setSeek]=useState<number|null>(null);
+  const [tick,setTick]=useState(()=>performance.now());
+  const sampleTime=useMemo(()=>receivedAt,[elapsed,playing]);
+  useEffect(()=>{if(!playing)return;const timer=setInterval(()=>setTick(performance.now()),100);return()=>clearInterval(timer);},[playing]);
+  const progress=seek??progressAt(elapsed,duration,Math.max(0,tick-sampleTime),playing);
+  const commitSeek=()=>{if(seek!==null)void onSeek(seek).finally(()=>setSeek(null));};
+  return <div className="timeline">
+    <input aria-label="Pozice skladby" type="range" min="0" max={duration||1} step="0.1" value={progress} disabled={disabled} onChange={e=>setSeek(Number(e.target.value))} onPointerUp={commitSeek} onPointerCancel={()=>setSeek(null)} onKeyUp={commitSeek}/>
+    <div><span>{clock(progress)}</span><span>{clock(duration)}</span></div>
   </div>;
 }
