@@ -18,3 +18,5 @@ Technická analýza, DR kompatibilita, import, dávkové změny, audit, tag edit
 ## 7 Production
 Centrální aktualizace, diagnostika ZIP, systemd recovery, Seth API, ověření NAS backup/restore, dokumentace a releases podle potřeby. Akceptace: source replacement zachová data, update bez GitHub na Pi, kompatibilita a autenticita, chybový log, žádné secrets v exportu, omezené privilege, trusted LAN. Žádný povinný registry/image/rollback.
 Pracovní cíle, ne naměřené: Core ~300 MB, Osiris ~150 MB, Sokar ~220 MB bez audio cache; LAN control ~200ms, search ~100ms, player start ~30s, 100k tracks jako budoucí test. Měřit přiměřeně, nepřidávat složitost kvůli číslům.
+
+UI-009: measure manual transitions, optimize cursor updates, direct Agent selection, integrate safe fallback, then refine web timeline. Deploy only after ongoing stability acceptance.

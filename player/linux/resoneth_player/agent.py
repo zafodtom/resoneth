@@ -193,6 +193,7 @@ class Agent:
             raise ValueError("Library file unavailable or invalid")
 
     async def sync(self,cmd):
+        started=time.monotonic()
         rev=cmd["revision"]
         if type(rev)!=int or rev<self.data["revision"]:
             raise ValueError("Stale queue revision")
@@ -226,7 +227,9 @@ class Agent:
                 kept.append({**new,"mpd_id":old["mpd_id"],"uri":old["uri"]})
         # Complete checks before destructive operations. Only validate files not already queued.
         additions=desired[len(kept):]
+        checked=time.monotonic()
         uris=await self.validate(additions) if additions else []
+        validated=time.monotonic()
         # Persist an invalid revision on incomplete mutation, so reconciliation can retry.
         # Existing revision retained until complete, but only mapped IDs we actually know.
         if preserve:
@@ -249,24 +252,31 @@ class Agent:
                     await self.mpd.call("deleteid",p["Id"])
             self.data["items"]=kept.copy()
             self.save()
+        mutated=time.monotonic()
         for e,uri in zip(additions,uris):
             mpd_id=fields(await self.mpd.call("addid",uri)).get("Id")
             if mpd_id is None: raise MPDError("MPD addid did not return an ID")
             self.data["items"].append({**e,"mpd_id":mpd_id,"uri":uri})
             self.save()
+        added=time.monotonic()
         for mode in ("repeat","random","single","consume"):
             await self.mpd.call(mode,0)
         self.data["revision"]=rev
         self.data["anchor"]=desired[0]["entry_id"] if desired else None
         self.error=None
         self.save()
+        if cmd.get("reason") in ("skip","change"):
+            ended=time.monotonic()
+            print(f"UI-009 agent sync check_ms={(checked-started)*1000:.1f} validate_ms={(validated-checked)*1000:.1f} mutate_ms={(mutated-validated)*1000:.1f} add_ms={(added-mutated)*1000:.1f} finalize_ms={(ended-added)*1000:.1f} total_ms={(ended-started)*1000:.1f}",flush=True)
 
     async def play(self):
         if not self.data["items"]: raise ValueError("Local queue empty")
         s=await self.mpd.status()
         if self.data.get("restart_from_zero") or s.get("state")=="stop":
             selected=next((e for e in self.data["items"] if e["entry_id"]==self.data["anchor"]),self.data["items"][0])
+            started=time.monotonic()
             await self.mpd.call("playid",selected["mpd_id"])
+            print(f"UI-009 agent playid_ms={(time.monotonic()-started)*1000:.1f}",flush=True)
             self.data["restart_from_zero"]=False
             self.save()
         elif s.get("state")=="pause":

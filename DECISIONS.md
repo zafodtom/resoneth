@@ -63,3 +63,6 @@ Player Library tab shows matching tracks only after a meaningful search; empty o
 
 ## 0.2.1 — UI-008 (supersedes UI-005)
 Always show the entire virtualized queue without user paging or expand/collapse. Keep internal 200-entry requests in batches of up to four, revision checks, auto-follow and queue editing. / Trvale rozbalená virtualizovaná fronta; interní dávkové načítání zachováno. Practical acceptance pending.
+
+## 0.2.1 — UI-009.1
+UI-007 and UI-008 accepted; UI-006 manual transition still slow, automatic transition unverified. Add monotonic timing for successful manual transitions in Core and sync/playid in Agent; fixed labels and durations only, no identifiers or paths. No playback behavior, protocol or audio configuration changes. Timing is local diagnostic output, not acoustic latency; physical measurement pending. / Diagnostika odezvy bez změny přehrávání; nasazení až po testu stability.

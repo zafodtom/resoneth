@@ -299,6 +299,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
 
     @app.post("/api/v1/players/{key}/transport")
     async def transport(key:str,body:Transport):
+        started=time.monotonic()
         id=device(key)["id"]
         async with players.lock(id):
             conn=players.get(id)
@@ -310,6 +311,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
                 await players.sync(conn)
                 return conn.state
             if body.action=="select" or body.action in ("next","previous"):
+                locked=time.monotonic()
                 q=store.queue(id,0,0)
                 if body.action=="select":
                     row=store.one("SELECT position FROM queue_entries WHERE device_id=? AND id=?",(id,body.entry_id))
@@ -324,11 +326,17 @@ def create_app(db_path=None,music_root=None,web_root=None):
                     if not row: raise HTTPException(409,"End of queue" if body.action=="next" else "Beginning of queue")
                 if not row: raise HTTPException(404,"Unknown queue entry")
                 q=store.queue(id,0,0)
+                resolved=time.monotonic()
                 # Select makes a new revision to permit moving backwards or outside the local window.
                 context=dict(q["context"]);context.pop("stopped_reset",None)
                 store.revise_queue(id,q["revision"],store.entries(id),row["position"],q["mode"],context)
+                revised=time.monotonic()
                 await players.sync(conn,reason="skip" if body.action in ("next","previous") else "change")
-                return await conn.request("play")
+                synced=time.monotonic()
+                result=await conn.request("play")
+                ended=time.monotonic()
+                print(f"UI-009 core action={body.action} lock_ms={(locked-started)*1000:.1f} resolve_ms={(resolved-locked)*1000:.1f} revision_ms={(revised-resolved)*1000:.1f} sync_ms={(synced-revised)*1000:.1f} play_ms={(ended-synced)*1000:.1f} total_ms={(ended-started)*1000:.1f}",flush=True)
+                return result
             if body.action=="seek" and body.position is None:
                 raise HTTPException(422,"Position required")
             if body.action=="play":
