@@ -310,7 +310,10 @@ function Timeline({elapsed,duration,receivedAt,playing,frozen,disabled,onSeek}:{
   const [tick,setTick]=useState(()=>performance.now());
   const sampleTime=useMemo(()=>receivedAt,[elapsed,playing]);
   useEffect(()=>{if(!playing||frozen)return;const timer=setInterval(()=>setTick(performance.now()),100);return()=>clearInterval(timer);},[playing,frozen]);
-  const progress=seek??progressAt(elapsed,duration,Math.max(0,tick-sampleTime),playing);
+  const calculated=seek??progressAt(elapsed,duration,Math.max(0,tick-sampleTime),playing);
+  const lastProgress=useRef(calculated);
+  useLayoutEffect(()=>{if(!frozen)lastProgress.current=calculated;},[calculated,frozen]);
+  const progress=frozen?lastProgress.current:calculated;
   const commitSeek=()=>{if(seek!==null)void onSeek(seek).finally(()=>setSeek(null));};
   return <div className="timeline">
     <input aria-label="Pozice skladby" type="range" min="0" max={duration||1} step="0.1" value={progress} disabled={disabled} onChange={e=>setSeek(Number(e.target.value))} onPointerUp={commitSeek} onPointerCancel={()=>setSeek(null)} onKeyUp={commitSeek}/>

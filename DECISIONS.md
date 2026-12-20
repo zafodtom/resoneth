@@ -78,3 +78,6 @@ Agent advertises select_local in state envelopes; absent capability retains lega
 
 ## 0.2.1 — UI-009.5
 Selection transport returns enriched now-playing state (existing state fields retained); frontend accepts it immediately, discards older in-flight polls, freezes timeline ticks during selection and preserves hero readability. Synchronous action guard prevents duplicate commands. Integration test simulates acknowledgement failure after applied local selection, without retry. / Bez nasazení; praktická odezva neověřena.
+
+## 0.2.1 — UI-009.6
+Final review: freeze displayed progress even when polling updates elapsed during a pending selection; use the latest observed session elapsed for explicit skip history and reject a stopped state before local selection. Remaining limitations: backward/outside-window transitions use legacy sync; natural MPD transitions are not atomic with command validation; real hardware and browser timing pending. No deployment until stability acceptance.

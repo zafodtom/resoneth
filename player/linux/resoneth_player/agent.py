@@ -302,7 +302,7 @@ class Agent:
         # Observe any natural advance before attributing the explicit skip.
         state=await self.observe()
         if state["mpd"]!="ok": raise MPDError("MPD control unavailable")
-        if state.get("entry_id")!=(current["entry_id"] if current else self.data["anchor"]):
+        if state.get("state") not in ("play","pause") or state.get("entry_id")!=(current["entry_id"] if current else self.data["anchor"]):
             raise ValueError("Current track changed")
         started=time.monotonic()
         await self.mpd.call("playid",target["mpd_id"])
@@ -310,7 +310,7 @@ class Agent:
         if confirmed.get("state")!="play" or confirmed.get("songid")!=target["mpd_id"]:
             raise MPDError("Selection outcome uncertain")
         if self.session:
-            self.finish(reason,number(before.get("elapsed")) if current and self.session["entry_id"]==current["entry_id"] else self.session.get("elapsed",0))
+            self.finish(reason,self.session.get("elapsed",0))
         self.data.pop("pending_seek",None)
         self.data["restart_from_zero"]=False
         self.data["anchor"]=target["entry_id"]
