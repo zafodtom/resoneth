@@ -32,16 +32,20 @@ def studio_selection(store,body):
                 AND track_id NOT IN (SELECT track_id FROM unavailable) ORDER BY position LIMIT ?""",
                 (body.value,MAX_QUEUE+1))
         else:
-            args=[body.value]
+            if body.values and body.scope not in ('catalog_artist','release'):
+                raise HTTPException(422,'Neplatný hromadný výběr')
+            values=body.values or [body.value]
+            c.execute('CREATE TEMP TABLE selected_values(value TEXT PRIMARY KEY)')
+            c.executemany('INSERT OR IGNORE INTO selected_values VALUES (?)',((v,) for v in values))
+            args=[]
             if body.scope=='catalog_artist':
-                clause='(t.artist=? OR a.artist=?)'
-                args.append(body.value)
+                clause='(t.artist IN (SELECT value FROM selected_values) OR a.artist IN (SELECT value FROM selected_values))'
             elif body.scope=='release':
-                clause='r.id=?'
+                clause='r.id IN (SELECT value FROM selected_values)'
             else:
                 clause="""t.id IN (SELECT track_id FROM track_genres JOIN genre_map USING(alias)
                     WHERE main=? AND (?='' OR sub=?))"""
-                args.extend([body.sub,body.sub])
+                args.extend([body.value,body.sub,body.sub])
             if body.genre_main:
                 clause += """ AND t.id IN (SELECT track_id FROM track_genres JOIN genre_map USING(alias)
                     WHERE main=? AND (?=\'\' OR sub=?))"""
