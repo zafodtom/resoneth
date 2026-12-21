@@ -61,6 +61,16 @@ def studio_router(store):
             'full':full_scan(store)
         }
 
+    @router.get('/album-tip')
+    def album_tip():
+        return store.one("""WITH chosen AS (SELECT r.album_id FROM catalog c JOIN releases r ON r.id=c.release_id
+            WHERE c.track_id NOT IN (SELECT track_id FROM unavailable) GROUP BY r.album_id ORDER BY random() LIMIT 1)
+            SELECT a.id,a.title name,a.artist,min(r.id) default_release,
+            coalesce(min(t.id) FILTER (WHERE t.artwork IS NOT NULL),min(t.id)) cover
+            FROM chosen JOIN albums a ON a.id=chosen.album_id JOIN releases r ON r.album_id=a.id
+            JOIN catalog c ON c.release_id=r.id JOIN tracks t ON t.id=c.track_id
+            WHERE t.id NOT IN (SELECT track_id FROM unavailable) GROUP BY a.id""")
+
     @router.get('/jobs')
     def jobs():
         return store.all("SELECT *,max(0,coalesce(ended,?)-started) elapsed FROM jobs ORDER BY started DESC LIMIT 20",(time.time(),))
