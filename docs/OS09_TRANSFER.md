@@ -63,5 +63,5 @@ atomically. The source retains its independent queue and is stopped only after c
 Pre-commit failures roll back to the original destination with a newer revision, without
 replaying Play. An unavailable target can continue locally until reconnect. Keep Core
 single-worker and allow recovery to finish before downgrade. Upgrade both Agents for
-bidirectional silent paused transfers. Real-device acceptance and deployment are pending.
+bidirectional silent paused transfers. Owner confirmed functional acceptance on both devices, including stopped-source handoff. Acoustic and physical fault-injection checks remain deferred; see ACCEPTANCE_0.4.md.
 

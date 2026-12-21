@@ -3,7 +3,7 @@ Stav: Stage 1 vývojová akceptace dokončena na Sokaru; čistá automatizovaná
 
 ## 1 Audio Foundation — development acceptance complete
 Čistá samostatná microSD, Raspberry Pi OS Lite, MPD, ALSA Allo Boss, SMB read-only. Zachovat původní Volumio SD nedotčenou. Zjistit skutečný OS/kernel/MPD a ověřit syntax konfigurace. Idempotentní instalační skript, dokumentace a základní diagnostika. Akceptace: FLAC běžné/hi-res bez zbytečné konverze, skutečný ALSA hw_params, DSD64 do PCM, gapless album, bez soft volume, stabilní playback, ověřit MPD input_cache a paměť, výpadek SMB/reconnect, restart bez autoplay. Neprovádět rozsáhlé benchmarky. Žádná závislost na Volumiu.
-## 2 Core & Player — single-player acceptance complete; multi-player pending
+## 2 Core & Player — dual-player functional acceptance complete
 FastAPI/SQLite, Docker Compose, persistent oddělený, registrace, WS, REST, Master Queue a krátká MPD queue, historie, restore, Web Playback. Základní index celé knihovny nutný pro standardní přehrávání. Akceptace: dlouhá fronta >100 a celá knihovna, rychlé stránkování, změny pořadí, refill, restart Core bez přerušení, outage dohrát/stop, restart Player čeká, transfer pozice, více než dvě zóny bez hardcodingu, deduplikace událostí.
 ## 3 GUI / hardware
 Aktuální dev 0.2.1: nejprve doladit Web Playback (kontext, rychlé hledání, ovládání), potom samostatné rozhraní Sokar; první praktická akceptace 12/12; poslední před opravami 36/42 OK, 2 chyby, 3 přeskočeno, 1 neověřeno. UI-004, shuffle a MPD recovery opraveny, CI OK; společná praktická akceptace a experiment MPD 0.25.2 viz [plán](docs/ACCEPTANCE_0.2.1.md).
@@ -32,7 +32,7 @@ Pending practical acceptance and separate rollout approval. Keep the 13 deferred
 ## 0.3.0 · Release candidate
 Library & Studio development complete; alpha.4 follow-up CI #50797187627 passed. Final NAS acceptance before main merge, v0.3.0 tag and GitHub Release. No schema/protocol change. Deferred Studio features remain backlog.
 
-## Next: 0.4.0 · Multi-Player & Osiris (approved direction, detailed plan pending)
+## 0.4.0 · Multi-Player & Osiris (functional acceptance complete)
 Separate Raspberry Pi OS SD, DAC/ALSA/MPD/SMB baseline, second Agent registration, independent queues and shared history, character LCD with large paused clock, physical play/pause, transfer queue and position without synchronization, outage/restart acceptance. Preserve Sokar and original Volumio SD. Sokar touch UI follows; advanced Studio and intelligent selection deferred.
 
 Deferred UI-010: group queue save-as-playlist and clear buttons at right of queue header. Cosmetic only, not a 0.3.0 release blocker.
@@ -47,3 +47,6 @@ Display implementation pending on-device acceptance. GPIO remains separate.
 ### OS-09 · dev
 [Přesun poslechu](docs/OS09_TRANSFER.md) připraven k praktické akceptaci v obou směrech.
 Ověřit obnovu, pozici, shuffle, pauzu a GPIO na fyzických přehrávačích. Deployment and dual-player acceptance pending.
+
+## Next iteration: Sokar Touch (scope to be approved)
+0.4.0 functional acceptance complete; remaining checks and backlog in [acceptance](docs/ACCEPTANCE_0.4.md). No synchronized multiroom.
