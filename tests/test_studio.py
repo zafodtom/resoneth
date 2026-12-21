@@ -265,7 +265,7 @@ class StudioTests(unittest.TestCase):
             for view, sort, field in [('artists','name','name'), ('tracks','artist','artist')]:
                 items = []
                 for offset in (0, 2):
-                    response = client.get(API+'catalog', params=dict(view=view,sort=sort,desc=desc,limit=2,offset=offset))
+                    response = client.get(API+'catalog', params=dict(view=view,sort=sort,desc=desc,letter='M',limit=2,offset=offset) if view=='artists' else dict(view=view,sort=sort,desc=desc,limit=2,offset=offset))
                     self.assertEqual(response.status_code,200)
                     items.extend(row[field] for row in response.json()['items'])
                 self.assertEqual(items,ordered)
