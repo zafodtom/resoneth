@@ -276,6 +276,26 @@ class StudioTests(unittest.TestCase):
                     items.extend(row[field] for row in response.json()['items'])
                 self.assertEqual(items,ordered)
 
+    def test_genre_scoped_shortcuts(self):
+        from core.main import studio_selection
+        from core.models import QueueChange
+        client=self.app()
+        for name in ('A','B'):
+            (self.music/(name+'.flac')).touch()
+        self.index()
+        tracks=client.get(API+'catalog',params={'view':'tracks'}).json()['items']
+        chosen=next(t for t in tracks if t['artist']=='A')
+        other=next(t for t in tracks if t['artist']=='B')
+        self.store.execute("DELETE FROM track_genres WHERE track_id=?",(other['id'],))
+        for view in ('artists','albums','tracks'):
+            result=client.get(API+'catalog',params={'view':view,'genre':'Pop'})
+            self.assertEqual(result.status_code,200)
+            self.assertTrue(result.json()['items'])
+        for scope,value in [('release',chosen['release_id']),('catalog_artist','Various Artists')]:
+            for operation in ('append','insert','replace'):
+                body=QueueChange(revision=0,scope=scope,value=value,operation=operation,genre_main='Pop')
+                self.assertEqual(studio_selection(self.store,body),[chosen['id']])
+
     def test_shortcuts_queue_operations(self):
         from unittest.mock import AsyncMock
         self.legacy()
