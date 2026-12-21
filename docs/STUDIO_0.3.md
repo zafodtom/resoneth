@@ -1,4 +1,4 @@
-# Library & Studio · 0.3.0-alpha.2
+# Library & Studio · 0.3.0-alpha.3
 
 Vývojový prototyp na dev, bez nasazení. / Development prototype, no release or deployment.
 
