@@ -290,7 +290,7 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
         </>}
       </section>
     </div>
-    {savedList&&<div className="queue-toast" role="status"><Icon name="like"/><span>{savedList}</span><button aria-label="Zavřít oznámení" onClick={()=>setSavedList("")}><Icon name="close"/></button></div>}
+    {savedList&&<div className="queue-toast" role="status"><Icon name="check"/><span>{savedList}</span><button aria-label="Zavřít oznámení" onClick={()=>setSavedList("")}><Icon name="close"/></button></div>}
     {saveList&&<div className="overlay"><form className="dialog" role="dialog" aria-modal="true" aria-label="Uložit frontu jako playlist" onSubmit={e=>{e.preventDefault();const snapshot=saveList;setSaveError("");void run("queue.save_playlist",async()=>{try{await api("/studio/playlists/from-queue","POST",{device_id:player.id,revision:snapshot.revision,name:snapshot.name});setSaveList(null);setSavedList("Playlist uložen · "+snapshot.name.trim());}catch(e){setSaveError(e instanceof Error?e.message:String(e));}});}}>
       <h2>Uložit frontu jako playlist</h2><label>Název playlistu<input autoFocus required maxLength={100} value={saveList.name} aria-invalid={!!saveError} aria-describedby={saveError?"queue-save-error":undefined} onChange={e=>{setSaveError("");setSaveList({...saveList,name:e.target.value});}}/></label>
       {saveError&&<p id="queue-save-error" className="queue-save-error" role="alert">{saveError}</p>}
