@@ -100,7 +100,7 @@ export default function Studio(props:Props){
       say("");
       const path=endpoint(selected.id)+"/queue";
       const q=await api<Queue>(path+"?limit=1");
-      const next=await api<Queue>(path,"POST",{revision:q.revision,operation,scope,value,...extra});
+      const next=await api<Queue>(path,"POST",{revision:q.revision,operation,scope,value,...(params.genre&&["catalog_artist","release"].includes(scope)?{genre_main:params.genre,genre_sub:params.sub||""}:{}),...extra});
       say("Fronta aktualizována · "+selected.name+" · "+next.total+" skl.");
     });
   };
@@ -137,10 +137,11 @@ export default function Studio(props:Props){
     void load().catch(e=>{if(valid)editionWarn(String(e));});
     return ()=>{valid=false;};
   },[albumId,refresh]);
+  const genreContext=params.genre?{genre:params.genre,sub:params.sub||""}:{};
   const open=(row:Row)=>{
-    if(section==="artists")go(initial("albums",row.name,{artist:row.id}),true);
-    else if(section==="albums")go(initial("tracks",row.artist+" · "+row.name,{album:row.id,release:row.default_release!}),true);
-    else if(section==="releases")go(initial("tracks",row.name+" · "+row.folder,{release:row.id}),true);
+    if(section==="artists")go(initial("albums",row.name,{...genreContext,artist:row.id}),true);
+    else if(section==="albums")go(initial("tracks",row.artist+" · "+row.name,{...genreContext,album:row.id,release:row.default_release!}),true);
+    else if(section==="releases")go(initial("tracks",row.name+" · "+row.folder,{...genreContext,release:row.id}),true);
     else void run("studio.detail",async()=>show(await api<Detail>("/studio/tracks/"+row.id)));
   };
   const listSelect=<select aria-label="Playlist" value={list?.id||""} onChange={e=>{choose(e.target.value);if(playlist)setLoc({...loc,mark:bookmark()});}}>
@@ -202,7 +203,7 @@ export default function Studio(props:Props){
           <ScanProgress job={j}/></section>)}
       </>}
       {section==="genres"&&<Genres genres={genres} refresh={refresh} busy={busy} save={act}
-        open={g=>go(initial("tracks",undefined,{genre:g.main,sub:g.sub}),true)}
+        open={g=>go(initial("albums",title(g),{genre:g.main,sub:g.sub}),true)}
         queue={g=>add(title(g),operation=>enqueue("mapped_genre",g.main,{sub:g.sub},operation))}/>}
       {playlist&&<>
         <form className="s-tools" onSubmit={e=>{e.preventDefault();void act("playlist.create",async()=>{
@@ -238,6 +239,7 @@ export default function Studio(props:Props){
         </>}
         {grouped&&<button onClick={()=>{localStorage.setItem("studio.layout",tiles?"list":"tiles");setTiles(!tiles);}}><Icon name={tiles?"rows":"grid"}/> {tiles?"Seznam":"Dlaždice"}</button>}
       </div>}
+      {url&&params.genre&&!playlist&&!history&&<div className="s-tools" aria-label="Procházení žánru">{(["artists","albums","tracks"] as const).map(view=><button key={view} aria-pressed={section===view} onClick={()=>{const next={...params};delete next.sort;delete next.desc;delete next.album;delete next.release;setLoc({...loc,section:view,params:next,mark:bookmark()});show(null);}}>{sections[view]}</button>)}</div>}
       {url&&!playlist&&<div className="s-alpha">{["","#",..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map(k=>
         <button key={k} aria-pressed={(params.letter||"")===k} onClick={()=>filter("letter",k)}>{k||"Vše"}</button>)}</div>}
       {url&&<Stream<Row> key={url+":"+refresh+":"+grid} url={url} mark={loc.mark} header={!grid?<div className="s-table"><table><thead><tr>{!grouped&&!playlist&&<th>{sortHead("disc","#")}</th>}<th>{sortHead("name",grouped?"Název":"Skladba")}</th><th>{sortHead("artist","Interpret")}</th><th>{grouped?sortHead("count","Obsah"):history?sortHead("recent","Poslech"):sortHead("album","Album")}</th><th>{sortHead("duration","Délka")}</th><th>{playlist?"Pořadí":grouped?"":sortHead("codec","Formát")}</th>{!grouped&&!playlist&&<th>{sortHead("dr","DR")}</th>}<th>Fronta</th></tr></thead></table></div>:undefined} render={data=><>
