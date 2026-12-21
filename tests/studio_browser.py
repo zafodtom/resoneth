@@ -92,6 +92,32 @@ def check(page):
     assert trigger.is_disabled()
     hit('Zrušit výběr')
     page.get_by_text('Vybráno: 0',exact=True).wait_for()
+    # Hold the select-all response until the search has changed.
+    held=[]
+    def hold_selection(route):
+        if 'limit=100' in route.request.url and 'offset=0' in route.request.url:
+            held.append(route)
+        else:
+            route.continue_()
+    page.route('**/api/v1/studio/catalog?*',hold_selection)
+    hit('Vybrat vše')
+    for _ in range(100):
+        if held:
+            break
+        page.wait_for_timeout(20)
+    assert held
+    page.get_by_placeholder('Hledat v knihovně').fill('Track 998')
+    page.get_by_label('Vybrat Track 998',exact=True).wait_for()
+    with page.expect_response(lambda response: response.url==held[0].request.url):
+        held[0].continue_()
+    page.get_by_role('button',name='Vybrat vše',exact=True).wait_for()
+    from playwright.sync_api import expect
+    expect(page.get_by_role('button',name='Vybrat vše',exact=True)).to_be_enabled()
+    assert page.get_by_text('Vybráno: 0',exact=True).is_visible()
+    assert not page.get_by_label('Vybrat Track 998',exact=True).is_checked()
+    page.unroute('**/api/v1/studio/catalog?*',hold_selection)
+    page.get_by_placeholder('Hledat v knihovně').fill('Track 999')
+    page.get_by_label('Vybrat Track 999',exact=True).wait_for()
     page.route('**/api/v1/players', lambda route: route.fulfill(json=[{'id':'fixture','slug':'fixture','name':'Fixture','online':True}]))
     page.get_by_label('Vybrat Track 999',exact=True).check()
     from playwright.sync_api import expect
