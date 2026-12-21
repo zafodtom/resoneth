@@ -1,8 +1,8 @@
 import React,{useEffect,useState,useCallback} from "react";
 import {api,type Player} from "./api";
 import {usePolling,type Action} from "./ui";
-export const storageLabel=(value:string)=>({mounted:"Hudba připojena",unmounted:"Hudba nepřipojena",missing:"Hudba nedostupná",error:"Chyba úložiště",unknown:"Stav úložiště neznámý"} as Record<string,string>)[value]||value;
-export const audioLabel=(value:string)=>({closed:"Audio v klidu",open:"Audio aktivní",playing:"Přehrává",error:"Chyba audia",unknown:"Stav audia neznámý"} as Record<string,string>)[value]||value;
+export const storageLabel=(value:string="unknown")=>({mounted:"Hudba připojena",unmounted:"Hudba nepřipojena",missing:"Hudba nedostupná",error:"Chyba úložiště",unknown:"Stav úložiště neznámý"} as Record<string,string>)[value]||value;
+export const audioLabel=(value:string="unknown")=>({closed:"Audio v klidu",open:"Audio aktivní",playing:"Přehrává",error:"Chyba audia",unknown:"Stav audia neznámý"} as Record<string,string>)[value]||value;
 export function Devices({run,busy,players}:{run:Action;busy:boolean;players:Player[]}){
   const [code,setCode]=useState("");const [expires,setExpires]=useState(0);const [analytics,setAnalytics]=useState(false);
   useEffect(()=>{api<{enabled:boolean}>("/analytics").then(s=>setAnalytics(s.enabled)).catch(()=>{});},[]);
