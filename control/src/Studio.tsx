@@ -1,4 +1,4 @@
-import React,{useCallback,useEffect,useRef,useState} from "react";
+import React,{useCallback,useEffect,useLayoutEffect,useRef,useState} from "react";
 import {api,clock,endpoint,record,type Player,type Queue,type Job,type Track} from "./api";
 import {Genres,title,type Genre} from "./Genres";
 import {Stream,bookmark,type Bookmark,type Page} from "./Stream";
@@ -93,7 +93,8 @@ export default function Studio(props:Props){
   const sortHead=(field:string,label:string)=>playlist?label:<button className="s-sort-head" onClick={()=>setLoc({...loc,params:{...params,sort:field,desc:sort===field&&desc!=="true"?"true":"false"},mark:bookmark()})}>{label}{sort===field?(desc==="true"?" ↓":" ↑"):""}</button>;
   const url=playlist?(list?"/studio/playlists/"+list.id+"?view=items":""):
     grouped||history||section==="tracks"?"/studio/catalog?"+new URLSearchParams({...params,view:section,sort,desc}):"";
-  useEffect(()=>setPicked([]),[url]);
+  const selectionEpoch=useRef(0);
+  useLayoutEffect(()=>{selectionEpoch.current++;setPicked([]);return ()=>{selectionEpoch.current++;};},[url]);
   const error=infoError||jobError||genreError||listError;
   const changeList=(action:string,value="",target=list,revision=target?.revision)=>{
     if(!target)return;
@@ -114,7 +115,7 @@ export default function Studio(props:Props){
     });
   };
   const bulkQueue=(operation:string)=>enqueue(grouped?(section==="artists"?"catalog_artist":"release"):"selection",grouped?picked[0]:"",grouped?{values:picked}:{track_ids:picked},operation);
-  const selectAll=async()=>{const ids:string[]=[];for(let offset=0;;offset+=100){const page=await api<Page<Row>>(url+"&limit=100&offset="+offset);ids.push(...page.items.filter(r=>!r.since).map(rowKey));if(!page.items.length||offset+page.items.length>=page.total)break;}setPicked([...new Set(ids)]);};
+  const selectAll=async()=>{const epoch=++selectionEpoch.current;const ids:string[]=[];for(let offset=0;;offset+=100){const page=await api<Page<Row>>(url+"&limit=100&offset="+offset);if(epoch!==selectionEpoch.current)return;ids.push(...page.items.filter(r=>!r.since).map(rowKey));if(!page.items.length||offset+page.items.length>=page.total)break;}if(epoch===selectionEpoch.current)setPicked([...new Set(ids)]);};
   const add=(name:string,fn:(operation:string)=>void,disabled=false)=><QueueMenu name={name} onChoose={fn} disabled={busy||!selected?.online||disabled}/>;
   const queueRow=(row:Row)=>add(row.name,operation=>{
     if(section==="artists")enqueue("catalog_artist",row.id,{},operation);
@@ -248,7 +249,7 @@ export default function Studio(props:Props){
       {url&&params.genre&&!playlist&&!history&&<div className="s-tools" aria-label="Procházení žánru">{(["artists","albums","tracks"] as const).map(view=><button key={view} aria-pressed={section===view} onClick={()=>{const next={...params};delete next.sort;delete next.desc;delete next.album;delete next.release;setLoc({...loc,section:view,params:next,mark:bookmark()});show(null);}}>{sections[view]}</button>)}</div>}
       {url&&!playlist&&<div className="s-alpha">{["","#",..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map(k=>
         <button key={k} aria-pressed={(params.letter||"")===k} onClick={()=>filter("letter",k)}>{k||"Vše"}</button>)}</div>}
-      {url&&!grid&&bulkTracks&&<div className="s-tools"><span>Vybráno: {picked.length}</span>{add("Vybrané skladby",bulkQueue,!picked.length)}<button disabled={busy} onClick={()=>void run("studio.select_all",selectAll)}>Vybrat vše</button>{null}<button disabled={!picked.length} onClick={()=>setPicked([])}>Zrušit výběr</button></div>}
+      {url&&!grid&&bulkTracks&&<div className="s-tools"><span>Vybráno: {picked.length}</span>{add("Vybrané skladby",bulkQueue,!picked.length)}<button disabled={busy} onClick={()=>void run("studio.select_all",selectAll)}>Vybrat vše</button><button disabled={!picked.length} onClick={()=>{selectionEpoch.current++;setPicked([]);}}>Zrušit výběr</button></div>}
       {url&&<Stream<Row> key={url+":"+refresh+":"+grid} url={url} mark={loc.mark} header={!grid?<div className="s-table"><table>{columns}<thead><tr>{bulkTracks&&<th aria-label="Výběr"/>}{!grouped&&!playlist&&<th className="s-track-number">{sortHead("disc","#")}</th>}<th>{sortHead("name",grouped?"Název":"Skladba")}</th><th>{sortHead("artist","Interpret")}</th><th>{grouped?sortHead("count","Obsah"):history?sortHead("recent","Poslech"):sortHead("album","Album")}</th><th>{sortHead("duration","Délka")}</th><th>{playlist?"Pořadí":grouped?"":sortHead("codec","Formát")}</th>{!grouped&&!playlist&&<th>{sortHead("dr","DR")}</th>}<th>Fronta</th></tr></thead></table></div>:undefined} render={data=><>
         {!data.total?<p className="muted">Žádné položky.</p>:grid?<div className="s-tiles">
           {data.items.map(r=><article key={r.id}><button onClick={()=>open(r)}>
