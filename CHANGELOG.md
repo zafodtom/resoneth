@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased — alpha.4 follow-up
+## 0.3.0 — release candidate (pending final NAS acceptance)
+- Consolidates Library & Studio alpha.1–4: catalog, indexing, genres, metadata/DR checks, history, ratings, playlists, bulk queue operations, random selection and album tip, queue-to-playlist and responsive navigation.
+- SQLite v3 and protocol 1 unchanged from alpha.4; no Agent update or reindex required.
 - Practical acceptance: update 13/13 OK; 45 passed, 1 failed, 12 not verified. See docs/STUDIO_0.3.md.
 - Compact album tip, save icon, non-layout-shifting confirmation and inline playlist dialog errors. Practical retest pending.
 
