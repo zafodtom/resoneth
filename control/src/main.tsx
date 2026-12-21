@@ -7,7 +7,9 @@ const Studio=React.lazy(()=>import("./Studio"));
 import {Icon} from "./Icon";
 import "./style.css";
 function App(){
-  const studio=location.pathname==="/studio";
+  const [studio,setStudio]=useState(location.pathname==="/studio");
+  const [studioVisited,setStudioVisited]=useState(studio);
+  useEffect(()=>{const pop=()=>{const next=location.pathname==="/studio";setStudio(next);if(next)setStudioVisited(true);setSlug(new URLSearchParams(location.search).get("player")??"");};window.addEventListener("popstate",pop);return ()=>window.removeEventListener("popstate",pop);},[]);
   const [slug,setSlug]=useState(new URLSearchParams(location.search).get("player")??"");
   const {value:players,error:connectionError}=usePolling(useCallback(()=>api<Player[]>("/players"),[]),3000,[]);
   const selected=players.find(p=>p.slug===slug)||(!slug?players[0]:undefined);
@@ -18,16 +20,17 @@ function App(){
   const busyRef=useRef(false);
   const run:Action=async(name,fn)=>{if(busyRef.current)return;busyRef.current=true;setBusy(true);setNotice("");record(name,studio?"studio":"playback",selected?.id);try{await fn();}catch(e){setNotice(e instanceof Error?e.message:String(e));}finally{busyRef.current=false;setBusy(false);}};
   const suffix=selected?"?player="+encodeURIComponent(selected.slug):"";
+  const navigate=(e:React.MouseEvent<HTMLAnchorElement>,next:boolean)=>{if(e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();if(next===studio)return;history.pushState(null,"",(next?"/studio":"/")+suffix);if(next)setStudioVisited(true);setStudio(next);};
   return <>
 <header className="top">
-<a className="brand" href={"/"+suffix}>
+<a className="brand" href={"/"+suffix} onClick={e=>navigate(e,false)}>
 <span className="mark"><Icon name="wave"/></span>
 <span>resoneth<small>Open High Fidelity</small>
 </span>
 </a>
 <nav>
-<a className={!studio?"active":""} href={"/"+suffix}>Přehrávač</a>
-<a className={studio?"active":""} href={"/studio"+suffix}>Studio</a>
+<a className={!studio?"active":""} href={"/"+suffix} onClick={e=>navigate(e,false)}>Přehrávač</a>
+<a className={studio?"active":""} href={"/studio"+suffix} onClick={e=>navigate(e,true)}>Studio</a>
 </nav>
 <label className="zone">
 <span className={"dot "+(selected?.online?"online":"")}/>
@@ -44,11 +47,11 @@ function App(){
 </span>
 <button aria-label="Zavřít" onClick={()=>setNotice("")}><Icon name="close"/></button>
 </div>}
-  {studio?<React.Suspense fallback="Načítám Studio…"><Studio selected={selected} run={run} busy={busy} players={players}/></React.Suspense>:selected?<Playback key={selected.id} player={selected} players={players} run={run} busy={busy}/>:<section className="empty">
+  {studioVisited&&<div hidden={!studio} style={studio?{display:"contents"}:undefined}><React.Suspense fallback="Načítám Studio…"><Studio selected={selected} run={run} busy={busy} players={players}/></React.Suspense></div>}{!studio&&(selected?<Playback key={selected.id} player={selected} players={players} run={run} busy={busy}/>:<section className="empty">
 <h1>Žádný přehrávač</h1>
 <p>Nejprve připojte Player Agent pomocí párovacího kódu ve Studiu.</p>
-<a className="primary" href="/studio">Otevřít Studio</a>
-</section>}
+<a className="primary" href="/studio" onClick={e=>navigate(e,true)}>Otevřít Studio</a>
+</section>)}
 </main>
 </>;
 }
