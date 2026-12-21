@@ -14,6 +14,7 @@ from .db import Store, uid
 from .library import scan, search
 from .models import Pair, QueueChange, Transport, Transfer, Preference, AnalyticsSetting, ActionEvent
 from .players import Players
+from .transfer import handoff
 from .studio import studio_router, full_scan
 from protocol.messages import media_path, MAX_QUEUE, VERSION
 
@@ -373,8 +374,11 @@ def create_app(db_path=None,music_root=None,web_root=None):
     async def transport(key:str,body:Transport):
         started=time.monotonic()
         id=device(key)["id"]
-        async with players.control(id) as (conn,):
+        async with players.control(id, allow_stop=body.action=="stop") as (conn,):
             if body.action=="stop":
+                if players.recovery(id):
+                    # Silence is always allowed, but do not change the reserved revision.
+                    return await conn.request("stop")
                 result=await conn.request("stop")
                 q=store.queue(id,0,0)
                 context={**q["context"],"stopped_reset":True}
@@ -445,27 +449,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
         source=device(key)["id"]; target=device(body.target_id)["id"]
         if source==target: raise HTTPException(422,"Choose a different player")
         async with players.control(source,target) as (src,dst):
-            state=await src.request("snapshot")
-            q=store.queue(source,0,0)
-            if state.get("mpd")!="ok" or state.get("revision")!=q["revision"] or not state.get("entry_id") or state.get("state") not in ("play","pause"):
-                raise HTTPException(409,"Source state not synchronized")
-            row=store.one("SELECT position FROM queue_entries WHERE device_id=? AND id=?",(source,state["entry_id"]))
-            if not row: raise HTTPException(409,"No source track")
-            target_state=await dst.request("snapshot")
-            if target_state.get("mpd")!="ok": raise HTTPException(503,"Target MPD unavailable")
-            if target_state.get("state") in ("play","pause"):
-                raise HTTPException(409,"Stop target before replacing its queue")
-            entries=store.entries(source)[row["position"]:]
-            target_q=store.queue(target,0,0)
-            store.revise_queue(target,target_q["revision"],[(uid(),t) for _,t in entries],0,q["mode"],q["context"])
-            await players.sync(dst)
-            # Pause first to capture a stable point without resuming on failure.
-            confirmed=await src.request("hold")
-            if confirmed.get("entry_id")!=state["entry_id"]:
-                raise HTTPException(409,"Source advanced during transfer; source paused, retry")
-            await src.request("stop")
-            await dst.request("resume_at",position=confirmed.get("elapsed",0),playing=state.get("state")=="play")
-            return {"ok":True}
+            return await handoff(players, src, dst, body)
 
     @app.get("/api/v1/history")
     def history(limit:int=Query(50,ge=1,le=200),offset:int=Query(0,ge=0)):

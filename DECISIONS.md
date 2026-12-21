@@ -96,3 +96,8 @@ Opt-in [display](docs/OSIRIS_LCD.md) uses system Python and the existing player 
 
 ## 0.4.0 · OS-08B GPIO
 GPIO17 active-high, 50 ms kernel debounce, unchanged bias, opt-in Agent module, one action on release. Long press random/replace deferred. Shared Agent command lock and Core guard fence both transfer participants; uncertain guard persists, reconnect reconciles before release. Offline only verified local playback after capability negotiation; no queue mutation. / Volitelné tlačítko, bez změny LCD; kompatibilní Core nutný pro aktivaci. See [GPIO](docs/OSIRIS_GPIO.md); practical acceptance pending.
+
+## 0.4.0 · OS-09
+Přesun zachová celou frontu a duplicity, nový cíl vyžaduje souhlas s nahrazením neprázdné fronty.
+Zdroj po předání ponechá vlastní frontu. SQLite v3, dočasná rezervace v settings, bez automatického Play při obnově.
+[Handoff](docs/OS09_TRANSFER.md) uses revision-bound consent, a staged MPD window, GPIO guards and an atomic destination commit. Paused destination capability required for silent paused handoff.

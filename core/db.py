@@ -124,7 +124,7 @@ class Store:
             q["context"] = json.loads(q["context"])
             return q
 
-    def revise_queue(self, device_id, revision, items, cursor=0, mode="sequential", context=None):
+    def revise_queue(self, device_id, revision, items, cursor=0, mode="sequential", context=None, *, transfer_key=None):
         """Items are (stable queue entry UUID, track UUID). Revision CAS."""
         with self.connect() as c:
             c.execute("BEGIN IMMEDIATE")
@@ -136,6 +136,9 @@ class Store:
                           ((e,device_id,i,t) for i,(e,t) in enumerate(items)))
             c.execute("UPDATE queues SET revision=revision+1,cursor=?,mode=?,context=? WHERE device_id=?",
                       (cursor,mode,json.dumps(context or {}),device_id))
+            if transfer_key is not None:
+                if c.execute("DELETE FROM settings WHERE key=?", (transfer_key,)).rowcount != 1:
+                    raise ValueError("Missing transfer reservation")
         return revision+1
 
     def revise_cursor(self, device_id, revision, cursor, context):

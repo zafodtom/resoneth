@@ -478,14 +478,19 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual((mpd.commands,target_mpd.commands),before)
                         await sync_target(cmd)
                     with patch.object(target,"sync",side_effect=during_transfer):
-                        response=await c.post(path+"/transfer",json={"target_id":p2["id"]})
+                        response=await c.post(path+"/transfer",json={"target_id":p2["id"],
+                            "source_revision":5, "target_revision":0, "state":"play",
+                            "entry_id":agent.data["anchor"]})
                     self.assertFalse(agent.data.get("button_guard"))
                     self.assertFalse(target.data.get("button_guard"))
                     self.assertEqual(response.status_code,200,response.text)
                     self.assertEqual(mpd.state,"stop")
                     self.assertEqual(target_mpd.state,"play")
                     self.assertEqual(target_mpd.elapsed,55)
-                    self.assertEqual((await c.get(target_path+"/queue")).json()["total"],113)
+                    moved=(await c.get(target_path+"/queue")).json()
+                    self.assertEqual((moved["total"],moved["cursor"]),(119,6))
+                    self.assertEqual([t for _,t in app2.state.store.entries(p2["id"])],
+                                     [t for _,t in app2.state.store.entries(p["id"])])
                     await c.put("/api/v1/tracks/"+ids[0]+"/preference",json={"value":-1})
                     response=await c.post(target_path+"/queue",json={"revision":1,"scope":"all","mode":"random","start":False})
                     self.assertEqual(response.status_code,200,response.text)

@@ -185,6 +185,7 @@ class AgentButtonTests(unittest.IsolatedAsyncioTestCase):
 class CoreButtonTests(unittest.IsolatedAsyncioTestCase):
     async def test_both_guards_and_failed_release(self):
         players = Players(Mock())
+        players.store.all.return_value = []
         calls = []
         def connection(name, fail=None):
             async def request(action, **kwargs):

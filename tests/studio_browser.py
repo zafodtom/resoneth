@@ -255,6 +255,37 @@ def main(root):
             dialog.get_by_role('button',name='Zrušit').click()
             page.get_by_role('link',name='Studio',exact=True).click()
             page.locator('select[aria-label="Playlist"] option').filter(has_text='Saved queue (3)').wait_for(state='attached')
+            # No real player: verify cancel and explicit revision-bound confirmation.
+            source = {"id":"save-fixture","slug":"save-fixture","name":"Source","online":True}
+            target = {"id":"target","slug":"target","name":"Target","online":True}
+            sent = []
+            def transfer(route):
+                sent.append(route.request.post_data_json)
+                route.fulfill(json={"ok":True})
+            page.route("**/api/v1/players",lambda r:r.fulfill(json=[source,target]))
+            page.route("**/players/save-fixture/now-playing",lambda r:r.fulfill(json={
+                "online":True,"mpd":"ok","state":"play","revision":7,"cursor":0,
+                "total":3,"mode":"sequential","track":app.state.store.queue("save-fixture")["items"][0]}))
+            page.route("**/players/target/status",lambda r:r.fulfill(json={
+                **target,"state":"stop","mpd":"ok","queue_total":4,"queue_revision":9}))
+            page.route("**/players/save-fixture/transfer",transfer)
+            page.goto(f'http://127.0.0.1:{sock.getsockname()[1]}/?player=save-fixture')
+            page.get_by_label("Cílový přehrávač",exact=True).select_option("target")
+            move=page.get_by_role("button",name="Přesunout",exact=True)
+            questions=[]
+            def confirm(dialog):
+                questions.append(dialog.message)
+                if len(questions)==1:
+                    dialog.dismiss()
+                else:
+                    dialog.accept()
+            page.on("dialog",confirm)
+            move.click()
+            move.click()
+            page.get_by_text("Poslech přesunut na Target.",exact=True).wait_for()
+            assert len(questions)==2 and "počet skladeb: 4" in questions[0]
+            assert sent==[dict(target_id="target",source_revision=7,target_revision=9,
+                               entry_id="save-a",state="play",replace_target=True)],sent
             assert not errors,errors
             browser.close()
         finally:

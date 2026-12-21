@@ -43,3 +43,7 @@ Display implementation pending on-device acceptance. GPIO remains separate.
 
 ### Osiris OS-08B · dev
 [Volitelné GPIO Play/Pause](docs/OSIRIS_GPIO.md) a ochrana přesunu fronty připraveny pro následnou akceptaci. Dlouhý stisk pro random/replace odložen. Nejprve kompatibilní Core, následně opt-in Agent pouze na vybraném zařízení. LCD beze změny. / GPIO and transfer fencing implementation; on-device acceptance and deployment pending.
+
+### OS-09 · dev
+[Přesun poslechu](docs/OS09_TRANSFER.md) připraven k praktické akceptaci v obou směrech.
+Ověřit obnovu, pozici, shuffle, pauzu a GPIO na fyzických přehrávačích. Deployment and dual-player acceptance pending.

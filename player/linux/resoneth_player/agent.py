@@ -219,6 +219,9 @@ class Agent:
             remaining=len(self.data["items"])
             if current:
                 remaining=sum(e["position"]>=current["position"] for e in self.data["items"])
+            # A paused handoff must never make sound before explicit Play.
+            if state == "stop" and self.data.get("pending_seek") is not None and self.data["items"]:
+                state, elapsed = "pause", self.data["pending_seek"]
             self.last_state={"revision":self.data["revision"],"entry_id":current["entry_id"] if current else self.data["anchor"],
                 "track_id":current["track_id"] if current else None,"state":state,"elapsed":elapsed,
                 "duration":duration,"local_remaining":remaining,"mpd":"ok","audio":audio,
@@ -352,6 +355,8 @@ class Agent:
             raise ValueError("Local queue revision mismatch")
         before=await self.mpd.status()
         current=self.match(before.get("songid"))
+        if before.get("state") == "stop" and self.data.get("pending_seek") is not None:
+            current = next((e for e in self.data["items"] if e["entry_id"] == self.data["anchor"]), None)
         if "expected_entry_id" in cmd and (current["entry_id"] if current else None)!=cmd["expected_entry_id"]:
             raise ValueError("Current track changed")
         # Observe any natural advance before attributing the explicit skip.
@@ -400,12 +405,22 @@ class Agent:
             await self.mpd.call(action);reason="skip"
         elif action=="seek":
             s=await self.mpd.status()
+            if s.get("state") == "stop" and self.data.get("pending_seek") is not None:
+                self.data["pending_seek"] = max(0, float(cmd["position"]))
+                self.save()
+                return await self.observe()
             if s.get("state") not in ("play","pause"): raise ValueError("No active track")
             await self.mpd.call("seekcur",max(0,float(cmd["position"])))
         elif action=="hold":
             s=await self.mpd.status()
             if s.get("state")=="play": await self.mpd.call("pause",1)
         elif action=="resume_at":
+            if "expected_entry_id" in cmd:
+                status = await self.mpd.status()
+                await self.reconcile_playlist(status)
+                if (self.data["revision"] != cmd["revision"] or not self.data["items"]
+                        or self.data["anchor"] != cmd["expected_entry_id"] or status["state"] != "stop"):
+                    raise ValueError("Transfer target changed")
             # A paused source transfers a pending resume position, without playing audibly.
             if cmd.get("playing"):
                 await self.play()
@@ -464,7 +479,7 @@ class Agent:
             async def send(message):
                 async with send_lock: await ws.send(json.dumps({**message,"version":VERSION},ensure_ascii=False))
             def state_message(status):
-                return {"type":"state", "select_local":True, "state":status,
+                return {"type":"state", "select_local":True, "paused_transfer":True, "state":status,
                         "gpio_button":bool(self.config.get("gpio_button") is not None
                                            and self.config.get("gpio_button") is not False),
                         "button_guard_pending":not self.button_ready or bool(self.data.get("button_guard"))}
