@@ -152,6 +152,8 @@ def check(page):
     page.route('**/api/v1/studio/album-tip',tip_fixture)
     tab('Přehled')
     expect(page.get_by_role('heading',name='Tip na album')).to_be_visible()
+    page.locator('.s-album-tip .s-cover').wait_for()
+    assert page.locator('.s-album-tip .s-cover').evaluate('el => el.getBoundingClientRect().width <= 77')
     page.wait_for_function("document.querySelectorAll('.s-stats button').length===8")
     # Wait for an actual 30-second overview polling response, not a short sleep.
     with page.expect_response('**/api/v1/studio/overview',timeout=40000):
@@ -242,8 +244,15 @@ def main(root):
             page.locator('.top').get_by_role('img',name='Offline',exact=True).wait_for()
             dialog=page.get_by_role('dialog',name='Uložit frontu jako playlist')
             dialog.get_by_label('Název playlistu').fill('Saved queue')
+            before=page.locator('.queue-rows').bounding_box()
             dialog.get_by_role('button',name='Uložit playlist').click()
-            page.get_by_text('Playlist uložen · Saved queue',exact=True).wait_for()
+            page.locator('.queue-toast').get_by_text('Playlist uložen · Saved queue',exact=True).wait_for()
+            assert page.locator('.queue-rows').bounding_box()==before
+            page.get_by_role('button',name='Uložit frontu jako playlist').click()
+            dialog.get_by_label('Název playlistu').fill('Saved queue')
+            dialog.get_by_role('button',name='Uložit playlist').click()
+            dialog.get_by_role('alert').get_by_text('Název již existuje',exact=True).wait_for()
+            dialog.get_by_role('button',name='Zrušit').click()
             page.get_by_role('link',name='Studio',exact=True).click()
             page.locator('select[aria-label="Playlist"] option').filter(has_text='Saved queue (3)').wait_for(state='attached')
             assert not errors,errors
