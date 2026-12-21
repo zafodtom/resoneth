@@ -56,3 +56,20 @@ fronta během indexace a vzhled na skutečném telefonu. Bez výslovného souhla
 - Indexace nejdřív spočítá soubory. Odhad vychází z průměru od začátku úlohy. Zastavení čeká na aktuální čtení nebo transakci. Při výpadku databáze Core opakuje uložení selhání, indexaci pak spusťte ručně.
 - GET /api/v1/health reports the current SQLite schema version. Health checks open the existing database and check file/directory access. Failure returns 503. This does not guarantee free disk space or test a full write transaction.
 - Praktická akceptace alpha.2 čeká na schválené nasazení. Ověřit volbu vydání, vícediskové pořadí, frontu během poslechu, mapování, návrat v dlouhém seznamu a zrušení indexace. Zbývají také hodnocení, oblíbené a trvalé uložení playlistů.
+
+## Alpha.3 – aktualizace a akceptace
+
+1. Zastavit Core v Container Manageru, ověřit konzistentní zálohu celého datového adresáře a možnost obnovy. Zachovat .env, vlastníka dat a read-only mount hudby. Nepouštět dva Core nad stejnou DB.
+2. Nahradit celý zdrojový strom ověřeným commitem dev, znovu sestavit image a spustit stávající projekt. Nepřepisovat data ani konfiguraci. Ověřit health: 0.3.0-alpha.3, SQLite v3, protokol 1. Agent není nutné aktualizovat.
+3. Ověřit počty skladeb, historii, hodnocení, playlisty, frontu a párování před/po. Při problému zastavit Core a obnovit předchozí image; při potřebě obnovy DB použít konzistentní zálohu do čistého adresáře.
+
+### Akceptační scénáře (zatím neprovedené na NAS)
+
+- A3-01: řazení Mňága/Mr/Münchner/Myrkur, oba směry a více stránek; číslo skladby, interpret, DR a formát samostatně; sticky hlavička a filtry, návrat na pozici.
+- A3-02: append, insert next, replace u interpreta, alba, vydání, skladby, žánru a playlistu; zachování aktuální skladby u append/insert; replace bez explicitního autoplay; revizní konflikt.
+- A3-03: žánr/podžánr → alba/interpreti/skladby; filtry, vydání, návrat; smíšený interpret a album přidají pouze skladby žánru.
+- A3-04: 1–4 obaly, dlouhé názvy, kompaktní dlaždice, focus klávesnicí, detail desktop/mobil, cesta bez kopírovacího tlačítka, rozestupy.
+- A3-05: české známé historické zprávy, mounted/closed a chybějící telemetrie, dashboard desktop/mobil.
+- A3-06: přehrávání, restart, zachování dat, kontrola verze a návrat na předchozí image.
+
+Nastavitelné šířky, viditelnost, pořadí a ukládání rozložení sloupců UI-A2-13 až 16 nejsou součástí alpha.3. Praktická akceptace není nahrazena CI.
