@@ -327,7 +327,7 @@ class StudioTests(unittest.TestCase):
     def test_save_queue_as_playlist(self):
         self.legacy()
         client=self.app()
-        self.store.execute("INSERT INTO tracks SELECT 'u','b.flac',title,artist,album,album_artist,genre,disc,track,duration,sample_rate,bits,channels,codec,dr,album_dr,artwork,mtime,size FROM tracks WHERE id='t'")
+        self.store.execute("INSERT INTO tracks SELECT 'u','b.flac',title,artist,album,album_artist,genre,disc,track,duration,sample_rate,bits,channels,codec,dr,album_dr,artwork,mtime_ns,size FROM tracks WHERE id='t'")
         self.store.revise_queue('dev',42,[('a','t'),('b','u'),('c','t')],1,'random',{'shuffle_order':['b','a','c']})
         before=self.store.entries('dev')
         def save(name,revision=43,device='dev'):
