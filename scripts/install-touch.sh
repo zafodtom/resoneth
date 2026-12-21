@@ -37,8 +37,11 @@ install -m 644 "$SRC/wait_http.py" "$stage/wait_http.py"
 python3 -m compileall -q "$stage"
 # Keep one previous code snapshot for manual recovery.
 [[ ! -L "$APP" && ! -L "$APP.previous" ]] || { echo "Unexpected symlink" >&2; exit 1; }
-systemctl stop resoneth-kiosk.service 2>/dev/null || true
-systemctl stop resoneth-touch.service 2>/dev/null || true
+for unit in resoneth-kiosk.service resoneth-touch.service; do
+    if [[ "$(systemctl show -p LoadState --value "$unit")" != not-found ]]; then
+        systemctl stop "$unit"
+    fi
+done
 if [[ -d "$APP" ]]; then
     rm -rf -- "$APP.previous"
     mv -- "$APP" "$APP.previous"
@@ -50,5 +53,6 @@ systemctl enable resoneth-touch.service resoneth-kiosk.service
 systemctl start resoneth-touch.service
 /usr/bin/python3 -EsB "$APP/wait_http.py"
 systemctl start resoneth-kiosk.service
-systemctl is-active resoneth-touch.service resoneth-kiosk.service
+systemctl is-active resoneth-touch.service
+systemctl is-active resoneth-kiosk.service
 echo "Touch installed; verify display and journal locally."

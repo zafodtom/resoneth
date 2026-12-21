@@ -21,3 +21,9 @@ class TouchInstallerTest(unittest.TestCase):
         self.assertNotIn('install-agent.sh', source)
         self.assertNotIn('apt-get upgrade', source)
         self.assertLess(source.index('compileall'), source.index('systemctl stop'))
+
+    def test_checks_both_services_individually(self):
+        source = SCRIPT.read_text()
+        self.assertIn("systemctl is-active resoneth-touch.service\n", source)
+        self.assertIn("systemctl is-active resoneth-kiosk.service\n", source)
+        self.assertNotIn('systemctl stop "$unit" || true', source)
