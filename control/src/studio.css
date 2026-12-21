@@ -105,3 +105,27 @@
 .s-stream .s-table th,.s-stream .s-table td{box-sizing:border-box;overflow-wrap:anywhere}
 .s-stream-header .s-table{border-bottom:0}
 .s-stream .s-table table{width:100%;min-width:720px}
+
+/* A3-04: compact catalog and responsive detail */
+.s-content,.s-stream .s-table th,.s-stream .s-table td{overflow-wrap:break-word;word-break:normal}
+.s-tiles{grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px}
+.s-tiles article>button:first-child{padding:8px 8px 36px;min-width:0}
+.s-tiles b,.s-tiles small{max-width:100%;overflow-wrap:break-word;word-break:normal}
+.s-mosaic{grid-template-rows:repeat(2,minmax(0,1fr));overflow:hidden;border-radius:6px}
+.s-mosaic .s-cover{height:100%;aspect-ratio:auto;min-height:0}
+.s-mosaic-1 .s-cover{grid-row:span 2}
+.s-mosaic-2 .s-cover{grid-row:span 2}
+.s-mosaic-3 .s-cover:first-child{grid-row:span 2}
+.s-detail{width:min(850px,96vw);box-sizing:border-box}
+.s-detail-summary{display:flex;align-items:center;gap:16px;margin:12px 0}
+.s-detail-summary .s-cover{width:120px;flex:none;margin:0}
+.s-detail-summary p{min-width:0;overflow-wrap:break-word}
+.s-shell input,.s-shell select{box-sizing:border-box;min-width:0}
+.s-shell :is(input,select,button):focus-visible{outline:2px solid var(--gold);outline-offset:-2px;box-shadow:none}
+.s-shell aside button:focus:not(:focus-visible){outline:none;box-shadow:none}
+.s-stats{gap:12px}
+.s-stats button{min-width:0}
+.s-detail dl{gap:8px 14px}
+.s-detail dd{min-width:0;overflow-wrap:anywhere}
+.s-add{max-width:100%;min-width:0}
+@media(max-width:640px){.s-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.s-detail-summary .s-cover{width:88px}}
