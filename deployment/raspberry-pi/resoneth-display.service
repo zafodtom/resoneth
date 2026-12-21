@@ -1,0 +1,27 @@
+[Unit]
+Description=Resoneth optional HD44780 front panel
+After=mpd.service network.target
+ConditionPathExists=/var/lib/resoneth-player/config.json
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=resoneth
+Group=resoneth
+SupplementaryGroups=audio i2c
+WorkingDirectory=/opt/resoneth-display
+ExecStart=/usr/bin/python3 -EsB -m resoneth_display
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+DevicePolicy=closed
+DeviceAllow=/dev/i2c-1 rw
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

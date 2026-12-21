@@ -89,3 +89,7 @@ Core owns the derived catalog. Keep v1 track IDs and playback protocol, with no 
 ## 0.3.0-alpha.2
 Album otevírá skladby jednoho vydání. Samostatná vydání a původní členění dat zůstávají. Žánry se mění jen interně.
 SQLite v3 retains the v2 catalog and user data. Core owns selection expansion and retries failed job finalization. See [Studio](docs/STUDIO_0.3.md).
+
+## 0.4.0 · Osiris LCD
+Samostatná volitelná služba čte MPD a ověřuje pořadí skladby proti Core. Audio zůstává nezávislé.
+Opt-in [display](docs/OSIRIS_LCD.md) uses system Python and the existing player contract. No global count from the local MPD window.

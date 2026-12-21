@@ -36,3 +36,7 @@ Library & Studio development complete; alpha.4 follow-up CI #50797187627 passed.
 Separate Raspberry Pi OS SD, DAC/ALSA/MPD/SMB baseline, second Agent registration, independent queues and shared history, character LCD with large paused clock, physical play/pause, transfer queue and position without synchronization, outage/restart acceptance. Preserve Sokar and original Volumio SD. Sokar touch UI follows; advanced Studio and intelligent selection deferred.
 
 Deferred UI-010: group queue save-as-playlist and clear buttons at right of queue header. Cosmetic only, not a 0.3.0 release blocker.
+
+### Osiris LCD · dev
+[Implementace LCD](docs/OSIRIS_LCD.md) připravena k ověření na Osirisu. Tlačítko zůstává samostatným krokem.
+Display implementation pending on-device acceptance. GPIO remains separate.
