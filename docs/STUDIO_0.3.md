@@ -95,3 +95,24 @@ Použijte stejný postup zálohy a úplné výměny zdrojového stromu jako u al
 - A4-06a: restart Core, zachování dat a fronty, ruční spuštění, next/previous/seek; žádné zápisy do hudby.
 
 POST /api/v1/studio/playlists/from-queue accepts name, device_id and revision. Returns id and total; stale revision or duplicate name returns 409. Entire persisted queue is copied in position order, including duplicates and unavailable tracks. No playback mutation. Practical NAS acceptance remains pending.
+
+
+### Výsledky praktické akceptace alpha.4 (2026-12-21)
+
+Nasazený commit: a17ebed57c59d9efe2108c85f322079b2ee66d8a. Kontrola aktualizace 13/13 OK (Core, SQLite, protokol, Sokar, katalog, historie, hodnocení, playlisty, fronta, hlavička).
+
+| Skupina | OK | NOK | N/A |
+|---|---:|---:|---:|
+| AC-A4-01 Navigace a opravy | 8 | 0 | 0 |
+| AC-A4-02 Hromadné operace | 11 | 0 | 0 |
+| AC-A4-03 Náhodný výběr a tip | 10 | 1 | 1 |
+| AC-A4-04 Playlist z fronty | 5 | 0 | 5 |
+| AC-A4-05 Hlavička | 6 | 0 | 3 |
+| AC-A4-06 Stabilita | 5 | 0 | 3 |
+| Celkem | 45 | 1 | 12 |
+
+Úspěšnost provedených kontrol 45/46 (97,8 %). N/A není potvrzený průchod. NOK AC-A4-03h: příliš velký obal tipu. Další poznatky u AC-A4-04: vzhled tlačítka uložení, posun fronty při potvrzení, chyba duplicitního názvu za dialogem. Duplicitní název je funkčně ošetřen.
+
+Opravy na dev, dosud nenasazené: FIX-A4-01 obal 76 px a kompaktní karta; FIX-A4-02 tlačítko 32 px s ikonou uložení; FIX-A4-03 plovoucí potvrzení 3,5 s bez posunu fronty; FIX-A4-04 chyba uvnitř dialogu se zachováním názvu. CI #50796708180 commitu 99598b1c336f6648ef8f2ba7c68796db76f85224 prošlo včetně kontroly velikosti obalu, geometrie fronty a duplicitního názvu. Praktický retest oprav čeká na další sestavení.
+
+Neověřeno prakticky: unikátnost náhodného výběru (03c); pořadí, duplicity, náhodné pořadí playlistu, prázdná fronta a konflikt revize (04b/c/d/i/j); Sokar, mobil, klávesnice (05g/h/i); restart Core, zachování fronty, ruční obnovení (06f/g/h). Bez změny schématu, protokolu a Agentu.
