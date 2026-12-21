@@ -19,3 +19,17 @@ Install from a CI-passing pinned dev archive, not a moving branch. Before instal
 
 ### AC-ST-02.04 correction
 On Sokar, killing the D-Bus session main process left Cog alive until systemd's default 90-second stop timeout. Kiosk now explicitly uses TimeoutStopSec=5s and KillMode=control-group. Retest main-process crash and verify visible recovery and unchanged audio PIDs. Target recovery within 20 seconds under normal load; not yet measured after correction.
+
+## ST-02 hardware acceptance — Sokar, 2026-12-21
+
+Accepted by operator on Raspberry Pi 3B+ / Debian 13 / Cog 0.18.4 / WPE 2.48.3 / DSI 800x480, implementation commit `1d148eb846e236cae129bb4602fd694f234162d0` (CI 50913157678 passed).
+
+- AC-ST-02.01–03: baseline, install, visible full-screen page passed; audio service PIDs unchanged.
+- AC-ST-02.04: initial main-process crash exposed default 90 s shutdown timeout. After correction, crash 23:27:46, successful page load 23:27:58 (12 s); HTTP and audio PIDs unchanged. Operator confirmed display recovered.
+- AC-ST-02.05: HTTP crash 23:32:59, service restarted 23:33:04, health HTTP 200 at 23:33:14. Kiosk and audio PIDs unchanged; display remained functional.
+- AC-ST-02.06: repeated installer succeeded, previous application snapshot exists, audio PIDs and paused position unchanged.
+- AC-ST-02.07: reboot, all four services enabled and active, zero restarts or failed units, page loaded before SSH login per operator confirmation. MPD retained 11 queued tracks; operator confirmed Core retained original 100 tracks. No autoplay. Exact resumed playback position not verified.
+- Post-boot: 584 MiB available of 904 MiB RAM, zero swap used, 52.1 C, throttled=0x0.
+- AC-ST-02.08: infrastructure accepted. Open follow-ups: Cog core dump during forced crash (review SD writes), dynamic UI reconnection after HTTP outage, subjective audio acceptance and exact resume position. Earlier anomalous raw touch coordinates remain a regression risk despite successful practical touch test. No NAS deployment or main merge.
+
+Next: ST-03 touch layout and local assets.
