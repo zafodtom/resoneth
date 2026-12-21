@@ -131,3 +131,6 @@ Výchozí opravy: commit 73025af1acb49e7ed022f6a053a6cbebc00b584c, CI #507971876
 - RC-07: Play/Pause, Next/Previous, seek, Studio návrat a filtry.
 
 Teprve po schválení výsledků merge do main, tag v0.3.0 a GitHub Release. Zbývající mobil/Sokar UI a multi-player akceptace patří do dalších etap.
+
+### Závěrečný výsledek (2026-12-21)
+Kandidát 8408957f3cdf72dda8a9fb2cb2ed399156c011a2: CI #50802216020 PASS. Vlastník po nasazení uvádí celkově OK, RC-01 8/8 OK; ostatní jednotlivé kontroly nebyly samostatně vykázány. Přijato s neblokující kosmetickou výhradou UI-010: ikonu uložení fronty jako playlist přesunout vedle vyčištění fronty vpravo. Odloženo na pozdější vydání. Merge/tag/release čekají na potvrzení.
