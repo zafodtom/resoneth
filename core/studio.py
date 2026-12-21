@@ -202,7 +202,7 @@ def studio_router(store):
         if letter:
             sql = 'SELECT * FROM ('+sql+') WHERE initial(name)=?'
             args.append(letter)
-        order = {'name':'name COLLATE NOCASE','artist':'artist COLLATE NOCASE','duration':'duration'}
+        order = {'name':'sort_text(name)','artist':'sort_text(artist)','duration':'duration'}
         if view in ('tracks','history'):
             order['disc']='disc DESC,track' if desc else 'disc,track'
         else:
