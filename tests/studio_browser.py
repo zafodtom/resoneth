@@ -21,6 +21,9 @@ def check(page):
         page.locator('aside').get_by_text(name,exact=True).click()
 
     page.locator('.s-stats').wait_for()
+    assert page.locator('.s-dashboard-summary').count()==2
+    assert page.locator('.s-stats button').count()==8
+    assert page.locator('.s-dashboard-summary .s-tools').first.evaluate('el => parseFloat(getComputedStyle(el).gap)>0')
     tab('Playlisty')
     page.get_by_placeholder('Nový playlist').fill('Selection')
     hit('Vytvořit')
