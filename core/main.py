@@ -42,6 +42,10 @@ def studio_selection(store,body):
                 clause="""t.id IN (SELECT track_id FROM track_genres JOIN genre_map USING(alias)
                     WHERE main=? AND (?='' OR sub=?))"""
                 args.extend([body.sub,body.sub])
+            if body.genre_main:
+                clause += """ AND t.id IN (SELECT track_id FROM track_genres JOIN genre_map USING(alias)
+                    WHERE main=? AND (?=\'\' OR sub=?))"""
+                args.extend([body.genre_main,body.genre_sub,body.genre_sub])
             rows=c.execute("""SELECT t.id FROM tracks t JOIN catalog c ON t.id=c.track_id
                 JOIN releases r ON r.id=c.release_id JOIN albums a ON a.id=r.album_id
                 WHERE t.id NOT IN (SELECT track_id FROM unavailable) AND """+clause+
