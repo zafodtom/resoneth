@@ -14,14 +14,56 @@ from .db import Store, uid
 from .library import scan, search
 from .models import Pair, QueueChange, Transport, Transfer, Preference, AnalyticsSetting, ActionEvent
 from .players import Players
+from .studio import studio_router, full_scan
 from protocol.messages import media_path, MAX_QUEUE, VERSION
 
-APP_VERSION="0.2.0"
+APP_VERSION="0.3.0"
+def studio_selection(store,body):
+    """Expand a Studio shortcut using one read snapshot, retaining playlist duplicates."""
+    if body.operation not in ('append','insert','replace') or body.start or body.mode!='sequential' or (not body.value and body.scope!='random_sample'):
+        raise HTTPException(422,'Neplatná operace fronty z katalogu')
+    with store.connect() as c:
+        c.execute('BEGIN')
+        if body.scope=='random_sample':
+            return [r[0] for r in c.execute('SELECT id FROM tracks WHERE id NOT IN (SELECT track_id FROM unavailable) ORDER BY random() LIMIT 100')]
+        if body.scope=='playlist':
+            row=c.execute('SELECT revision FROM playlists WHERE id=?',(body.value,)).fetchone()
+            if not row or body.playlist_revision!=row[0]:
+                raise HTTPException(409,'Playlist se změnil. Obnovte seznam.')
+            rows=c.execute("""SELECT track_id FROM playlist_items WHERE playlist_id=?
+                AND track_id NOT IN (SELECT track_id FROM unavailable) ORDER BY position LIMIT ?""",
+                (body.value,MAX_QUEUE+1))
+        else:
+            if body.values and body.scope not in ('catalog_artist','release'):
+                raise HTTPException(422,'Neplatný hromadný výběr')
+            values=body.values or [body.value]
+            c.execute('CREATE TEMP TABLE selected_values(value TEXT PRIMARY KEY)')
+            c.executemany('INSERT OR IGNORE INTO selected_values VALUES (?)',((v,) for v in values))
+            args=[]
+            if body.scope=='catalog_artist':
+                clause='(t.artist IN (SELECT value FROM selected_values) OR a.artist IN (SELECT value FROM selected_values))'
+            elif body.scope=='release':
+                clause='r.id IN (SELECT value FROM selected_values)'
+            else:
+                clause="""t.id IN (SELECT track_id FROM track_genres JOIN genre_map USING(alias)
+                    WHERE main=? AND (?='' OR sub=?))"""
+                args.extend([body.value,body.sub,body.sub])
+            if body.genre_main:
+                clause += """ AND t.id IN (SELECT track_id FROM track_genres JOIN genre_map USING(alias)
+                    WHERE main=? AND (?=\'\' OR sub=?))"""
+                args.extend([body.genre_main,body.genre_sub,body.genre_sub])
+            rows=c.execute("""SELECT t.id FROM tracks t JOIN catalog c ON t.id=c.track_id
+                JOIN releases r ON r.id=c.release_id JOIN albums a ON a.id=r.album_id
+                WHERE t.id NOT IN (SELECT track_id FROM unavailable) AND """+clause+
+                " ORDER BY a.artist,a.title,r.folder,t.disc,t.track,t.path LIMIT ?",(*args,MAX_QUEUE+1))
+        return [r[0] for r in rows]
+
 def create_app(db_path=None,music_root=None,web_root=None):
     store=Store(db_path or os.environ.get("RESONETH_DB","/data/resoneth.sqlite"))
     music=Path(music_root or os.environ.get("RESONETH_MUSIC","/music"))
     players=Players(store)
     app=FastAPI(title="Resoneth Core",version=APP_VERSION)
+    app.include_router(studio_router(store))
     app.state.store=store
     app.state.players=players
     app.state.scan_task=None
@@ -58,6 +100,10 @@ def create_app(db_path=None,music_root=None,web_root=None):
             return JSONResponse({"detail":"Unrecognized host"},403)
         return await call_next(request)
 
+    @app.exception_handler(sqlite3.Error)
+    async def database_error(request,exc):
+        return JSONResponse({"detail":"Databáze Core je nedostupná. Ověřte úložiště, volné místo a oprávnění."},503)
+
     def device(key):
         d=store.device(key)
         if not d: raise HTTPException(404,"Unknown player")
@@ -68,25 +114,55 @@ def create_app(db_path=None,music_root=None,web_root=None):
 
     @app.get("/api/v1/health")
     def health():
-        return {"status":"ok","version":APP_VERSION,"protocol":VERSION}
+        with store.connect() as c:
+            c.execute("SELECT id FROM jobs LIMIT 1").fetchone()
+            schema=c.execute("PRAGMA user_version").fetchone()[0]
+        if not os.access(store.path,os.W_OK) or not os.access(store.path.parent,os.W_OK|os.X_OK):
+            raise HTTPException(503,"Databáze Core není zapisovatelná")
+        return {"status":"ok","version":APP_VERSION,"protocol":VERSION,"schema":schema}
 
     @app.get("/api/v1/library")
     def library(q:str=Query("",max_length=200),offset:int=Query(0,ge=0),limit:int=Query(40,ge=1,le=200),
                 artist:str|None=None,album:str|None=None,genre:str|None=None):
         return search(store,q,offset,limit,artist,album,genre)
 
+    @app.get("/api/v1/library/albums")
+    def artist_albums(artist:str,offset:int=Query(0,ge=0),limit:int=Query(30,ge=1,le=200)):
+        total=store.one("SELECT count(*) n FROM (SELECT album,album_artist FROM tracks WHERE (artist=? OR album_artist=?) AND id NOT IN (SELECT track_id FROM unavailable) GROUP BY album,album_artist)",(artist,artist))["n"]
+        items=store.all("SELECT album,album_artist,count(*) tracks FROM tracks WHERE (artist=? OR album_artist=?) AND id NOT IN (SELECT track_id FROM unavailable) "
+                        "GROUP BY album,album_artist ORDER BY album COLLATE NOCASE,album_artist COLLATE NOCASE LIMIT ? OFFSET ?",(artist,artist,limit,offset))
+        return {"total":total,"items":items}
+
     @app.get("/api/v1/library/summary")
     def library_summary():
         return {**store.one("SELECT count(*) tracks,count(DISTINCT album_artist) artists FROM tracks"),
                 "scan":store.one("SELECT * FROM jobs ORDER BY started DESC LIMIT 1")}
 
+    async def supervise_scan(id,full):
+        try:
+            await asyncio.to_thread(scan,store,music,id,full=full)
+        except Exception:
+            # Keep ownership until the terminal state is durable, even across a storage outage.
+            ended=time.time()
+            delay=1
+            while True:
+                try:
+                    await asyncio.to_thread(store.execute,
+                        "UPDATE jobs SET state='failed',ended=?,message=? WHERE id=? AND state IN ('running','cancelling')",
+                        (ended,"Indexace přerušena při práci s databází. Zkontrolujte úložiště a spusťte ji znovu.",id))
+                    return
+                except sqlite3.Error:
+                    await asyncio.sleep(delay)
+                    delay=min(15,delay*2)
+
     @app.post("/api/v1/library/scan",status_code=202)
     async def start_scan():
         if app.state.scan_task and not app.state.scan_task.done():
-            raise HTTPException(409,"Scan already running")
+            raise HTTPException(409,"Indexace už běží nebo čeká na zápis výsledku.")
         id=uid()
+        full=full_scan(store)
         store.execute("INSERT INTO jobs(id,state,started) VALUES(?,'running',?)",(id,time.time()))
-        app.state.scan_task=asyncio.create_task(asyncio.to_thread(scan,store,music,id))
+        app.state.scan_task=asyncio.create_task(supervise_scan(id,full))
         return {"id":id}
 
     @app.get("/api/v1/tracks/{id}/artwork")
@@ -148,6 +224,8 @@ def create_app(db_path=None,music_root=None,web_root=None):
             return
         try:
             await players.serve(ws,id)
+        except sqlite3.Error:
+            await ws.close(code=1011)
         except WebSocketDisconnect:
             pass
 
@@ -166,7 +244,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
         if track:
             p=store.one("SELECT value FROM preferences WHERE track_id=?",(track["id"],))
             track["preference"]=p["value"] if p else 0
-        return {**s,"track":track,"cursor":q["cursor"],"total":q["total"],"mode":q["mode"]}
+        return {**s,"track":track,"cursor":q["cursor"],"total":q["total"],"mode":q["mode"],"queue_unlocked":bool(q["context"].get("stopped_reset"))}
 
     @app.get("/api/v1/players/{key}/queue")
     def queue(key:str,offset:int=Query(0,ge=0),limit:int=Query(50,ge=1,le=200)):
@@ -181,12 +259,33 @@ def create_app(db_path=None,music_root=None,web_root=None):
             if q["revision"]!=body.revision:
                 raise HTTPException(409,"Queue changed; reload")
             entries=store.entries(id)
-            cursor=q["cursor"]
+            context=dict(q["context"])
+            unlocked=bool(context.get("stopped_reset"))
+            cursor=-1 if unlocked else q["cursor"]
+            baseline=context.get("shuffle_order")
             if body.operation=="clear":
                 new=[];cursor=0
+                context.pop("shuffle_order",None)
+            elif body.operation=="mode":
+                new=entries.copy()
+                if body.mode=="random" and q["mode"]!="random":
+                    context["shuffle_order"]=[e[0] for e in new]
+                    upcoming=new[cursor+1:]
+                    random.shuffle(upcoming)
+                    new[cursor+1:]=upcoming
+                elif body.mode=="sequential" and q["mode"]=="random":
+                    order={eid:i for i,eid in enumerate(baseline or [])}
+                    new[cursor+1:]=sorted(new[cursor+1:],key=lambda e:order.get(e[0],len(order)))
+                    context.pop("shuffle_order",None)
+            elif body.operation=="remove":
+                index=next((i for i,e in enumerate(entries) if e[0]==body.move_id),-1)
+                if index<0 or index<=cursor:
+                    raise HTTPException(422,"Only upcoming entries can be removed")
+                new=entries.copy()
+                new.pop(index)
             elif body.operation=="move":
                 index=next((i for i,e in enumerate(entries) if e[0]==body.move_id),-1)
-                if body.move_to is None or index<=cursor or not cursor<body.move_to<len(entries):
+                if body.move_to is None or index<0 or index<=cursor or not cursor<body.move_to<len(entries):
                     raise HTTPException(422,"Only upcoming entries can be moved")
                 new=entries.copy()
                 new.insert(body.move_to,new.pop(index))
@@ -200,10 +299,12 @@ def create_app(db_path=None,music_root=None,web_root=None):
                     raise HTTPException(409,"Cannot move current or completed entries")
             else:
                 ids=body.track_ids
-                if body.scope!="selection":
-                    where=[]; args=[]
+                if body.scope in ("catalog_artist","release","mapped_genre","playlist","random_sample"):
+                    ids=await asyncio.to_thread(studio_selection,store,body)
+                elif body.scope!="selection":
+                    where=["t.id NOT IN (SELECT track_id FROM unavailable)"]; args=[]
                     if body.scope=="artist":
-                        where.append("album_artist=?");args.append(body.value)
+                        where.append("(artist=? OR album_artist=?)");args.extend([body.value,body.value])
                     elif body.scope=="album":
                         where.extend(["album=?","album_artist=?"]);args.extend([body.value,body.album_artist])
                     elif body.scope=="genre":
@@ -219,39 +320,77 @@ def create_app(db_path=None,music_root=None,web_root=None):
                     for i in range(0,len(ids),500):
                         chunk=ids[i:i+500]
                         valid.update(r["id"] for r in store.all(
-                            "SELECT id FROM tracks WHERE id IN ("+",".join("?" for _ in chunk)+")",chunk))
+                            "SELECT id FROM tracks WHERE id NOT IN (SELECT track_id FROM unavailable) AND id IN ("+",".join("?" for _ in chunk)+")",chunk))
                     if set(ids)!=valid: raise HTTPException(422,"Unknown track")
                     if body.mode=="random":
                         dislikes={r["track_id"] for r in store.all("SELECT track_id FROM preferences WHERE value=-1")}
                         ids=[t for t in ids if t not in dislikes]
-                if body.mode=="random": random.shuffle(ids)
                 additions=[(uid(),t) for t in ids]
+                original_additions=[e[0] for e in additions]
+                if body.mode=="random": random.shuffle(additions)
                 if not additions: raise HTTPException(422,"No eligible tracks")
                 if body.operation=="replace": new=additions; cursor=0
                 elif body.operation=="append": new=entries+additions
                 else: new=entries[:cursor+1]+additions+entries[cursor+1:]
+            if body.operation=="replace":
+                context={"scope":body.scope,"value":body.value,"album_artist":body.album_artist}
+                if body.mode=="random": context["shuffle_order"]=original_additions
+            elif q["mode"]=="random" and body.operation not in ("mode","clear"):
+                live={e[0] for e in new}
+                order=[eid for eid in (baseline if baseline is not None else [e[0] for e in entries]) if eid in live]
+                known=set(order)
+                missing=[e[0] for e in new[cursor+1:] if e[0] not in known]
+                if body.operation=="insert":
+                    # Insert before the first baseline entry that is still upcoming.
+                    # The next shuffled entry is unrelated to the sequential order.
+                    upcoming_ids={e[0] for e in entries[cursor+1:]}
+                    at=next((i for i,eid in enumerate(order) if eid in upcoming_ids),len(order))
+                    order[at:at]=missing
+                else: order.extend(missing)
+                if body.operation=="move" and body.move_id in order:
+                    order.remove(body.move_id)
+                    pos=body.move_to
+                    if pos+1<len(new): order.insert(order.index(new[pos+1][0]),body.move_id)
+                    else: order.append(body.move_id)
+                elif body.operation=="reorder": order=[e[0] for e in new]
+                context["shuffle_order"]=order
             if len(new)>MAX_QUEUE:
                 raise HTTPException(422,"Queue too large")
             try:
-                revision=store.revise_queue(id,q["revision"],new,cursor,
-                   body.mode if body.operation=="replace" else q["mode"],
-                   {"scope":body.scope,"value":body.value,"album_artist":body.album_artist} if body.operation=="replace" else q["context"])
+                revision=store.revise_queue(id,q["revision"],new,max(0,cursor),
+                   body.mode if body.operation in ("replace","mode") else q["mode"],
+                   context)
             except (ValueError,sqlite3.IntegrityError) as exc:
                 raise HTTPException(409,"Queue changed; reload") from exc
-            await players.sync(conn,preserve_current=body.operation in ("append","insert","move","reorder"))
-            if body.start and new:
+            await players.sync(conn,preserve_current=not unlocked and body.operation in ("append","insert","move","reorder","mode","remove"))
+            if body.start and new and body.operation in ("replace","append","insert"):
+                if context.pop("stopped_reset",None):
+                    store.revise_queue(id,revision,new,0,body.mode if body.operation=="replace" else q["mode"],context)
+                    await players.sync(conn)
                 await conn.request("play")
             return queue_response(id)
 
     @app.post("/api/v1/players/{key}/transport")
     async def transport(key:str,body:Transport):
+        started=time.monotonic()
         id=device(key)["id"]
         async with players.lock(id):
             conn=players.get(id)
-            if body.action=="select" or body.action in ("next","previous"):
+            if body.action=="stop":
+                result=await conn.request("stop")
                 q=store.queue(id,0,0)
+                context={**q["context"],"stopped_reset":True}
+                store.revise_cursor(id,q["revision"],0,context)
+                await players.sync(conn)
+                return conn.state
+            if body.action=="select" or body.action in ("next","previous"):
+                locked=time.monotonic()
+                q=store.queue(id,0,0)
+                actual=None
                 if body.action=="select":
                     row=store.one("SELECT position FROM queue_entries WHERE device_id=? AND id=?",(id,body.entry_id))
+                    if conn.select_local and not q["context"].get("stopped_reset"):
+                        actual=await conn.request("snapshot")
                 else:
                     actual=await conn.request("snapshot")
                     if actual.get("revision")!=q["revision"]:
@@ -263,16 +402,43 @@ def create_app(db_path=None,music_root=None,web_root=None):
                     if not row: raise HTTPException(409,"End of queue" if body.action=="next" else "Beginning of queue")
                 if not row: raise HTTPException(404,"Unknown queue entry")
                 q=store.queue(id,0,0)
+                resolved=time.monotonic()
+                # Forward selection in the verified window retains the revision.
+                if (conn.select_local and actual and actual.get("mpd")=="ok"
+                    and actual.get("revision")==q["revision"] and actual.get("state") in ("play","pause")
+                    and not q["context"].get("stopped_reset")):
+                    current=store.one("SELECT position FROM queue_entries WHERE device_id=? AND id=?",(id,actual.get("entry_id")))
+                    if current and current["position"]<row["position"]<current["position"]+actual.get("local_remaining",0):
+                        target=store.one("SELECT id FROM queue_entries WHERE device_id=? AND position=?",(id,row["position"]))
+                        if target:
+                            # Never retry with sync/play after an ambiguous acknowledgement.
+                            result=await conn.request("select_local",revision=q["revision"],entry_id=target["id"],
+                                expected_entry_id=actual["entry_id"],reason="skip" if body.action in ("next","previous") else "change")
+                            if result.get("mpd")!="ok" or result.get("revision")!=q["revision"] or result.get("entry_id")!=target["id"] or result.get("state")!="play":
+                                raise HTTPException(503,"Selection outcome uncertain; refresh status")
+                            store.set_cursor(id,q["revision"],target["id"])
+                            print(f"UI-009 core action={body.action} path=local total_ms={(time.monotonic()-started)*1000:.1f}",flush=True)
+                            return now_playing(key)
                 # Select makes a new revision to permit moving backwards or outside the local window.
-                store.revise_queue(id,q["revision"],store.entries(id),row["position"],q["mode"],q["context"])
+                context=dict(q["context"]);context.pop("stopped_reset",None)
+                store.revise_cursor(id,q["revision"],row["position"],context)
+                revised=time.monotonic()
                 await players.sync(conn,reason="skip" if body.action in ("next","previous") else "change")
-                return await conn.request("play")
+                synced=time.monotonic()
+                result=await conn.request("play")
+                ended=time.monotonic()
+                print(f"UI-009 core action={body.action} lock_ms={(locked-started)*1000:.1f} resolve_ms={(resolved-locked)*1000:.1f} revision_ms={(revised-resolved)*1000:.1f} sync_ms={(synced-revised)*1000:.1f} play_ms={(ended-synced)*1000:.1f} total_ms={(ended-started)*1000:.1f}",flush=True)
+                return now_playing(key)
             if body.action=="seek" and body.position is None:
                 raise HTTPException(422,"Position required")
             if body.action=="play":
                 q=store.queue(id,0,0)
                 if not q["total"]: raise HTTPException(409,"Queue empty")
-                if conn.state.get("revision")!=q["revision"]:
+                if q["context"].get("stopped_reset"):
+                    context=dict(q["context"]);context.pop("stopped_reset",None)
+                    store.revise_cursor(id,q["revision"],0,context)
+                    await players.sync(conn)
+                elif conn.state.get("revision")!=q["revision"]:
                     await players.sync(conn)
             return await conn.request(body.action,position=body.position)
 

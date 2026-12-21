@@ -40,6 +40,7 @@ class Agent:
         self.boot=Path("/proc/sys/kernel/random/boot_id").read_text().strip()
         self.boot_pending=self.data.get("boot")!=self.boot
         self.last_state={}
+        self.check_playlist=True
         self.session=self.data.get("session")
         self.lock=asyncio.Lock()
         self.validation=None
@@ -110,11 +111,36 @@ class Agent:
         self.session=None
         self.save()
 
+    async def reconcile_playlist(self,status):
+        # Read-only verification after reconnect or Agent restart. Never stop audio
+        # merely because a control request timed out.
+        actual=await self.mpd.playlist()
+        items=self.data["items"]
+        matches=len(actual)==len(items) and all(
+            p.get("Id") is not None and p.get("file") in
+            (e.get("uri"),str(e.get("uri","")).removeprefix("file://"),str(self.root/e["path"]))
+            for p,e in zip(actual,items))
+        if matches:
+            changed=any(e.get("mpd_id")!=p["Id"] for p,e in zip(actual,items))
+            for p,e in zip(actual,items): e["mpd_id"]=p["Id"]
+            if changed: self.save()
+        else:
+            if status.get("state")=="play":
+                # Unknown active audio: defer destructive reconciliation until stopped.
+                self.check_playlist=True
+                raise MPDError("Active MPD queue cannot be verified")
+            if self.session: self.finish("unknown",self.session.get("elapsed",0))
+            self.data.update(revision=-1,items=[],anchor=None,restart_from_zero=True)
+            self.data.pop("pending_seek",None)
+            self.save()
+        self.check_playlist=False
+
     async def observe(self,reason=None):
         audio,fmt=self.audio()
         try:
             await self.boot_policy()
             s=await self.mpd.status()
+            if self.check_playlist: await self.reconcile_playlist(s)
             current=self.match(s.get("songid"))
             if self.data.get("restart_from_zero") and s.get("state") in ("stop","pause"):
                 current=next((e for e in self.data["items"] if e["entry_id"]==self.data["anchor"]),None)
@@ -143,6 +169,7 @@ class Agent:
                 "duration":duration,"local_remaining":remaining,"mpd":"ok","audio":audio,
                 "format":fmt,"storage":self.storage(),"error":self.error,"boot_id":self.boot}
         except MPDError:
+            self.check_playlist=True
             self.last_state={**self.last_state,"revision":self.data["revision"],"mpd":"unavailable",
                 "audio":audio,"format":fmt,"storage":self.storage(),"error":"MPD control unavailable","boot_id":self.boot}
         return self.last_state
@@ -166,6 +193,7 @@ class Agent:
             raise ValueError("Library file unavailable or invalid")
 
     async def sync(self,cmd):
+        started=time.monotonic()
         rev=cmd["revision"]
         if type(rev)!=int or rev<self.data["revision"]:
             raise ValueError("Stale queue revision")
@@ -199,7 +227,9 @@ class Agent:
                 kept.append({**new,"mpd_id":old["mpd_id"],"uri":old["uri"]})
         # Complete checks before destructive operations. Only validate files not already queued.
         additions=desired[len(kept):]
+        checked=time.monotonic()
         uris=await self.validate(additions) if additions else []
+        validated=time.monotonic()
         # Persist an invalid revision on incomplete mutation, so reconciliation can retry.
         # Existing revision retained until complete, but only mapped IDs we actually know.
         if preserve:
@@ -222,33 +252,82 @@ class Agent:
                     await self.mpd.call("deleteid",p["Id"])
             self.data["items"]=kept.copy()
             self.save()
+        mutated=time.monotonic()
         for e,uri in zip(additions,uris):
             mpd_id=fields(await self.mpd.call("addid",uri)).get("Id")
             if mpd_id is None: raise MPDError("MPD addid did not return an ID")
             self.data["items"].append({**e,"mpd_id":mpd_id,"uri":uri})
             self.save()
+        added=time.monotonic()
         for mode in ("repeat","random","single","consume"):
             await self.mpd.call(mode,0)
         self.data["revision"]=rev
         self.data["anchor"]=desired[0]["entry_id"] if desired else None
         self.error=None
         self.save()
+        if cmd.get("reason") in ("skip","change"):
+            ended=time.monotonic()
+            print(f"UI-009 agent sync check_ms={(checked-started)*1000:.1f} validate_ms={(validated-checked)*1000:.1f} mutate_ms={(mutated-validated)*1000:.1f} add_ms={(added-mutated)*1000:.1f} finalize_ms={(ended-added)*1000:.1f} total_ms={(ended-started)*1000:.1f}",flush=True)
 
     async def play(self):
         if not self.data["items"]: raise ValueError("Local queue empty")
         s=await self.mpd.status()
         if self.data.get("restart_from_zero") or s.get("state")=="stop":
             selected=next((e for e in self.data["items"] if e["entry_id"]==self.data["anchor"]),self.data["items"][0])
+            started=time.monotonic()
             await self.mpd.call("playid",selected["mpd_id"])
+            print(f"UI-009 agent playid_ms={(time.monotonic()-started)*1000:.1f}",flush=True)
             self.data["restart_from_zero"]=False
             self.save()
         elif s.get("state")=="pause":
             await self.mpd.call("pause",0)
 
+    async def select_local(self,cmd):
+        """Explicit selection in a verified local window; never rebuild or retry here."""
+        if type(cmd.get("revision")) is not int or cmd["revision"]!=self.data["revision"]:
+            raise ValueError("Local queue revision mismatch")
+        target=next((e for e in self.data["items"] if e["entry_id"]==cmd.get("entry_id")),None)
+        if target is None: raise ValueError("Target not in local queue")
+        reason=cmd.get("reason","change")
+        if reason not in ("skip","change"): raise ValueError("Invalid selection reason")
+        # Verify the live mapping even if MPD restarted between observations.
+        before=await self.mpd.status()
+        await self.reconcile_playlist(before)
+        if self.data["revision"]!=cmd["revision"]:
+            raise ValueError("Local queue revision mismatch")
+        before=await self.mpd.status()
+        current=self.match(before.get("songid"))
+        if "expected_entry_id" in cmd and (current["entry_id"] if current else None)!=cmd["expected_entry_id"]:
+            raise ValueError("Current track changed")
+        # Observe any natural advance before attributing the explicit skip.
+        state=await self.observe()
+        if state["mpd"]!="ok": raise MPDError("MPD control unavailable")
+        if state.get("state") not in ("play","pause") or state.get("entry_id")!=(current["entry_id"] if current else self.data["anchor"]):
+            raise ValueError("Current track changed")
+        started=time.monotonic()
+        await self.mpd.call("playid",target["mpd_id"])
+        confirmed=await self.mpd.status()
+        if confirmed.get("state")!="play" or confirmed.get("songid")!=target["mpd_id"]:
+            raise MPDError("Selection outcome uncertain")
+        if self.session:
+            self.finish(reason,self.session.get("elapsed",0))
+        self.data.pop("pending_seek",None)
+        self.data["restart_from_zero"]=False
+        self.data["anchor"]=target["entry_id"]
+        self.save()
+        print(f"UI-009 agent select_local_ms={(time.monotonic()-started)*1000:.1f}",flush=True)
+        result=await self.observe()
+        if result.get("mpd")!="ok" or result.get("entry_id")!=target["entry_id"] or result.get("state")!="play":
+            raise MPDError("Selection outcome uncertain")
+        return result
+
     async def execute(self,cmd):
         action=cmd["action"]
         await self.boot_policy()
+        if self.check_playlist:
+            await self.reconcile_playlist(await self.mpd.status())
         reason=None
+        if action=="select_local": return await self.select_local(cmd)
         if action=="sync": await self.sync(cmd)
         elif action=="play": await self.play()
         elif action=="pause": await self.mpd.call("pause",1)
@@ -256,6 +335,7 @@ class Agent:
             s=await self.mpd.status()
             if self.session: self.finish("stop",number(s.get("elapsed")))
             await self.mpd.call("stop")
+            self.data.pop("pending_seek",None)
             self.data["restart_from_zero"]=True;self.save()
         elif action in ("next","previous"):
             s=await self.mpd.status()
@@ -298,6 +378,7 @@ class Agent:
                 ack={"ok":True,"result":result}
                 self.error=None
             except (MPDError,ValueError,KeyError,TypeError,TimeoutError,OSError) as exc:
+                if isinstance(exc,(MPDError,TimeoutError,OSError)): self.check_playlist=True
                 self.error=str(exc) if isinstance(exc,(ValueError,MPDError)) else "Player command failed"
                 ack={"ok":False,"error":self.error}
             self.data["commands"][cid]=ack
@@ -321,7 +402,7 @@ class Agent:
                     async with self.lock:
                         status=await self.observe()
                         events=self.data["events"][:50]
-                    await send({"type":"state","state":status})
+                    await send({"type":"state","select_local":True,"state":status})
                     for e in events: await send({"type":"event","event":e})
                     await asyncio.sleep(2)
             async def receive():
@@ -331,7 +412,7 @@ class Agent:
                     if message.get("type")=="command":
                         ack=await self.command(message)
                         await send({"type":"ack","id":message["id"],**ack})
-                        if ack["ok"]: await send({"type":"state","state":ack["result"]})
+                        if ack["ok"]: await send({"type":"state","select_local":True,"state":ack["result"]})
                     elif message.get("type")=="event_ack":
                         async with self.lock:
                             self.data["events"]=[e for e in self.data["events"] if e["id"]!=message["id"]]

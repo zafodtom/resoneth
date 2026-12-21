@@ -1,6 +1,6 @@
 {
-  "name":"resoneth-control","version":"0.2.0","private":true,"type":"module",
-  "scripts":{"dev":"vite --host 0.0.0.0","build":"tsc --noEmit && vite build"},
+  "name":"resoneth-control","version":"0.3.0","private":true,"type":"module",
+  "scripts":{"dev":"vite --host 0.0.0.0","build":"tsc --noEmit && vite build","test":"node --experimental-strip-types --test tests/*.test.ts"},
   "dependencies":{"react":"^19.1.0","react-dom":"^19.1.0"},
   "devDependencies":{"@types/react":"^19.1.0","@types/react-dom":"^19.1.0","typescript":"^5.8.3","vite":"^6.3.5"}
 }

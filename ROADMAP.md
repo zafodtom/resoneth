@@ -6,7 +6,9 @@ Stav: Stage 1 vývojová akceptace dokončena na Sokaru; čistá automatizovaná
 ## 2 Core & Player — single-player acceptance complete; multi-player pending
 FastAPI/SQLite, Docker Compose, persistent oddělený, registrace, WS, REST, Master Queue a krátká MPD queue, historie, restore, Web Playback. Základní index celé knihovny nutný pro standardní přehrávání. Akceptace: dlouhá fronta >100 a celá knihovna, rychlé stránkování, změny pořadí, refill, restart Core bez přerušení, outage dohrát/stop, restart Player čeká, transfer pozice, více než dvě zóny bez hardcodingu, deduplikace událostí.
 ## 3 GUI / hardware
-Schválené pořadí GUI: Web Playback → základní Web Studio (knihovna/config/devices) → vlastní Osiris LCD/GPIO → Sokar Touch → Windows Player → pokročilé Studio. Windows realizovat až po stabilním Linux/Core, neblokuje knihovnu a doporučování. Akceptace: landscape/portrait, Quick Play, URL player, CZ/EN, témata, analytics default off a export, krátký/dlouhý GPIO bez dvojí akce, dlouhý stisk při nedostupném Core nesmaže frontu, pád GUI nepřeruší hudbu. Windows backend ověřit samostatně.
+Aktuální dev 0.2.1: nejprve doladit Web Playback (kontext, rychlé hledání, ovládání), potom samostatné rozhraní Sokar; první praktická akceptace 12/12; poslední před opravami 36/42 OK, 2 chyby, 3 přeskočeno, 1 neověřeno. UI-004, shuffle a MPD recovery opraveny, CI OK; společná praktická akceptace a experiment MPD 0.25.2 viz [plán](docs/ACCEPTANCE_0.2.1.md).
+Aktuální priorita GUI: Web Playback → rozšířená metadata a informační panely → Sokar Touch; Osiris LCD/GPIO a Windows Player následně. Základní Web Studio již existuje; pokročilé Studio zůstává později. Windows realizovat až po stabilním Linux/Core, neblokuje knihovnu a doporučování. Akceptace: landscape/portrait, Quick Play, URL player, CZ/EN, témata, analytics default off a export, krátký/dlouhý GPIO bez dvojí akce, dlouhý stisk při nedostupném Core nesmaže frontu, pád GUI nepřeruší hudbu. Windows backend ověřit samostatně.
+Před lokálním GUI: rozšířená metadata, informační panely, texty a AI překlady do češtiny pouze na vyžádání, ukládání dle licencí a evidence nákladů.
 ## 4 Music Library
 Plný model, FTS, inkrementální sken, metadata/obaly cache, preferované release, žánry, playlisty, historie. Akceptace: rychlá dostupnost celé knihovny před analýzou, zachování ID po přesunu, NAS outage nevymaže DB, kompilace/vícedisková alba, offline základ, externí metadata nepřepisují ruční.
 ## 5 Intelligent Playback
@@ -16,3 +18,21 @@ Technická analýza, DR kompatibilita, import, dávkové změny, audit, tag edit
 ## 7 Production
 Centrální aktualizace, diagnostika ZIP, systemd recovery, Seth API, ověření NAS backup/restore, dokumentace a releases podle potřeby. Akceptace: source replacement zachová data, update bez GitHub na Pi, kompatibilita a autenticita, chybový log, žádné secrets v exportu, omezené privilege, trusted LAN. Žádný povinný registry/image/rollback.
 Pracovní cíle, ne naměřené: Core ~300 MB, Osiris ~150 MB, Sokar ~220 MB bez audio cache; LAN control ~200ms, search ~100ms, player start ~30s, 100k tracks jako budoucí test. Měřit přiměřeně, nepřidávat složitost kvůli číslům.
+
+UI-009: measure manual transitions, optimize cursor updates, direct Agent selection, integrate safe fallback, then refine web timeline. Deploy only after ongoing stability acceptance.
+
+## Priorita / priority · 0.3.0-alpha.1
+Před lokálním GUI následuje [Library & Studio](docs/STUDIO_0.3.md). UI-009 prakticky přijato vlastníkem (6/6). Test MPD 0.25.2, opakovatelná instalace a uzavření 0.2.1 zůstávají otevřené.
+Studio prototype precedes dedicated hardware UI. Validate migration and restore on an isolated copy before any approved rollout.
+
+## 0.3.0-alpha.2 · Studio
+Vývoj na dev. Ověřit změny katalogu, fronty, žánrů a indexace podle [akceptace](docs/STUDIO_0.3.md).
+Pending practical acceptance and separate rollout approval. Keep the 13 deferred features out of this iteration.
+
+## 0.3.0 · Release candidate
+Library & Studio development complete; alpha.4 follow-up CI #50797187627 passed. Final NAS acceptance before main merge, v0.3.0 tag and GitHub Release. No schema/protocol change. Deferred Studio features remain backlog.
+
+## Next: 0.4.0 · Multi-Player & Osiris (approved direction, detailed plan pending)
+Separate Raspberry Pi OS SD, DAC/ALSA/MPD/SMB baseline, second Agent registration, independent queues and shared history, character LCD with large paused clock, physical play/pause, transfer queue and position without synchronization, outage/restart acceptance. Preserve Sokar and original Volumio SD. Sokar touch UI follows; advanced Studio and intelligent selection deferred.
+
+Deferred UI-010: group queue save-as-playlist and clear buttons at right of queue header. Cosmetic only, not a 0.3.0 release blocker.

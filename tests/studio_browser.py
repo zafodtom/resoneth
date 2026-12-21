@@ -1,0 +1,267 @@
+"""Integration smoke test against built Control, temporary v1 data and local Core only."""
+import shutil
+import socket
+import sqlite3
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+import uvicorn
+from playwright.sync_api import sync_playwright
+from core.db import SCHEMA
+from core.main import create_app
+
+
+def check(page):
+    def hit(name):
+        page.get_by_role('button',name=name,exact=True).first.click()
+
+    def tab(name):
+        page.locator('aside').get_by_text(name,exact=True).click()
+
+    page.locator('.s-stats').wait_for()
+    nav=page.get_by_role('navigation',name='Hlavní navigace')
+    assert nav.get_by_role('link',name='Studio',exact=True).get_attribute('aria-current')=='page'
+    assert nav.locator('svg').count()==2
+    assert page.locator('.top .brand .mark svg').count()==1
+    original=page.viewport_size
+    for width in (320,600,1024,1440):
+        page.set_viewport_size({'width':width,'height':768})
+        assert page.locator('.top').evaluate('el => el.scrollWidth <= el.clientWidth+1')
+        assert nav.evaluate('el => el.getBoundingClientRect().right <= innerWidth')
+    page.set_viewport_size(original)
+    assert page.locator('.s-dashboard-summary').count()==2
+    assert page.locator('.s-stats button').count()==8
+    page.get_by_text('Zdroj hudby není dostupný.',exact=True).wait_for()
+    assert page.locator('.s-dashboard-summary .s-tools').first.evaluate('el => parseFloat(getComputedStyle(el).gap)>0')
+    tab('Playlisty')
+    page.get_by_placeholder('Nový playlist').fill('Selection')
+    hit('Vytvořit')
+    page.get_by_text('Uloženo').wait_for()
+    tab('Interpreti')
+    page.locator('.s-tiles button').first.click()
+    page.get_by_role('heading',name='Alba',exact=True).wait_for()
+    page.locator('.s-cover').first.click()
+    page.get_by_role('heading',name='Skladby').wait_for()
+    page.locator('.s-title').first.click()
+    assert page.locator('.s-stream-header th').count()==page.locator('.s-stream tbody tr').first.locator('td').count()
+    widths=page.locator('.s-stream-header th').evaluate_all('els => els.map(e=>e.getBoundingClientRect().width)')
+    body=page.locator('.s-stream tbody tr').first.locator('td').evaluate_all('els => els.map(e=>e.getBoundingClientRect().width)')
+    assert all(abs(a-b)<2 for a,b in zip(widths,body)), (widths,body)
+    hit('Líbí')
+    page.locator('.s-detail [aria-pressed=true]').wait_for()
+    assert page.get_by_role('button',name='Kopírovat cestu').count()==0
+    assert page.locator('.s-detail-summary .s-cover').count()==1
+    assert page.locator('.s-detail').evaluate('el => el.getBoundingClientRect().width <= innerWidth')
+    hit('Přidat do playlistu')
+    page.get_by_text('Přidáno do playlistu Selection').wait_for()
+    hit('Zavřít')
+    tab('Playlisty')
+    page.locator('.s-title').first.wait_for()
+    hit('Odebrat')
+    page.get_by_text('Žádné položky.').wait_for()
+    tab('Alba')
+    hit('Seznam')
+    hit('A')
+    page.get_by_text('Celkem 100',exact=True).wait_for()
+    page.locator('.s-stream').evaluate('el => el.scrollTop=el.scrollHeight')
+    page.locator('.s-title').last.wait_for()
+    page.get_by_text('Album 99',exact=True).click()
+    page.get_by_role('heading',name='Skladby').wait_for()
+    hit('Zpět')
+    page.get_by_text('Album 99',exact=True).wait_for()
+    assert page.locator('.s-stream').evaluate('el => el.scrollTop > 0')
+    page.evaluate('window.studioNavigationProbe = 1')
+    page.get_by_role('link',name='Přehrávač',exact=True).click()
+    page.get_by_role('link',name='Studio',exact=True).click()
+    assert page.evaluate('window.studioNavigationProbe') == 1
+    page.get_by_text('Album 99',exact=True).wait_for()
+    assert page.locator('.s-stream').evaluate('el => el.scrollTop > 0')
+    page.set_viewport_size({'width':390,'height':844})
+    assert page.evaluate('document.body.scrollWidth <= innerWidth')
+    tab('Skladby')
+    page.get_by_placeholder('Hledat v knihovně').fill('Track 999')
+    page.get_by_text('Celkem 1',exact=True).wait_for()
+    page.get_by_role('button',name='Vybrat vše',exact=True).click()
+    page.get_by_text('Vybráno: 1',exact=True).wait_for()
+    assert page.get_by_label('Vybrat Track 999',exact=True).is_checked()
+    # Verify icon-only presentation and offline safety without a physical agent.
+    trigger=page.get_by_role('button',name='Fronta · Vybrané skladby',exact=True)
+    assert trigger.inner_text()==''
+    assert trigger.is_disabled()
+    hit('Zrušit výběr')
+    page.get_by_text('Vybráno: 0',exact=True).wait_for()
+    # Hold the select-all response until the search has changed.
+    held=[]
+    def hold_selection(route):
+        if 'limit=100' in route.request.url and 'offset=0' in route.request.url:
+            held.append(route)
+        else:
+            route.continue_()
+    page.route('**/api/v1/studio/catalog?*',hold_selection)
+    hit('Vybrat vše')
+    for _ in range(100):
+        if held:
+            break
+        page.wait_for_timeout(20)
+    assert held
+    page.get_by_placeholder('Hledat v knihovně').fill('Track 998')
+    page.get_by_label('Vybrat Track 998',exact=True).wait_for()
+    with page.expect_response(lambda response: response.url==held[0].request.url):
+        held[0].continue_()
+    page.get_by_role('button',name='Vybrat vše',exact=True).wait_for()
+    from playwright.sync_api import expect
+    expect(page.get_by_role('button',name='Vybrat vše',exact=True)).to_be_enabled()
+    assert page.get_by_text('Vybráno: 0',exact=True).is_visible()
+    assert not page.get_by_label('Vybrat Track 998',exact=True).is_checked()
+    page.unroute('**/api/v1/studio/catalog?*',hold_selection)
+    page.get_by_placeholder('Hledat v knihovně').fill('Track 999')
+    page.get_by_label('Vybrat Track 999',exact=True).wait_for()
+    page.route('**/api/v1/players', lambda route: route.fulfill(json=[{'id':'fixture','slug':'fixture','name':'Fixture','online':True}]))
+    page.get_by_label('Vybrat Track 999',exact=True).check()
+    from playwright.sync_api import expect
+    expect(trigger).to_be_enabled(timeout=10000)
+    trigger.click()
+    menu=page.get_by_role('group',name='Operace fronty')
+    expect(menu).to_be_visible()
+    assert menu.get_by_role('button').all_text_contents()==['Přidat do fronty','Přehrát jako další','Vyčistit a přidat']
+    page.keyboard.press('Escape')
+    expect(menu).to_have_count(0)
+    expect(trigger).to_be_focused()
+    requests=[]
+    def queue_fixture(route):
+        if route.request.method=='POST':
+            requests.append(route.request.post_data_json)
+        route.fulfill(json={'revision':1,'cursor':0,'total':100,'items':[],'mode':'sequential'})
+    page.route('**/api/v1/players/fixture/queue*',queue_fixture)
+    tab('Výběr hudby')
+    for operation,label in [('append','Přidat do fronty'),('insert','Přehrát jako další'),('replace','Vyčistit a přidat')]:
+        page.get_by_role('button',name='Fronta · Náhodný výběr',exact=True).click()
+        with page.expect_response(lambda response: '/fixture/queue' in response.url and response.request.method=='POST'):
+            hit(label)
+        expect(page.get_by_text('Fronta aktualizována · Fixture · 100 skl.',exact=True)).to_be_visible()
+        assert requests[-1]['scope']=='random_sample' and requests[-1]['operation']==operation
+        assert not requests[-1].get('start',False)
+    page.unroute('**/api/v1/players/fixture/queue*')
+    page.unroute('**/api/v1/players')
+    tips=[]
+    def tip_fixture(route):
+        tips.append(1)
+        route.continue_()
+    page.route('**/api/v1/studio/album-tip',tip_fixture)
+    tab('Přehled')
+    expect(page.get_by_role('heading',name='Tip na album')).to_be_visible()
+    page.locator('.s-album-tip .s-cover').wait_for()
+    assert page.locator('.s-album-tip .s-cover').evaluate('el => el.getBoundingClientRect().width <= 77')
+    page.wait_for_function("document.querySelectorAll('.s-stats button').length===8")
+    # Wait for an actual 30-second overview polling response, not a short sleep.
+    with page.expect_response('**/api/v1/studio/overview',timeout=40000):
+        page.wait_for_timeout(31000)
+    assert len(tips)==1
+    page.get_by_role('link',name='Přehrávač',exact=True).click()
+    with page.expect_response('**/api/v1/studio/album-tip'):
+        page.get_by_role('link',name='Studio',exact=True).click()
+    assert len(tips)==2
+    page.unroute('**/api/v1/studio/album-tip')
+    tab('Žánry')
+    hit('Struktura')
+    page.get_by_placeholder('Hlavní žánr').fill('Music')
+    page.get_by_placeholder('Podžánr (volitelný)').fill('Guitar')
+    hit('Uložit žánr')
+    page.get_by_text('Žánr uložen').wait_for()
+    hit('Přiřadit žánry')
+    page.get_by_label('rock',exact=True).check()
+    page.get_by_label('Hlavní žánr',exact=True).select_option(label='Music')
+    page.get_by_label('Podžánr',exact=True).select_option(label='Guitar')
+    hit('Přiřadit')
+    page.get_by_text('Přiřazení uloženo').wait_for()
+    page.get_by_text('Music / Guitar',exact=True).wait_for()
+    tab('Skladby')
+    page.get_by_label('Žánr',exact=True).select_option(label='Music')
+    page.get_by_label('Podžánr',exact=True).select_option(label='Guitar')
+    page.locator('[aria-label="Procházení žánru"]').get_by_role('button',name='Alba').click()
+    page.get_by_text('Celkem 100',exact=True).wait_for()
+    assert page.get_by_label('Podžánr',exact=True).input_value()=='Guitar'
+    page.locator('[aria-label="Procházení žánru"]').get_by_role('button',name='Interpreti').click()
+    page.get_by_text('Celkem 10',exact=True).wait_for()
+    tab('Indexace')
+    page.get_by_text('Záznamy katalogu zachovány, žádné soubory nebyly změněny.',exact=True).wait_for()
+    page.get_by_text('Indexace přerušena nebo zdroj hudby není dostupný. Stávající katalog zachován.',exact=True).wait_for()
+    page.get_by_role('checkbox').check()
+    page.get_by_text('Uloženo').wait_for()
+    page.reload()
+    tab('Indexace')
+    page.locator('input[type=checkbox]:checked').wait_for()
+    tab('Zařízení')
+    page.get_by_text('SQLite v3',exact=False).wait_for()
+    hit('Vytvořit párovací kód')
+    page.locator('.pair-code').wait_for()
+
+
+def main(root):
+    path = root/'demo.sqlite'
+    c = sqlite3.connect(path)
+    c.executescript(SCHEMA+'PRAGMA user_version=1;')
+    c.executemany("INSERT INTO tracks VALUES("+','.join('?'*19)+")",(
+        (str(i),f'Artist {i//100}/Album {i//10}/{i}.flac',f'Track {i}',f'Artist {i//100}',
+         f'Album {i//10}',f'Artist {i//100}','Rock',1,i%10+1,158,44100,16,2,'FLAC','11','12',None,1,1)
+        for i in range(1000)))
+    c.execute("INSERT INTO jobs(id,state,message,started,ended) VALUES(?,?,?,?,?)", ('legacy','failed','Music root is unavailable.',1,2))
+    c.executemany("INSERT INTO jobs(id,state,message,started,ended) VALUES(?,?,?,?,?)", [('legacy2','completed','Catalog entries retained; no files modified',-3,-2),('legacy3','failed','Scan interrupted or music root unavailable; existing catalog retained',-5,-4)])
+    c.commit()
+    c.close()
+    app = create_app(path,root,Path.cwd()/'control/dist')
+    server = uvicorn.Server(uvicorn.Config(app,log_level='warning'))
+    with socket.socket() as sock, sync_playwright() as pw:
+        sock.bind(('127.0.0.1',0))
+        thread = threading.Thread(target=server.run,kwargs={'sockets':[sock]},daemon=True)
+        thread.start()
+        try:
+            for _ in range(100):
+                if server.started:
+                    break
+                time.sleep(.05)
+            assert server.started
+            browser = pw.chromium.launch(executable_path=shutil.which('google-chrome'))
+            page = browser.new_page()
+            errors = []
+            page.on('pageerror',lambda error:errors.append(str(error)))
+            page.set_default_timeout(10000)
+            page.goto(f'http://127.0.0.1:{sock.getsockname()[1]}/studio')
+            check(page)
+            # Use a real persisted offline queue, no physical agent required.
+            app.state.store.execute("INSERT INTO devices VALUES('save-fixture','save-fixture','Save fixture','fixture',0)")
+            app.state.store.execute("INSERT INTO queues VALUES('save-fixture',7,0,'sequential','{}')")
+            app.state.store.execute("INSERT INTO queue_entries VALUES('save-a','save-fixture',0,'2')")
+            app.state.store.execute("INSERT INTO queue_entries VALUES('save-b','save-fixture',1,'1')")
+            app.state.store.execute("INSERT INTO queue_entries VALUES('save-c','save-fixture',2,'2')")
+            page.goto(f'http://127.0.0.1:{sock.getsockname()[1]}/studio?player=save-fixture')
+            page.locator('aside').get_by_text('Playlisty',exact=True).click()
+            page.get_by_role('link',name='Přehrávač',exact=True).click()
+            page.get_by_role('button',name='Uložit frontu jako playlist',exact=True).click()
+            assert page.get_by_role('navigation',name='Hlavní navigace').get_by_role('link',name='Přehrávač',exact=True).get_attribute('aria-current')=='page'
+            page.locator('.top').get_by_role('img',name='Offline',exact=True).wait_for()
+            dialog=page.get_by_role('dialog',name='Uložit frontu jako playlist')
+            dialog.get_by_label('Název playlistu').fill('Saved queue')
+            before=page.locator('.queue-rows').bounding_box()
+            dialog.get_by_role('button',name='Uložit playlist').click()
+            page.locator('.queue-toast').get_by_text('Playlist uložen · Saved queue',exact=True).wait_for()
+            assert page.locator('.queue-rows').bounding_box()==before
+            page.get_by_role('button',name='Uložit frontu jako playlist').click()
+            dialog.get_by_label('Název playlistu').fill('Saved queue')
+            dialog.get_by_role('button',name='Uložit playlist').click()
+            dialog.get_by_role('alert').get_by_text('Název již existuje',exact=True).wait_for()
+            dialog.get_by_role('button',name='Zrušit').click()
+            page.get_by_role('link',name='Studio',exact=True).click()
+            page.locator('select[aria-label="Playlist"] option').filter(has_text='Saved queue (3)').wait_for(state='attached')
+            assert not errors,errors
+            browser.close()
+        finally:
+            server.should_exit = True
+            thread.join(5)
+
+
+if __name__=='__main__':
+    with tempfile.TemporaryDirectory() as tmp:
+        main(Path(tmp))

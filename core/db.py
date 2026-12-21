@@ -1,9 +1,11 @@
 """SQLite is owned by Core; all transactions are short except initial migration."""
+from .catalog import migrate, initial
 import contextlib
 import json
 import sqlite3
 import time
 import uuid
+import unicodedata
 from pathlib import Path
 
 SCHEMA = """
@@ -73,18 +75,20 @@ class Store:
     def __init__(self, path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.connect() as c:
+        with self.connect(create=True) as c:
             c.execute("PRAGMA journal_mode=WAL")
             version = c.execute("PRAGMA user_version").fetchone()[0]
-            if version > 1:
+            if version > 3:
                 raise RuntimeError("Database is newer than this Core")
-            c.executescript(SCHEMA)
-            c.execute("PRAGMA user_version=1")
-            c.execute("UPDATE jobs SET state='interrupted',ended=? WHERE state='running'", (time.time(),))
+            migrate(c, self.path, SCHEMA, version)
+            c.execute("UPDATE jobs SET state='interrupted',ended=? WHERE state IN ('running','cancelling')", (time.time(),))
 
     @contextlib.contextmanager
-    def connect(self):
-        c = sqlite3.connect(self.path, timeout=5)
+    def connect(self, create=False):
+        uri = self.path.absolute().as_uri() + ('?mode=rwc' if create else '?mode=rw')
+        c = sqlite3.connect(uri, uri=True, timeout=5)
+        c.create_function("initial",1,initial,deterministic=True)
+        c.create_function("sort_text",1,lambda value: "".join(ch for ch in unicodedata.normalize("NFD", (value or "").casefold()) if not unicodedata.combining(ch)),deterministic=True)
         c.row_factory = sqlite3.Row
         c.execute("PRAGMA foreign_keys=ON")
         try:
@@ -132,6 +136,17 @@ class Store:
                           ((e,device_id,i,t) for i,(e,t) in enumerate(items)))
             c.execute("UPDATE queues SET revision=revision+1,cursor=?,mode=?,context=? WHERE device_id=?",
                       (cursor,mode,json.dumps(context or {}),device_id))
+        return revision+1
+
+    def revise_cursor(self, device_id, revision, cursor, context):
+        """Advance the synchronization revision without rewriting queue entries."""
+        with self.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            result = c.execute(
+                "UPDATE queues SET revision=revision+1,cursor=?,context=? WHERE device_id=? AND revision=?",
+                (cursor,json.dumps(context),device_id,revision))
+            if result.rowcount != 1:
+                raise ValueError("Queue revision changed")
         return revision+1
 
     def set_cursor(self, device_id, revision, entry_id):

@@ -1,15 +1,19 @@
-import React,{useEffect,useState} from "react";
+import React,{useEffect,useState,useRef} from "react";
+import {Icon} from "./Icon";
 import type {Track} from "./api";
 export type Action=(name:string,fn:()=>Promise<unknown>)=>Promise<void>;
-export function usePolling<T>(load:()=>Promise<T>,period:number,initial:T){
+export function usePolling<T>(load:()=>Promise<T>,period:number,initial:T,refresh=0){
   const [value,setValue]=useState<T>(initial);
   const [error,setError]=useState("");
+  const [receivedAt,setReceivedAt]=useState(0);
+  const generation=useRef(0);
+  const accept=(next:T)=>{generation.current++;setValue(next);setReceivedAt(performance.now());setError("");};
   useEffect(()=>{
     let done=false;let timer:ReturnType<typeof setTimeout>;
-    async function tick(){try{const next=await load();if(!done){setValue(next);setError("");}}catch(e){if(!done)setError(String(e));}finally{if(!done)timer=setTimeout(tick,period);}}
+    async function tick(){const epoch=generation.current;try{const next=await load();if(!done&&epoch===generation.current){setValue(next);setReceivedAt(performance.now());setError("");}}catch(e){if(!done&&epoch===generation.current)setError(String(e));}finally{if(!done)timer=setTimeout(tick,period);}}
     void tick();return()=>{done=true;clearTimeout(timer);};
-  },[load,period]);
-  return {value,error};
+  },[load,period,refresh]);
+  return {value,error,receivedAt,accept};
 }
 export function Artwork({track}:{track:Track|null}){
   const [failed,setFailed]=useState(false);
@@ -22,9 +26,9 @@ export function Artwork({track}:{track:Track|null}){
 }
 export function Pager({page,total,size,onChange}:{page:number;total:number;size:number;onChange:(page:number)=>void}){
   return <div className="pager">
-<button disabled={page===0} onClick={()=>onChange(page-1)}>←</button>
+<button disabled={page===0} aria-label="Předchozí stránka" onClick={()=>onChange(page-1)}><Icon name="left"/></button>
 <span>{total?Math.min(page*size+1,total):0}–{Math.min((page+1)*size,total)} / {total}
 </span>
-<button disabled={(page+1)*size>=total} onClick={()=>onChange(page+1)}>→</button>
+<button disabled={(page+1)*size>=total} aria-label="Další stránka" onClick={()=>onChange(page+1)}><Icon name="right"/></button>
 </div>;
 }

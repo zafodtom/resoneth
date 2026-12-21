@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.3.0 — release candidate (pending final NAS acceptance)
+- Consolidates Library & Studio alpha.1–4: catalog, indexing, genres, metadata/DR checks, history, ratings, playlists, bulk queue operations, random selection and album tip, queue-to-playlist and responsive navigation.
+- SQLite v3 and protocol 1 unchanged from alpha.4; no Agent update or reindex required.
+- Practical acceptance: update 13/13 OK; 45 passed, 1 failed, 12 not verified. See docs/STUDIO_0.3.md.
+- Compact album tip, save icon, non-layout-shifting confirmation and inline playlist dialog errors. Practical retest pending.
+
+## 0.3.0-alpha.4 — development
+- Preserve Studio navigation and scroll across Player switches; compact icon queue menu and Czech historical scan messages.
+- Bulk selection across filtered catalog pages with three queue operations; grouped artist/release selection in one Core request.
+- Studio music selection: up to 100 distinct available random tracks, no autoplay; random album tip on overview entry.
+- Save the entire Core queue as a new playlist, preserving actual order and duplicates with revision check and atomic rollback; offline supported.
+- Shared responsive header with unchanged logo, segmented navigation and device availability.
+- SQLite v3 and protocol v1 unchanged; no Agent update. NAS acceptance pending.
+
+## 0.3.0-alpha.3 — development
+- Studio: accent-insensitive catalog ordering, sticky sortable headers and separate track number, artist, format and DR columns.
+- Three queue operations: append, insert next and replace without explicit autoplay; genre-scoped artist and release selections.
+- Genre browsing, filtered editions, compact artwork mosaics and track detail, Czech status labels and compact dashboard.
+- SQLite schema v3 and protocol v1 unchanged. Practical acceptance pending; no NAS deployment or main merge.
+
+
+## 0.2.1 — development
+- Compact Web Playback, SVG controls, smooth estimated progress and readable source/output formats.
+- Context tabs (artist, album, track, library); search can append or insert track, album or artist.
+- Distinguish unavailable MPD control from running ALSA audio. No audio/agent or protocol changes.
+- Initial NAS acceptance 12/12; follow-up: source-only hero, single player selector, non-destructive track selection, queue shuffle toggle, optimistic moves, pointer drag/drop and expandable queue.
+- Follow-up acceptance: 28 passed, 1 failed, 6 not verified. Removed unsolicited whole-library shortcut; added upcoming-entry removal, reversible shuffle, drag preview/edge scrolling and virtualized rows. Second practical acceptance: 34 passed, 8 skipped, no failed checks. Final UI refinements preserve queue viewport on expand/collapse and reserve a fixed saving indicator in the header; re-test pending.
+
 ## 0.2.0 — 2026-12-20
 - Verified single-player Core, Linux Agent and web playback baseline.
 - Read-only NAS catalog, incremental scan, master queue and bounded MPD window.

@@ -1,0 +1,30 @@
+import React from "react";
+const paths={
+  grid:<path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/>,
+  rows:<path d="M3 5h18M3 12h18M3 19h18"/>,
+  refresh:<path d="M20 5v6h-6M4 19v-6h6M5 8a8 8 0 0 1 15 3M4 13a8 8 0 0 0 15 3"/>,
+  play:<path d="m8 5 12 7-12 7z" fill="currentColor"/>,
+  pause:<><path d="M9 5v14M15 5v14" strokeWidth="4"/></>,
+  stop:<rect x="6" y="6" width="12" height="12" rx="1" fill="currentColor"/>,
+  previous:<><path d="M5 5v14"/><path d="m19 5-12 7 12 7z" fill="currentColor"/></>,
+  next:<><path d="M19 5v14"/><path d="m5 5 12 7-12 7z" fill="currentColor"/></>,
+  shuffle:<path d="M3 5h2c5 0 9 14 14 14h2m-5-5 5 5-5 3M3 19h2c2 0 4-3 6-7m3-4c2-3 3-3 5-3h2m-5-3 5 3-5 5"/>,
+  like:<path d="M7 10v10H3V10zm0 0 5-7c2 0 3 2 2 6h5c2 0 2 1 1 4l-2 7H7"/>,
+  dislike:<path d="M7 14V4H3v10zm0 0 5 7c2 0 3-2 2-6h5c2 0 2-1 1-4l-2-7H7"/>,
+  plus:<path d="M12 5v14M5 12h14"/>,
+  close:<path d="m6 6 12 12M18 6 6 18"/>,
+  left:<path d="m14 5-7 7 7 7"/>,
+  right:<path d="m10 5 7 7-7 7"/>,
+  up:<path d="m6 15 6-6 6 6"/>,
+  down:<path d="m6 9 6 6 6-6"/>,
+  trash:<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>,
+  search:<><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/></>,
+  wave:<path d="M2 12h3l3-7 4 14 4-14 3 7h3"/>,
+  check:<path d="m5 12 4 4L19 6"/>,
+  save:<path d="M5 3h12l4 4v14H3V3h2zm2 0v7h10V3M7 21v-7h10v7"/>,
+  list:<path d="M4 5h10M4 10h10M4 15h7M17 12v8m-4-4h8"/>,
+};
+export type IconName=keyof typeof paths;
+export function Icon({name}:{name:IconName}){
+  return <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
+}

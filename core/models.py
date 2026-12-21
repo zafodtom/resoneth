@@ -9,14 +9,19 @@ class Pair(Model):
 class QueueChange(Model):
     revision: int=Field(ge=0)
     track_ids: list[str]=Field(default_factory=list,max_length=100000)
-    operation: Literal["replace","append","insert","reorder","move","clear"]="replace"
+    operation: Literal["replace","append","insert","reorder","move","clear","mode","remove"]="replace"
     entry_ids: list[str]=Field(default_factory=list,max_length=100000)
     move_id: str | None=None
     move_to: int | None=Field(default=None,ge=0)
     mode: Literal["sequential","random"]="sequential"
     start: bool=False
-    scope: Literal["selection","all","album","artist","genre"]="selection"
+    scope: Literal["selection","all","album","artist","genre","catalog_artist","release","mapped_genre","playlist","random_sample"]="selection"
     value: str=Field(default="",max_length=500)
+    sub: str=Field(default="",max_length=500)
+    values: list[str]=Field(default_factory=list,max_length=100000)
+    genre_main: str=Field(default="",max_length=500)
+    genre_sub: str=Field(default="",max_length=500)
+    playlist_revision: int | None=Field(default=None,ge=0)
     album_artist: str=Field(default="",max_length=500)
 class Transport(Model):
     action: Literal["play","pause","stop","next","previous","seek","select"]

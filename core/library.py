@@ -1,9 +1,11 @@
 """Read-only, incremental metadata scan. Never deletes catalog entries on outage."""
 import os
+import sqlite3
 import re
 import time
 from pathlib import Path
 from .db import uid
+from .catalog import index_track
 from protocol.messages import media_path, relative_path
 
 EXTENSIONS = {".flac",".mp3",".dsf",".dff",".wav",".aiff",".aif",".m4a",".ogg",".opus",".wv",".ape",".aac"}
@@ -22,7 +24,8 @@ def read_tags(file, relative):
         raise ValueError("Unsupported audio")
     tags = audio.tags or {}
     aliases={
-        "title":("TIT2","©nam"),"artist":("TPE1","©ART"),"album":("TALB","©alb"),
+        "date":("TDRC","TYER","©day"),"compilation":("TCMP","cpil"),
+        "edition":("TXXX:EDITION","TXXX:Edition"),"title":("TIT2","©nam"),"artist":("TPE1","©ART"),"album":("TALB","©alb"),
         "albumartist":("TPE2","aART"),"genre":("TCON","©gen"),"discnumber":("TPOS","disk"),
         "tracknumber":("TRCK","trkn"),"DYNAMIC RANGE":("TXXX:DYNAMIC RANGE",),
         "ALBUM DYNAMIC RANGE":("TXXX:ALBUM DYNAMIC RANGE",)}
@@ -44,7 +47,8 @@ def read_tags(file, relative):
     parts = Path(relative).parts
     artist = tag("artist",default=parts[0] if len(parts)>2 else "")
     info = audio.info
-    return dict(title=tag("title",default=file.stem),artist=artist,
+    raw={k:tag(k) for k in aliases}
+    return dict(raw_tags=raw,title=tag("title",default=file.stem),artist=artist,
         album=tag("album",default=parts[1] if len(parts)>2 else file.parent.name),
         album_artist=tag("albumartist",default=artist),genre=tag("genre"),
         disc=number(tag("discnumber")),track=number(tag("tracknumber",default=file.stem)),
@@ -53,25 +57,44 @@ def read_tags(file, relative):
         codec=file.suffix[1:].upper(),dr=tag("DYNAMIC RANGE",default=None),
         album_dr=tag("ALBUM DYNAMIC RANGE",default=None))
 
-def scan(store, root, job_id, read=read_tags):
+def scan(store, root, job_id, read=read_tags, full=False):
     root = Path(root)
     scanned=changed=errors=0
     batch=[]
+    seen=set()
     cover_cache={}
-    known={r["path"]:r for r in store.all("SELECT id,path,size,mtime_ns FROM tracks")}
     sql = "INSERT INTO tracks("+",".join(FIELDS)+") VALUES ("+",".join("?" for _ in FIELDS)+") ON CONFLICT(path) DO UPDATE SET "+",".join(f"{f}=excluded.{f}" for f in FIELDS[2:])
+    class Cancelled(Exception):
+        pass
     def flush():
         with store.connect() as c:
-            c.executemany(sql,batch)
+            c.execute("BEGIN IMMEDIATE")
+            if c.execute("SELECT 1 FROM jobs WHERE id=? AND state='cancelling'",(job_id,)).fetchone():
+                raise Cancelled
+            c.executemany(sql,(tuple(t.get(f) for f in FIELDS) for t in batch))
+            for t in batch:
+                index_track(c,t)
             c.execute("UPDATE jobs SET scanned=?,changed=?,errors=? WHERE id=?",(scanned,changed,errors,job_id))
         batch.clear()
+    checked = 0
+    def check_cancel():
+        nonlocal checked
+        now = time.monotonic()
+        if now-checked >= .5:
+            checked = now
+            if store.one("SELECT 1 FROM jobs WHERE id=? AND state='cancelling'",(job_id,)):
+                raise Cancelled
+
     def walk_error(exc):
         raise exc
     try:
         if not root.is_dir():
             raise OSError("Music root is unavailable")
+        known={r["path"]:r for r in store.all("SELECT id,path,size,mtime_ns FROM tracks")}
+        files=[]
         # No symlink traversal, no file hashing/audio decoding on first index.
         for directory, dirs, names in os.walk(root,followlinks=False,onerror=walk_error):
+            check_cancel()
             dirs[:] = sorted(d for d in dirs if not d.startswith("."))
             candidates = {n.lower():n for n in names}
             cover = next((candidates[x] for x in COVER_NAMES if x in candidates),None)
@@ -81,39 +104,65 @@ def scan(store, root, job_id, read=read_tags):
                 file=Path(directory)/name
                 if file.suffix.lower() not in EXTENSIONS or file.is_symlink():
                     continue
-                scanned+=1
-                try:
-                    rel=str(file.relative_to(root))
-                    relative_path(rel)
-                    stat=file.stat()
-                    existing=known.get(rel)
-                    if existing and existing["size"]==stat.st_size and existing["mtime_ns"]==stat.st_mtime_ns:
-                        if scanned%100==0: flush()
-                        continue
-                    data=read(file,rel)
-                    data.update(id=existing["id"] if existing else uid(),path=rel,
-                        artwork=cover_cache.get(directory) or cover_cache.get(str(file.parent.parent)),
-                        size=stat.st_size,mtime_ns=stat.st_mtime_ns)
-                    batch.append(tuple(data.get(f) for f in FIELDS))
-                    changed+=1
-                except (OSError,ValueError,TypeError,KeyError,AttributeError):
-                    errors+=1
-                except Exception:
-                    # A malformed tag must not abort the library. Don't publish private paths.
-                    errors+=1
-                if len(batch)>=100 or scanned%100==0:
-                    flush()
+                files.append(file)
+        store.execute("UPDATE jobs SET total=? WHERE id=?",(len(files),job_id))
+        for file in files:
+            check_cancel()
+            directory=str(file.parent)
+            if scanned and scanned%100==0:
+                flush()
+            scanned+=1
+            try:
+                rel=str(file.relative_to(root))
+                relative_path(rel)
+                stat=file.stat()
+                existing=known.get(rel)
+                seen.add(rel)
+                if not full and existing and existing["size"]==stat.st_size and existing["mtime_ns"]==stat.st_mtime_ns:
+                    continue
+                data=read(file,rel)
+                data.update(id=existing["id"] if existing else uid(),path=rel,
+                    artwork=cover_cache.get(directory) or cover_cache.get(str(file.parent.parent)),
+                    size=stat.st_size,mtime_ns=stat.st_mtime_ns)
+                batch.append(data)
+                changed+=1
+            except (OSError,ValueError,TypeError,KeyError,AttributeError):
+                errors+=1
+            except Exception:
+                # A malformed tag must not abort the library. Don't publish private paths.
+                errors+=1
         flush()
         state="completed" if scanned and not errors else "partial" if scanned else "empty"
-        store.execute("UPDATE jobs SET state=?,ended=?,message=? WHERE id=?",
-                      (state,time.time(),"Catalog entries retained; no files modified",job_id))
+        with store.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            if c.execute("SELECT 1 FROM jobs WHERE id=? AND state='cancelling'",(job_id,)).fetchone():
+                raise Cancelled
+            if not root.is_dir():
+                state="failed"
+            if state=="completed":
+                # Do not infer removals from an empty, failed, partial or disjoint mount.
+                if known and not seen.intersection(known):
+                    state="partial"
+                else:
+                    c.executemany("INSERT OR IGNORE INTO unavailable VALUES(?,?)",
+                        ((known[p]["id"],time.time()) for p in known.keys()-seen))
+                    c.executemany("DELETE FROM unavailable WHERE track_id=?",
+                        ((known[p]["id"],) for p in seen.intersection(known)))
+            c.execute("DELETE FROM releases WHERE id NOT IN (SELECT release_id FROM catalog)")
+            c.execute("DELETE FROM albums WHERE id NOT IN (SELECT album_id FROM releases)")
+            c.execute("UPDATE jobs SET state=?,ended=?,message=? WHERE id=?",
+                      (state,time.time(),{"failed":"Zdroj hudby přestal být dostupný.","empty":"Nenalezeny žádné zvukové soubory.",
+                       "partial":"Některé soubory nelze přečíst nebo se změnil zdroj. Dostupnost zachována."}.get(state,""),job_id))
+    except Cancelled:
+        store.execute("UPDATE jobs SET state='cancelled',ended=? WHERE id=?",(time.time(),job_id))
+    except sqlite3.Error:
+        raise
     except Exception:
-        flush()
         store.execute("UPDATE jobs SET state='failed',ended=?,message=? WHERE id=?",
-                      (time.time(),"Scan interrupted or music root unavailable; existing catalog retained",job_id))
+                      (time.time(),"Indexace přerušena. Zkontrolujte dostupnost a práva složky s hudbou.",job_id))
 
 def search(store,q,offset,limit,artist=None,album=None,genre=None):
-    conditions=[]; args=[]
+    conditions=["t.id NOT IN (SELECT track_id FROM unavailable)"]; args=[]
     source="tracks t"
     terms=re.findall(r"[^\W_]+",q,flags=re.UNICODE)
     if terms:

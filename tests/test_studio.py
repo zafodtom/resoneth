@@ -1,0 +1,422 @@
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from fastapi.testclient import TestClient
+from core.db import Store, SCHEMA, uid
+from core.library import scan, search, read_tags
+from core.main import create_app
+
+API = '/api/v1/studio/'
+HEADERS = {'X-Resoneth':'1'}
+
+class StudioTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.path = self.root/'core.sqlite'
+        self.music = self.root/'audio'
+        self.music.mkdir()
+
+    def legacy(self):
+        c = sqlite3.connect(self.path)
+        self.addCleanup(c.close)
+        c.executescript('PRAGMA journal_mode=WAL;'+SCHEMA+'PRAGMA user_version=1;')
+        c.executescript("""
+            INSERT INTO tracks VALUES('t','a.flac','Title','Band','Album','Band','Rock',1,1,44,44100,16,2,'FLAC','12','11',NULL,0,1);
+            INSERT INTO devices VALUES('dev','zone','Test','fixture',0);
+            INSERT INTO queues VALUES('dev',42,0,'random','{"shuffle_order":["entry"]}');
+            INSERT INTO queue_entries VALUES('entry','dev',0,'t');
+            INSERT INTO preferences VALUES('t',1);
+            INSERT INTO history VALUES('h','dev','t','entry',42,0,5,5,44,'skip');
+            INSERT INTO settings VALUES('analytics','1');
+            INSERT INTO analytics VALUES('a',1,'c','s','dev','play','playback','old');
+        """)
+        return c
+
+    def test_migration_wal_rollback_and_retry(self):
+        c = self.legacy()
+        tables = ['tracks','devices','queues','queue_entries','history','preferences','settings','analytics']
+        def snapshot(db):
+            return [db.execute('SELECT * FROM '+table).fetchall() for table in tables]
+        before = snapshot(c)
+        with patch('core.catalog.index_track',side_effect=RuntimeError('test')):
+            with self.assertRaises(RuntimeError):
+                Store(self.path)
+        self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],1)
+        self.assertFalse(c.execute("SELECT 1 FROM sqlite_master WHERE name='catalog'").fetchone())
+        self.assertEqual(snapshot(c),before)
+        s = Store(self.path)
+        self.assertEqual(snapshot(c),before)
+        self.assertEqual(search(s,'title',0,1)['items'][0]['id'],'t')
+        self.assertEqual(s.queue('dev')['revision'],42)
+        self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],3)
+        Store(self.path)
+        copies = list(self.root.glob('core.sqlite.v1-*.sqlite'))
+        self.assertEqual(len(copies),2)
+        for file in copies:
+            backup = sqlite3.connect(file)
+            self.assertEqual(snapshot(backup),before)
+            self.assertEqual(backup.execute('PRAGMA user_version').fetchone()[0],1)
+            backup.close()
+
+    def test_incompatible_db(self):
+        c = self.legacy()
+        c.execute('PRAGMA user_version=4')
+        with self.assertRaises(RuntimeError):
+            Store(self.path)
+
+    def app(self):
+        app = create_app(self.path,self.music)
+        self.store = app.state.store
+        client = TestClient(app,headers=HEADERS)
+        self.addCleanup(client.close)
+        return client
+
+    def index(self,read=None,full=False,state='running'):
+        def tags(file,path):
+            return dict(title='Píseň',artist=file.stem,album='OST',album_artist='Various Artists',
+                genre='Art Rock; Pop',track=1,disc=2 if 'CD 2' in path else 1,duration=120,
+                codec='FLAC',dr='10',album_dr='12' if 'CD 2' in path else '11',
+                raw_tags={'albumartist':'Various Artists','artist':file.stem,'album':'OST','genre':'Art Rock; Pop'})
+        job=uid()
+        self.store.execute("INSERT INTO jobs(id,state,started) VALUES(?,?,1)",(job,state))
+        scan(self.store,self.music,job,read or tags,full=full)
+        return self.store.one('SELECT state FROM jobs WHERE id=?',(job,))['state']
+
+    def test_catalog_dr_and_aliases(self):
+        c = self.app()
+        for filename in ['First/CD 1/A.flac','First/CD 2/B.flac','Second/A.flac']:
+            file = self.music/filename
+            file.parent.mkdir(parents=True)
+            file.touch()
+        self.assertEqual(self.index(),'completed')
+        def page(**params):
+            result = c.get(API+'catalog',params=params)
+            self.assertEqual(result.status_code,200)
+            return result.json()
+        self.assertEqual(page(view='artists')['total'],3)
+        album = page(view='albums',q='pisen')['items'][0]
+        self.assertEqual((album['editions'],album['compilation'],album['soundtrack']),(2,1,1))
+        releases = page(view='releases',album=album['id'])
+        disc = next(r for r in releases['items'] if r['discs']==2)
+        self.assertTrue(disc['dr_conflict'])
+        self.assertIsNone(disc['album_dr'])
+        track = page(release=disc['id'],sort='disc',limit=1,offset=1)['items'][0]
+        self.assertEqual(track['disc'],2)
+        for sort in ('album','codec','dr','artist','name','duration','disc'):
+            for desc in (False, True):
+                rows = page(sort=sort,desc=desc)['items']
+                self.assertEqual(len(rows),3)
+                self.assertEqual(len({row['id'] for row in rows}),3)
+                self.assertEqual(page(sort=sort,desc=desc,limit=1,offset=1)['items'][0]['id'],rows[1]['id'])
+        self.assertEqual(page(status='issues')['total'],3)
+        self.assertEqual(c.put(API+'genres',json={'alias':'Art Rock','main':'Rock','sub':'Art'}).status_code,200)
+        self.assertEqual(page(genre='Rock')['total'],3)
+        self.assertEqual(self.index(full=True),'completed')
+        detail = c.get(API+'tracks/'+track['id']).json()
+        self.assertEqual(detail['raw_tags']['genre'],'Art Rock; Pop')
+        self.assertIn({'main':'Rock','sub':'Art'},detail['genres'])
+        self.assertEqual(c.get(API+'overview').json()['albums'],1)
+        self.assertEqual(c.get(API+'catalog?sort=bad').status_code,422)
+
+    def test_availability_and_interruption(self):
+        c = self.app()
+        a,b = self.music/'A.flac',self.music/'B.flac'
+        a.touch()
+        b.touch()
+        self.index()
+        original = self.store.one("SELECT id FROM tracks WHERE path='A.flac'")['id']
+        a.unlink()
+        self.assertEqual(self.index(state='cancelling'),'cancelled')
+        self.assertEqual(self.index(lambda *_:1/0,True),'partial')
+        self.assertEqual(search(self.store,'',0,5)['total'],2)
+        self.assertEqual(self.index(),'completed')
+        self.assertEqual(search(self.store,'',0,5)['total'],1)
+        b.unlink()
+        self.assertEqual(self.index(),'empty')
+        self.assertEqual(c.get(API+'catalog?status=missing').json()['items'][0]['id'],original)
+        a.touch()
+        self.index()
+        self.assertEqual(search(self.store,'',0,1)['items'][0]['id'],original)
+        self.assertEqual(c.put(API+'settings',json={'full':True}).status_code,200)
+        self.assertTrue(c.get(API+'overview').json()['full'])
+
+    def test_playlists_history_and_conflicts(self):
+        self.legacy()
+        c = self.app()
+        self.assertEqual(c.get(API+'catalog?view=history&sort=recent').json()['items'][0]['reason'],'skip')
+        self.assertEqual(c.get(API+'catalog?status=liked').json()['total'],1)
+        url = API+'playlists/'+c.post(API+'playlists',json={'name':'Mix'}).json()['id']
+        def edit(rev,action,value='',expected=200):
+            result = c.put(url,json={'revision':rev,'action':action,'value':value})
+            self.assertEqual(result.status_code,expected,result.text)
+        edit(0,'append','t')
+        edit(0,'append','t',409)
+        edit(1,'append','t')
+        edit(2,'append','t')
+        first = c.get(url).json()['items'][0]['item_id']
+        edit(3,'up',first,422)
+        edit(3,'down',first)
+        self.assertEqual(c.get(url).json()['items'][1]['item_id'],first)
+        edit(4,'remove',first)
+        self.assertEqual([r['position'] for r in c.get(url).json()['items']],[0,1])
+        edit(5,'rename','Other')
+        edit(6,'delete')
+        self.assertEqual(c.get(url).status_code,404)
+        self.assertEqual(self.store.queue('dev')['revision'],42)
+
+    def test_tag_sources(self):
+        from types import SimpleNamespace
+        audio = SimpleNamespace(tags={'TXXX:DYNAMIC RANGE':['DR12'],'TXXX:ALBUM DYNAMIC RANGE':['11'],
+            'TPE1':['Artist'],'TRCK':['2/10'],'TCON':['Metal','Rock']},info=SimpleNamespace(length=123))
+        with patch.dict('sys.modules',mutagen=SimpleNamespace(File=lambda file:audio)):
+            data=read_tags(Path('Song.dsf'),'Band/Album/Song.dsf')
+        self.assertEqual((data['dr'],data['album_dr'],data['track']),('DR12','11',2))
+        self.assertEqual(data['raw_tags']['title'],'')
+        self.assertEqual(data['title'],'Song')
+
+    def test_outage_during_scan_recovers_without_restart(self):
+        import time
+        import threading
+        self.legacy().close()
+        client = self.app()
+        offline = self.root/'offline'
+        failed_write = threading.Event()
+        execute = self.store.execute
+        def observe(sql,args=()):
+            try:
+                return execute(sql,args)
+            except sqlite3.Error:
+                failed_write.set()
+                raise
+        def outage(store,root,id,full):
+            store.execute("UPDATE jobs SET state='cancelling' WHERE id=?",(id,))
+            self.path.rename(offline)
+            scan(store,root,id)
+        with client, patch('core.main.scan',outage), patch.object(self.store,'execute',observe):
+            self.assertEqual(client.post('/api/v1/library/scan',json={}).status_code,202)
+            self.assertTrue(failed_write.wait(3))
+            self.assertEqual(client.get('/api/v1/health').status_code,503)
+            self.assertEqual(client.get(API+'jobs').status_code,503)
+            self.assertFalse(self.path.exists())
+            self.assertEqual(client.post('/api/v1/library/scan',json={}).status_code,409)
+            offline.rename(self.path)
+            for _ in range(60):
+                job=client.get(API+'jobs').json()[0]
+                if job['state']=='failed':
+                    break
+                time.sleep(.05)
+            self.assertEqual(job['state'],'failed')
+            self.assertTrue(job['ended'])
+            self.assertEqual(client.get('/api/v1/health').status_code,200)
+            self.assertEqual(self.store.queue('dev')['revision'],42)
+
+    def test_v2_upgrade(self):
+        from core.catalog import V2,index_track
+        c=self.legacy()
+        c.row_factory=sqlite3.Row
+        c.executescript(V2+'PRAGMA user_version=2;')
+        index_track(c,dict(c.execute('SELECT * FROM tracks').fetchone()))
+        c.execute("UPDATE genre_map SET main='Rock',sub='Art'")
+        c.execute("INSERT INTO playlists VALUES('mix','Mix',7)")
+        c.execute("INSERT INTO playlist_items VALUES('item','mix','t',0)")
+        c.commit()
+        s=Store(self.path)
+        self.assertEqual(s.one("SELECT * FROM genre_map")['assigned'],1)
+        self.assertEqual(s.one("SELECT track_id FROM playlist_items")['track_id'],'t')
+        self.assertEqual(s.queue('dev')['revision'],42)
+        self.assertEqual(s.one('SELECT revision FROM playlists')['revision'],7)
+        self.assertEqual(len(list(self.root.glob('*.v2-*.sqlite'))),1)
+
+    def test_letters_tree_preview_and_atomic_mapping(self):
+        client=self.app()
+        for name in ['Čaj','42','Čas']:
+            (self.music/(name+'.flac')).touch()
+        self.index()
+        def catalog(**params):
+            return client.get(API+'catalog',params=params).json()
+        artists=catalog(view='artists',letter='C',codec='FLAC')
+        self.assertEqual(artists['total'],2)
+        self.assertTrue(artists['items'][0]['covers'])
+        self.assertEqual(catalog(view='artists',letter='#')['total'],1)
+        self.assertEqual(catalog(letter='P',q='pisen')['total'],3)
+        aliases=['art rock','pop']
+        self.assertEqual(client.post(API+'genres/preview',json={'aliases':aliases}).json()['n'],3)
+        def assign(names,reset=False):
+            return client.put(API+'genres/batch',json=dict(aliases=names,main='Rock',sub='Art',reset=reset))
+        self.assertEqual(assign(['pop','unknown']).status_code,404)
+        self.assertEqual(catalog(genre='Rock')['total'],0)
+        self.assertEqual(assign(aliases).status_code,200)
+        self.assertEqual(catalog(genre='Rock',sub='Art')['total'],3)
+        self.assertEqual(catalog(genre='Rock',sub='Other')['total'],0)
+        self.assertIn({'main':'Rock','sub':'Art','n':3},client.get(API+'genre-tree').json())
+        self.index(full=True)
+        self.assertEqual(catalog(genre='Rock')['total'],3)
+        self.assertEqual(assign(aliases,True).status_code,200)
+        self.assertEqual(catalog(genre='Rock')['total'],0)
+        self.assertEqual(catalog(genre='Pop')['total'],3)
+
+    def test_catalog_accent_insensitive_order(self):
+        client = self.app()
+        names = ['Myrkur', 'Münchner', 'Mňága a Žďorp', 'Mr & Mrs Cello']
+        for name in names:
+            (self.music/(name+'.flac')).touch()
+        self.index()
+        expected = ['Mňága a Žďorp', 'Mr & Mrs Cello', 'Münchner', 'Myrkur']
+        for desc in (False, True):
+            ordered = expected[::-1] if desc else expected
+            for view, sort, field in [('artists','name','name'), ('tracks','artist','artist')]:
+                items = []
+                for offset in (0, 2):
+                    response = client.get(API+'catalog', params=dict(view=view,sort=sort,desc=desc,letter='M',limit=2,offset=offset) if view=='artists' else dict(view=view,sort=sort,desc=desc,limit=2,offset=offset))
+                    self.assertEqual(response.status_code,200)
+                    items.extend(row[field] for row in response.json()['items'])
+                self.assertEqual(items,ordered)
+
+    def test_genre_scoped_shortcuts(self):
+        from core.main import studio_selection
+        from core.models import QueueChange
+        client=self.app()
+        for name in ('A','B'):
+            (self.music/(name+'.flac')).touch()
+        self.index()
+        tracks=client.get(API+'catalog',params={'view':'tracks'}).json()['items']
+        chosen=next(t for t in tracks if t['artist']=='A')
+        other=next(t for t in tracks if t['artist']=='B')
+        self.store.execute("DELETE FROM track_genres WHERE track_id=?",(other['id'],))
+        for view in ('artists','albums','tracks'):
+            result=client.get(API+'catalog',params={'view':view,'genre':'Pop'})
+            self.assertEqual(result.status_code,200)
+            self.assertTrue(result.json()['items'])
+        for scope,value in [('release',chosen['release_id']),('catalog_artist','Various Artists')]:
+            for operation in ('append','insert','replace'):
+                body=QueueChange(revision=0,scope=scope,value=value,operation=operation,genre_main='Pop')
+                self.assertEqual(studio_selection(self.store,body),[chosen['id']])
+                values=[chosen['release_id'],other['release_id']] if scope=='release' else ['A','B','Various Artists']
+                bulk=QueueChange(revision=0,scope=scope,value=value,values=values+values,operation=operation,genre_main='Pop')
+                self.assertEqual(studio_selection(self.store,bulk),[chosen['id']])
+                bulk.genre_main=''
+                self.assertCountEqual(studio_selection(self.store,bulk),[chosen['id'],other['id']])
+
+    def test_random_sample_and_album_tip(self):
+        from core.main import studio_selection
+        from core.models import QueueChange
+        client=self.app()
+        for i in range(105):
+            (self.music/f'{i}.flac').touch()
+        self.index()
+        tracks=client.get(API+'catalog',params={'view':'tracks','limit':100}).json()['items']
+        missing=tracks[0]['id']
+        self.store.execute("INSERT INTO unavailable VALUES(?,1)",(missing,))
+        for operation in ('append','insert','replace'):
+            body=QueueChange(revision=0,scope='random_sample',operation=operation)
+            ids=studio_selection(self.store,body)
+            self.assertEqual(len(ids),100)
+            self.assertEqual(len(set(ids)),100)
+            self.assertNotIn(missing,ids)
+        tip=client.get(API+'album-tip').json()
+        self.assertTrue(tip['default_release'])
+        self.assertNotEqual(tip['cover'],missing)
+        self.store.execute("INSERT OR IGNORE INTO unavailable SELECT id,1 FROM tracks")
+        self.assertIsNone(client.get(API+'album-tip').json())
+        self.assertEqual(studio_selection(self.store,body),[])
+
+    def test_save_queue_as_playlist(self):
+        self.legacy()
+        client=self.app()
+        self.store.execute("INSERT INTO tracks SELECT 'u','b.flac',title,artist,album,album_artist,genre,disc,track,duration,sample_rate,bits,channels,codec,dr,album_dr,artwork,mtime_ns,size FROM tracks WHERE id='t'")
+        self.store.revise_queue('dev',42,[('a','t'),('b','u'),('c','t')],1,'random',{'shuffle_order':['b','a','c']})
+        before=self.store.entries('dev')
+        def save(name,revision=43,device='dev'):
+            return client.post(API+'playlists/from-queue',json=dict(name=name,revision=revision,device_id=device))
+        self.assertEqual(save('Old',42).status_code,409)
+        self.assertEqual(save('Unknown',device='missing').status_code,404)
+        self.assertEqual(save(' ').status_code,422)
+        self.store.execute("CREATE TRIGGER fail_playlist_item BEFORE INSERT ON playlist_items WHEN NEW.position=1 BEGIN SELECT RAISE(ABORT,'test rollback'); END")
+        self.assertEqual(save('Rollback').status_code,503)
+        self.assertEqual(self.store.one('SELECT count(*) n FROM playlist_items')['n'],0)
+        self.assertEqual(client.get(API+'playlists').json(),[])
+        self.store.execute('DROP TRIGGER fail_playlist_item')
+        result=save('Saved')
+        self.assertEqual(result.status_code,201)
+        playlist=client.get(API+'playlists/'+result.json()['id']).json()
+        self.assertEqual([x['id'] for x in playlist['items']],['t','u','t'])
+        self.assertEqual([x['position'] for x in playlist['items']],[0,1,2])
+        self.assertEqual(save('Saved').status_code,409)
+        self.assertEqual(len(client.get(API+'playlists').json()),1)
+        self.assertEqual(self.store.entries('dev'),before)
+        self.assertEqual(self.store.queue('dev')['revision'],43)
+        self.store.revise_queue('dev',43,[])
+        self.assertEqual(save('Empty',44).status_code,422)
+        self.assertEqual(len(client.get(API+'playlists').json()),1)
+
+    def test_random_sample_queue_operations(self):
+        from unittest.mock import AsyncMock
+        self.legacy()
+        client=self.app()
+        players=client.app.state.players
+        with patch.object(players,'get'), patch.object(players,'sync',new_callable=AsyncMock):
+            for revision,operation,total in [(42,'append',2),(43,'insert',3),(44,'replace',1)]:
+                body=dict(revision=revision,operation=operation,scope='random_sample')
+                self.assertEqual(client.post('/api/v1/players/dev/queue',json={**body,'start':True}).status_code,422)
+                result=client.post('/api/v1/players/dev/queue',json=body)
+                self.assertEqual(result.status_code,200)
+                self.assertEqual(result.json()['total'],total)
+
+    def test_shortcuts_queue_operations(self):
+        from unittest.mock import AsyncMock
+        self.legacy()
+        client=self.app()
+        players=client.app.state.players
+        release=client.get(API+'catalog?view=albums').json()['items'][0]['default_release']
+        self.store.execute("INSERT INTO playlists VALUES('mix','Mix',7)")
+        for i in range(2):
+            self.store.execute("INSERT INTO playlist_items VALUES(?,'mix','t',?)",(str(i),i))
+        def send(scope,value,revision,**extra):
+            return client.post('/api/v1/players/dev/queue',json=dict(
+                operation=extra.pop('operation','append'),scope=scope,value=value,revision=revision,**extra))
+        with patch.object(players,'get'), patch.object(players,'sync',new_callable=AsyncMock):
+            self.assertEqual(send('release',release,42,start=True).status_code,422)
+            self.assertEqual(send('release',release,42).status_code,200)
+            self.assertEqual(send('release',release,42).status_code,409)
+            self.assertEqual(send('catalog_artist','Band',43,values=['Band','Band']).status_code,200)
+            self.assertEqual(send('mapped_genre','Rock',44).status_code,200)
+            self.assertEqual(send('playlist','mix',45,playlist_revision=6).status_code,409)
+            self.assertEqual(send('playlist','mix',45,playlist_revision=7).json()['total'],6)
+            self.store.execute("INSERT INTO unavailable VALUES('t',1)")
+            self.assertEqual(send('release',release,46).status_code,422)
+            self.assertEqual(self.store.entries('dev')[0],('entry','t'))
+            self.store.execute("DELETE FROM unavailable WHERE track_id='t'")
+            before=self.store.entries('dev')
+            self.assertEqual(send('release',release,46,operation='insert',values=[release,release]).status_code,200)
+            after=self.store.entries('dev')
+            self.assertEqual(after[0],before[0])
+            self.assertEqual(after[2:],before[1:])
+            self.assertEqual(send('release',release,46,operation='replace').status_code,409)
+            self.assertEqual(send('release',release,47,operation='replace',start=True).status_code,422)
+            self.assertEqual(send('release',release,47,operation='replace',values=[release,release]).json()['total'],1)
+            self.assertNotEqual(self.store.entries('dev')[0][0],before[0][0])
+
+    def test_cancel_before_first_batch_commit(self):
+        client=self.app()
+        self.assertEqual(client.get('/api/v1/health').json()['schema'],3)
+        for i in range(10):
+            (self.music/f'{i}.flac').touch()
+        job=uid()
+        self.store.execute("INSERT INTO jobs(id,state,started) VALUES(?,'running',1)",(job,))
+        reads=[]
+        def read(file,path):
+            reads.append(path)
+            self.store.execute("UPDATE jobs SET state='cancelling' WHERE id=?",(job,))
+            return {}
+        from types import SimpleNamespace
+        import time
+        with patch('core.library.time',SimpleNamespace(time=time.time,monotonic=iter(range(30)).__next__)):
+            scan(self.store,self.music,job,read)
+        self.assertEqual(len(reads),1)
+        result=client.get(API+'jobs').json()[0]
+        self.assertEqual((result['state'],result['total'],result['scanned']),('cancelled',10,0))
+        self.assertEqual(self.store.all("SELECT * FROM tracks"),[])

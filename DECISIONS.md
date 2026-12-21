@@ -22,3 +22,70 @@ Initial Core/Agent/Control implementation in dev. SQLite schema v1 and WS protoc
 
 ## Stage 2 practical acceptance
 Single-player NAS/Core/Agent baseline accepted; retain audio configuration. See docs/ACCEPTANCE_0.2.md. Multi-player hardware validation remains pending. Version 0.2.0 is the single-player reference baseline.
+
+## 0.2.1 — Web Playback refinement
+Compact player, independently scrollable queue and four context/search tabs; search additions offer track/album/artist with append or insert, no automatic replacement. Artist scope matches track or album artist; album scope remains album + album artist. Use only indexed metadata; external enrichment and touch UI deferred. Physical acceptance pending.
+
+## 0.2.1 — follow-up refinement
+Initial 0.2.1 NAS acceptance: owner confirmed 12/12 checks. Show source format in hero, ALSA output in track details, and one emphasized player selector. Next: non-destructive search selection, current-queue shuffle, optimistic queue moves and drag/drop. Re-test after changes. Future lyrics and Czech AI translations on demand only, persistent reuse subject to source licensing; metadata enrichment before local touch UI.
+
+Queue expansion loads all entries in revision-checked pages of 200; default pagination remains. Shuffle permutes upcoming entries once on activation; disabling retains resulting order. Manual moves use serialized revision-checked writes. Expanded drag has no automatic edge scrolling yet.
+
+## 0.2.1 — second follow-up
+Owner approved reversible shuffle: persist entry-ID baseline in queue context, restore upcoming entries only, preserve additions/removals and relative manual moves. Legacy shuffled queues cannot recover an absent baseline. Remove upcoming entries only, preserving current playback. Remove unsolicited whole-library shortcut. Fixed 48px virtual rows, four concurrent page requests, pointer preview and edge scrolling. Browser performance and touch acceptance pending.
+
+## 0.2.1 — explicit Stop
+Pause preserves position and protected prefix. Explicit Stop resets cursor to zero and unlocks all entries without changing order; Play locks the current entry again. Persist explicit reset in queue context, distinct from boot/reconnect or natural end. No return-to-current button requested. Practical acceptance pending.
+
+## MPD-002 — process crash
+Reference player MPD 0.24.4 exited with SIGSEGV after approximately five hours. Agent remained running; storage and DAC were available at diagnosis. Repeated undervoltage was observed, but causality is unknown; no backtrace available. Install a systemd recovery drop-in (Restart=on-failure, 5 s delay, five starts per 60 s). Do not restart on socket timeout alone. Recovery and root cause remain separate; physical crash recovery requires verification.
+
+## UI-004 — queue follow
+Owner reported delayed/missing scroll on Play and natural advance. Schedule follow before applying it in ordered layout effects; wait for matching queue revision/page, follow on resume, cancel pending follow on manual interaction. Unit regression coverage; browser acceptance pending.
+
+## Queue regression fixes
+Insert-next while shuffled is restored before the first still-upcoming entry in the sequential baseline (or at the beginning after explicit Stop). Explicit Stop discards any pending transfer seek. Regression checks use a deterministic reversed shuffle and verify pause/resume and zero-position restart. Physical acceptance pending.
+
+## MPD recovery — local queue reconciliation
+After Agent start or observed MPD control failure, verify ordered filenames and remap MPD IDs without changing playback when the window matches. If a stopped/paused window differs, invalidate local revision and let Core refill without autoplay. Defer repair of unknown actively playing audio until it stops. No service restart on control timeout. Physical acceptance pending; a restart entirely between polls may escape detection.
+
+## 0.2.1 — combined acceptance
+All three follow-up code commits passed CI. Record prior acceptance and MPD incidents in docs/ACCEPTANCE_0.2.1.md. MPD 0.25.2 is an isolated experiment, not installer default. Finish combined Core/Agent/audio acceptance before release; metadata and Sokar touch follow.
+
+## 0.2.1 — UI-005
+Jediné tlačítko Rozbalit/Sbalit v záhlaví fronty; zachovat existující obnovu pozice a blokování při načítání či úpravách. / Single expand/collapse control in the queue header; retain scroll anchoring and loading/edit guards. Practical acceptance pending.
+
+## 0.2.1 — UI-006
+Web now-playing polling 500 ms (previously 1800 ms), immediate refresh after transport and queue commands, isolated timeline animation at 100 ms and remount on queue entry change. Transport no longer forces full queue reload; revision/total changes still trigger it. Agent observation remains 2 s during MPD stability experiment; automatic transition latency remains bounded by upstream observation plus web polling, not measured yet. / Cílená optimalizace webu bez změny Agentu; praktická odezva a zatížení čekají na ověření.
+
+## 0.2.1 — UI-007
+Player Library tab shows matching tracks only after a meaningful search; empty or punctuation-only input does not browse the entire catalog. Hide stale results during query/page changes. Keep track/album/artist add menu and contextual artist/album panels; full library management belongs to Studio. / Knihovna Playeru pouze pro hledání skladeb; správa knihovny ve Studio. Practical acceptance pending.
+
+## 0.2.1 — UI-008 (supersedes UI-005)
+Always show the entire virtualized queue without user paging or expand/collapse. Keep internal 200-entry requests in batches of up to four, revision checks, auto-follow and queue editing. / Trvale rozbalená virtualizovaná fronta; interní dávkové načítání zachováno. Practical acceptance pending.
+
+## 0.2.1 — UI-009.1
+UI-007 and UI-008 accepted; UI-006 manual transition still slow, automatic transition unverified. Add monotonic timing for successful manual transitions in Core and sync/playid in Agent; fixed labels and durations only, no identifiers or paths. No playback behavior, protocol or audio configuration changes. Timing is local diagnostic output, not acoustic latency; physical measurement pending. / Diagnostika odezvy bez změny přehrávání; nasazení až po testu stability.
+
+## 0.2.1 — UI-009.2
+Cursor-only transport revisions update the queues row atomically with revision CAS, preserving queue entries and mode. Stop, select/next/previous and Play after Stop retain existing synchronization semantics. Regression test forbids entry writes and checks stale revision and context. / Změna pozice bez přepisu položek; Agent beze změny. Practical timing pending.
+
+## 0.2.1 — UI-009.3
+Agent-only select_local command verifies existing revision, target mapping and optional expected current entry, uses playid and confirms status before recording explicit history. No automatic retry or queue rebuild. Core does not call it yet; integration must reconcile cursor/revision and uncertain outcomes. / Přímý přechod připraven v Agentu, bez nasazení.
+
+## 0.2.1 — UI-009.4
+Agent advertises select_local in state envelopes; absent capability retains legacy transport. Active synchronized forward targets within local_remaining use verified explicit selection and existing revision, then set_cursor. Backward, stopped and outside-window selections retain sync/play. No fallback after attempted local selection: later observed state reconciles ambiguous outcomes. Integration regression checks Next and Previous. / Rychlá cesta pro dostupné dopředné cíle; bez nasazení.
+
+## 0.2.1 — UI-009.5
+Selection transport returns enriched now-playing state (existing state fields retained); frontend accepts it immediately, discards older in-flight polls, freezes timeline ticks during selection and preserves hero readability. Synchronous action guard prevents duplicate commands. Integration test simulates acknowledgement failure after applied local selection, without retry. / Bez nasazení; praktická odezva neověřena.
+
+## 0.2.1 — UI-009.6
+Final review: freeze displayed progress even when polling updates elapsed during a pending selection; use the latest observed session elapsed for explicit skip history and reject a stopped state before local selection. Remaining limitations: backward/outside-window transitions use legacy sync; natural MPD transitions are not atomic with command validation; real hardware and browser timing pending. No deployment until stability acceptance.
+
+## 0.3.0-alpha.1 · Library & Studio
+D-01 Album → Release → stávající skladba. D-02 interní katalog, soubory pouze pro čtení. D-03 hlavní žánr, podžánr a aliasy. D-04 nedostupnost místo mazání. D-05 zálohy Synology, kontrola konzistence před migrací. D-06 přepínatelné dlaždice a seznam, tabulka skladeb.
+Core owns the derived catalog. Keep v1 track IDs and playback protocol, with no tag writes, Agent changes or automatic deployment. See [prototype scope](docs/STUDIO_0.3.md).
+
+## 0.3.0-alpha.2
+Album otevírá skladby jednoho vydání. Samostatná vydání a původní členění dat zůstávají. Žánry se mění jen interně.
+SQLite v3 retains the v2 catalog and user data. Core owns selection expansion and retries failed job finalization. See [Studio](docs/STUDIO_0.3.md).
