@@ -52,7 +52,7 @@ fronta během indexace a vzhled na skutečném telefonu. Bez výslovného souhla
 - SQLite v3 adds jobs.total, genre_tree and genre_map.assigned. No v2 catalog rebuild. Existing aliases with a subgenre or changed normalized name count as assigned. An explicit identical assignment in v2 is indistinguishable from an automatic default.
 - Procházet zobrazí používané žánry. Ve Struktuře založte např. Rock / Art Rock. V Přiřadit žánry vyberte původní názvy, cíl a zkontrolujte počet různých skladeb. Obnovení vrací interní mapování podle tagů.
 - GET/POST genre-tree lists or creates main/sub pairs. POST genres/preview counts distinct tracks for aliases. PUT genres/batch updates up to 900 aliases atomically using main/sub or reset. Catalog accepts letter (A–Z or #), genre (main) and optional sub. Artists return covers. Albums return default_release, the lowest available release ID in the selection, falling back to the lowest ID for unavailable albums.
-- POST player queue shortcuts accept append only with queue revision and scope catalog_artist, release, mapped_genre (optional sub) or playlist (playlist_revision required). An album shortcut uses default_release. Artist shortcuts include all credited editions. The scope is the whole item, independent of text search. No automatic start.
+- At alpha.2, POST player queue shortcuts accepted append only with queue revision and scope catalog_artist, release, mapped_genre (optional sub) or playlist (playlist_revision required). An album shortcut uses default_release. Artist shortcuts include all credited editions. The scope is the whole item, independent of text search. No automatic start.
 - Indexace nejdřív spočítá soubory. Odhad vychází z průměru od začátku úlohy. Zastavení čeká na aktuální čtení nebo transakci. Při výpadku databáze Core opakuje uložení selhání, indexaci pak spusťte ručně.
 - GET /api/v1/health reports the current SQLite schema version. Health checks open the existing database and check file/directory access. Failure returns 503. This does not guarantee free disk space or test a full write transaction.
 - Praktická akceptace alpha.2 čeká na schválené nasazení. Ověřit volbu vydání, vícediskové pořadí, frontu během poslechu, mapování, návrat v dlouhém seznamu a zrušení indexace. Zbývají také hodnocení, oblíbené a trvalé uložení playlistů.
@@ -73,3 +73,25 @@ fronta během indexace a vzhled na skutečném telefonu. Bez výslovného souhla
 - A3-06: přehrávání, restart, zachování dat, kontrola verze a návrat na předchozí image.
 
 Nastavitelné šířky, viditelnost, pořadí a ukládání rozložení sloupců UI-A2-13 až 16 nejsou součástí alpha.3. Praktická akceptace není nahrazena CI.
+
+
+## Alpha.4 – aktualizace a akceptace
+
+Použijte stejný postup zálohy a úplné výměny zdrojového stromu jako u alpha.3. Zachovejte .env, celý datový adresář, UID/GID a read-only mount hudby. Zastavte Core před zálohou, ověřte možnost obnovy. Nepouštějte dva Core nad stejnou DB. V Container Manageru sestavte image z ověřeného commitu dev; health musí hlásit 0.3.0-alpha.4, SQLite v3, protokol 1. Agent se nemění. Nevyžaduje se nová indexace. Při návratu použijte předchozí image; pokud je nutná obnova dat, obnovte konzistentní zálohu do čistého adresáře, změny od zálohy budou ztraceny.
+
+### Akceptace A4 (OK/NOK/N/A, poznámka u NOK)
+
+- A4-01a: health, verze, schéma, protokol; porovnat počty katalogu, historie, hodnocení, playlistů, fronty a zařízení před/po.
+- A4-01b: Studio → Player → Studio, zachovat sekci, filtry, řazení, pozici dlouhého seznamu; také zpět/vpřed prohlížeče.
+- A4-01c: ikona fronty, tři operace, krátký popisek Vyčistit a přidat, Escape; české historické zprávy a stavy zařízení.
+- A4-02a: zaškrtnout více skladeb přes stránky, zrušit výběr, změnit filtr; Vybrat vše respektuje filtr.
+- A4-02b: interpreti, alba, vydání v seznamu; hromadné append/insert/replace, bez duplicit z překryvu skupin, respektovat žánr.
+- A4-03a: Výběr hudby mimo Knihovnu; až 100 různých dostupných skladeb, tři operace, bez autoplay. Výběr nezohledňuje hodnocení ani historii.
+- A4-03b: Tip na album při vstupu do Přehledu; obal, otevření a přidání vydání; polling tip nemění. Náhodný výběr může opakovat stejné album.
+- A4-04a: uložit frontu A/B/A včetně již přehrané části, porovnat pořadí a duplicity, přehrávání se nezmění.
+- A4-04b: uložit náhodně seřazenou frontu; návrat do Studia zobrazí nový playlist bez ruční obnovy.
+- A4-04c: prázdná fronta, duplicitní název, změna revize během dialogu, zrušení; offline uložená fronta.
+- A4-05a: logo, přepínač, aktivní stránka, výběr zařízení, online/offline, klávesnice; desktop, Sokar 1024×600 a mobil.
+- A4-06a: restart Core, zachování dat a fronty, ruční spuštění, next/previous/seek; žádné zápisy do hudby.
+
+POST /api/v1/studio/playlists/from-queue accepts name, device_id and revision. Returns id and total; stale revision or duplicate name returns 409. Entire persisted queue is copied in position order, including duplicates and unavailable tracks. No playback mutation. Practical NAS acceptance remains pending.
