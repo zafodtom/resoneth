@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0-alpha.3 — development
+- Studio: accent-insensitive catalog ordering, sticky sortable headers and separate track number, artist, format and DR columns.
+- Three queue operations: append, insert next and replace without explicit autoplay; genre-scoped artist and release selections.
+- Genre browsing, filtered editions, compact artwork mosaics and track detail, Czech status labels and compact dashboard.
+- SQLite schema v3 and protocol v1 unchanged. Practical acceptance pending; no NAS deployment or main merge.
+
+
 ## 0.2.1 — development
 - Compact Web Playback, SVG controls, smooth estimated progress and readable source/output formats.
 - Context tabs (artist, album, track, library); search can append or insert track, album or artist.
