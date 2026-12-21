@@ -129,3 +129,13 @@
 .s-detail dd{min-width:0;overflow-wrap:anywhere}
 .s-add{max-width:100%;min-width:0}
 @media(max-width:640px){.s-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.s-detail-summary .s-cover{width:88px}}
+
+/* A3-05: compact dashboard */
+.s-stats{grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px}
+.s-stats button{padding:10px 12px;min-height:70px}
+.s-stats strong{font-size:24px;margin-bottom:2px}
+.s-dashboard-summary{display:flex;flex-direction:column;gap:10px;padding:14px}
+.s-dashboard-summary h2{margin:0;font-size:18px}
+.s-dashboard-summary .s-tools{gap:8px}
+.s-dashboard-summary .s-progress p{margin:6px 0 0}
+@media(max-width:640px){.s-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
