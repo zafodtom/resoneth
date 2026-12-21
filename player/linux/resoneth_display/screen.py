@@ -21,6 +21,18 @@ LETTERS = {
     "O": ("410", "025"), "S": ("431", "225"), "I": ("101", "202"),
     "R": ("030", "0 6"),
 }
+# Separate clock font: consistent horizontal strokes and a leading flag on 1.
+# Keep the splash font unchanged.
+CLOCK_GLYPHS = BIG[:4] + ((1, 3, 7, 15, 31, 0, 0, 0),) + BIG[5:]
+CLOCK_DIGITS = {
+    "0": ("010", "020"), "1": ("40 ", "202"),
+    "2": ("130", "032"), "3": ("130", "230"),
+    "4": ("020", "  0"), "5": ("031", "230"),
+    "6": ("031", "030"), "7": ("110", "  0"),
+    "8": ("030", "030"), "9": ("030", "230"),
+    ":": ("7", "7"),
+}
+
 BAR = tuple(((31 << (5 - n)) & 31,) * 8 for n in range(1, 6))
 
 
@@ -34,9 +46,9 @@ class Frame:
             raise ValueError("Invalid LCD geometry")
 
 
-def big(label, gap=""):
+def big(label, gap="", letters=LETTERS):
     def line(i):
-        cells = gap.join(LETTERS[c][i] for c in label)
+        cells = gap.join(letters[c][i] for c in label)
         return bytes(32 if c == " " else int(c) for c in cells).center(20)
     return line(0), line(1)
 
@@ -46,7 +58,7 @@ def startup(ip=""):
 
 
 def clock(hm):
-    return Frame(BIG, (b" " * 20, *big(hm, " "), b" " * 20))
+    return Frame(CLOCK_GLYPHS, (b" " * 20, *big(hm, " ", CLOCK_DIGITS), b" " * 20))
 
 
 def clean(value):
