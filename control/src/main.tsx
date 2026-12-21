@@ -28,17 +28,18 @@ function App(){
 <span>resoneth<small>Open High Fidelity</small>
 </span>
 </a>
-<nav>
-<a className={!studio?"active":""} href={"/"+suffix} onClick={e=>navigate(e,false)}>Přehrávač</a>
-<a className={studio?"active":""} href={"/studio"+suffix} onClick={e=>navigate(e,true)}>Studio</a>
+<nav aria-label="Hlavní navigace">
+<a className={!studio?"active":""} aria-current={!studio?"page":undefined} href={"/"+suffix} onClick={e=>navigate(e,false)}><Icon name="play"/>Přehrávač</a>
+<a className={studio?"active":""} aria-current={studio?"page":undefined} href={"/studio"+suffix} onClick={e=>navigate(e,true)}><Icon name="grid"/>Studio</a>
 </nav>
 <label className="zone">
-<span className={"dot "+(selected?.online?"online":"")}/>
+<span className={"dot "+(selected?.online&&!connectionError?"online":"")} role="img" aria-label={connectionError?"Core nedostupný":selected?.online?"Online":selected?"Offline":"Žádné zařízení"}/>
+<span className="zone-field"><small aria-hidden="true">Přehrávač</small>
 <select aria-label="Přehrávač" value={selected?.slug??""} onChange={e=>{setSlug(e.target.value);history.replaceState(null,"","?player="+encodeURIComponent(e.target.value));record("player.select",studio?"studio":"playback",players.find(p=>p.slug===e.target.value)?.id);}}>
 <option value="" disabled>Vyberte zařízení</option>{players.map(p=>
 <option key={p.id} value={p.slug}>{p.name}{p.online?"":" (offline)"}
 </option>)}
-</select>
+</select></span>
 </label>
 </header>
   <main className={studio?"studio-main":"playback-main"}>{connectionError&&<div role="alert" className="alert">Core je nedostupný. {connectionError}
