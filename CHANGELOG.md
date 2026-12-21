@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — alpha.4 follow-up
+- Practical acceptance: update 13/13 OK; 45 passed, 1 failed, 12 not verified. See docs/STUDIO_0.3.md.
+- Compact album tip, save icon, non-layout-shifting confirmation and inline playlist dialog errors. Practical retest pending.
+
 ## 0.3.0-alpha.4 — development
 - Preserve Studio navigation and scroll across Player switches; compact icon queue menu and Czech historical scan messages.
 - Bulk selection across filtered catalog pages with three queue operations; grouped artist/release selection in one Core request.
