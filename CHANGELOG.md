@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0-alpha.4 — development
+- Preserve Studio navigation and scroll across Player switches; compact icon queue menu and Czech historical scan messages.
+- Bulk selection across filtered catalog pages with three queue operations; grouped artist/release selection in one Core request.
+- Studio music selection: up to 100 distinct available random tracks, no autoplay; random album tip on overview entry.
+- Save the entire Core queue as a new playlist, preserving actual order and duplicates with revision check and atomic rollback; offline supported.
+- Shared responsive header with unchanged logo, segmented navigation and device availability.
+- SQLite v3 and protocol v1 unchanged; no Agent update. NAS acceptance pending.
+
 ## 0.3.0-alpha.3 — development
 - Studio: accent-insensitive catalog ordering, sticky sortable headers and separate track number, artist, format and DR columns.
 - Three queue operations: append, insert next and replace without explicit autoplay; genre-scoped artist and release selections.
