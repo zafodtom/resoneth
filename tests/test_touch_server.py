@@ -45,3 +45,16 @@ class TouchServerTest(unittest.TestCase):
             self.assertEqual(self.request(path)[0], 404)
         self.assertEqual(self.request("/", "POST")[0], 501)
         self.assertEqual(self.request("/", headers={"Host": "external.example"})[0], 403)
+
+    def test_demo_assets(self):
+        for path, mime in (("/touch.css", "text/css"), ("/touch.js", "text/javascript")):
+            status, headers, body = self.request(path)
+            self.assertEqual(status, 200)
+            self.assertTrue(headers["Content-Type"].startswith(mime))
+            self.assertTrue(body)
+            self.assertIn("script-src 'self'", headers["Content-Security-Policy"])
+        body = self.request("/")[2]
+        for action in (b"play", b"stop", b"prev", b"next", b"shuffle", b"like", b"dislike", b"random"):
+            self.assertIn(b'data-action="' + action + b'"', body)
+        self.assertIn(b"DEMO", body)
+        self.assertEqual(self.request("/assets/touch.js")[0], 404)

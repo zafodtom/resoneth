@@ -7,7 +7,7 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 APP=/opt/resoneth-touch
 SRC="$ROOT/player/linux/resoneth_touch"
 UNITS="$ROOT/deployment/raspberry-pi"
-for file in "$SRC/__init__.py" "$SRC/__main__.py" "$SRC/wait_http.py" "$SRC/assets/index.html" "$UNITS/resoneth-touch.service" "$UNITS/resoneth-kiosk.service"; do
+for file in "$SRC/__init__.py" "$SRC/__main__.py" "$SRC/wait_http.py" "$SRC/assets/index.html" "$SRC/assets/touch.css" "$SRC/assets/touch.js" "$UNITS/resoneth-touch.service" "$UNITS/resoneth-kiosk.service"; do
     [[ -f "$file" ]] || { echo "Missing source: $file" >&2; exit 1; }
 done
 [[ -d /sys/class/drm ]] || { echo "DRM unavailable" >&2; exit 1; }
@@ -32,7 +32,7 @@ trap 'rm -rf -- "$stage"' EXIT
 chmod 755 "$stage"
 install -d -m 755 "$stage/resoneth_touch/assets"
 install -m 644 "$SRC/"*.py "$stage/resoneth_touch/"
-install -m 644 "$SRC/assets/index.html" "$stage/resoneth_touch/assets/"
+install -m 644 "$SRC/assets/index.html" "$SRC/assets/touch.css" "$SRC/assets/touch.js" "$stage/resoneth_touch/assets/"
 install -m 644 "$SRC/wait_http.py" "$stage/wait_http.py"
 python3 -m compileall -q "$stage"
 # Keep one previous code snapshot for manual recovery.

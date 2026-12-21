@@ -33,3 +33,6 @@ Accepted by operator on Raspberry Pi 3B+ / Debian 13 / Cog 0.18.4 / WPE 2.48.3 /
 - AC-ST-02.08: infrastructure accepted. Open follow-ups: Cog core dump during forced crash (review SD writes), dynamic UI reconnection after HTTP outage, subjective audio acceptance and exact resume position. Earlier anomalous raw touch coordinates remain a regression risk despite successful practical touch test. No NAS deployment or main merge.
 
 Next: ST-03 touch layout and local assets.
+
+## ST-03A — local demo layout
+800x480 Czech dark layout, placeholder cover and sample metadata, seek and transport controls, rating, shuffle and random replacement demonstration. All controls affect only local demo state; no real commands, network requests or playback timer. Explicit DEMO label. CSS/JS served via allowlisted local routes with self-only script/style CSP. Installer stages all three assets. Physical touch target, glyph rendering, long text and layout acceptance pending on Sokar. Next ST-03B: practical layout review and refinements before ST-04 integration.

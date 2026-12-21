@@ -1,6 +1,21 @@
 <!doctype html>
 <html lang="cs"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Resoneth Touch</title>
-<style>body{margin:0;background:#141619;color:#f3f1ed;font:20px sans-serif;min-height:100vh;display:grid;place-items:center;text-align:center}h1{color:#c9ad7d}p{max-width:90vw}</style>
-</head><body><main><h1>resoneth</h1><p>Sokar Touch</p><p>Lokální rozhraní připraveno. Stav přehrávače zatím není připojen.</p></main></body></html>
+<title>Sokar Touch</title><link rel="stylesheet" href="/touch.css">
+<script defer src="/touch.js"></script></head>
+<body><main>
+<header><strong>resoneth <span> / Sokar Touch</span></strong><span class="demo">DEMO · nepřipojeno</span></header>
+<section class="track"><div class="cover" aria-label="Ukázkový obal">♫</div><div class="details">
+<h1 id="track">A Fool For Your Stockings</h1><h2>ZZ Top</h2><p>Degüello</p><p class="muted">Blues rock</p><p class="format">FLAC · 24 bit · 96 kHz · 2 kanály</p><p id="status" role="status">Pozastaveno · ukázka</p></div></section>
+<section class="timeline"><label for="seek" id="elapsed">2:51</label><input id="seek" type="range" min="0" max="257" value="171" aria-label="Pozice skladby"><span>4:17</span></section>
+<section class="transport" aria-label="Ovládání přehrávání">
+<button data-action="shuffle" aria-label="Náhodné přehrávání" aria-pressed="false">⤨</button>
+<button data-action="prev" aria-label="Předchozí">|◀</button>
+<button class="play" data-action="play" aria-label="Přehrát">▶</button>
+<button data-action="next" aria-label="Další">▶|</button>
+<button data-action="stop" aria-label="Zastavit">■</button>
+<button data-action="like" aria-label="Líbí se" aria-pressed="false">♡</button>
+<button data-action="dislike" aria-label="Nelíbí se" aria-pressed="false">−♡</button>
+</section>
+<footer><button class="random" data-action="random">Nahradit frontu · 100 náhodných skladeb</button><span id="feedback" aria-live="polite">Pouze demonstrace</span></footer>
+</main></body></html>
