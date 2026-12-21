@@ -83,10 +83,13 @@ export default function Studio(props:Props){
   const grid=tiles&&grouped;
   const sort=params.sort||(history?"recent":params.release?"disc":"name");
   const desc=params.desc??(history?"true":"false");
-  const columns=<colgroup>{!grouped&&!playlist&&<col style={{width:48}}/>}<col/><col/><col/><col/><col/>{!grouped&&!playlist&&<col/>}<col style={{width:64}}/></colgroup>;
+  const [picked,setPicked]=useState<string[]>([]);
+  const bulkTracks=!grouped&&!playlist&&!history&&section==="tracks";
+  const columns=<colgroup>{bulkTracks&&<col style={{width:36}}/>}{!grouped&&!playlist&&<col style={{width:48}}/>}<col/><col/><col/><col/><col/>{!grouped&&!playlist&&<col/>}<col style={{width:64}}/></colgroup>;
   const sortHead=(field:string,label:string)=>playlist?label:<button className="s-sort-head" onClick={()=>setLoc({...loc,params:{...params,sort:field,desc:sort===field&&desc!=="true"?"true":"false"},mark:bookmark()})}>{label}{sort===field?(desc==="true"?" ↓":" ↑"):""}</button>;
   const url=playlist?(list?"/studio/playlists/"+list.id+"?view=items":""):
     grouped||history||section==="tracks"?"/studio/catalog?"+new URLSearchParams({...params,view:section,sort,desc}):"";
+  useEffect(()=>setPicked([]),[url]);
   const error=infoError||jobError||genreError||listError;
   const changeList=(action:string,value="",target=list,revision=target?.revision)=>{
     if(!target)return;
@@ -237,7 +240,8 @@ export default function Studio(props:Props){
       {url&&params.genre&&!playlist&&!history&&<div className="s-tools" aria-label="Procházení žánru">{(["artists","albums","tracks"] as const).map(view=><button key={view} aria-pressed={section===view} onClick={()=>{const next={...params};delete next.sort;delete next.desc;delete next.album;delete next.release;setLoc({...loc,section:view,params:next,mark:bookmark()});show(null);}}>{sections[view]}</button>)}</div>}
       {url&&!playlist&&<div className="s-alpha">{["","#",..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map(k=>
         <button key={k} aria-pressed={(params.letter||"")===k} onClick={()=>filter("letter",k)}>{k||"Vše"}</button>)}</div>}
-      {url&&<Stream<Row> key={url+":"+refresh+":"+grid} url={url} mark={loc.mark} header={!grid?<div className="s-table"><table>{columns}<thead><tr>{!grouped&&!playlist&&<th className="s-track-number">{sortHead("disc","#")}</th>}<th>{sortHead("name",grouped?"Název":"Skladba")}</th><th>{sortHead("artist","Interpret")}</th><th>{grouped?sortHead("count","Obsah"):history?sortHead("recent","Poslech"):sortHead("album","Album")}</th><th>{sortHead("duration","Délka")}</th><th>{playlist?"Pořadí":grouped?"":sortHead("codec","Formát")}</th>{!grouped&&!playlist&&<th>{sortHead("dr","DR")}</th>}<th>Fronta</th></tr></thead></table></div>:undefined} render={data=><>
+      {url&&!grid&&bulkTracks&&<div className="s-tools"><span>Vybráno: {picked.length}</span>{add("Vybrané skladby",operation=>enqueue("selection","",{track_ids:picked},operation),!picked.length)}<button disabled={!picked.length} onClick={()=>setPicked([])}>Zrušit výběr</button></div>}
+      {url&&<Stream<Row> key={url+":"+refresh+":"+grid} url={url} mark={loc.mark} header={!grid?<div className="s-table"><table>{columns}<thead><tr>{bulkTracks&&<th aria-label="Výběr"/>}{!grouped&&!playlist&&<th className="s-track-number">{sortHead("disc","#")}</th>}<th>{sortHead("name",grouped?"Název":"Skladba")}</th><th>{sortHead("artist","Interpret")}</th><th>{grouped?sortHead("count","Obsah"):history?sortHead("recent","Poslech"):sortHead("album","Album")}</th><th>{sortHead("duration","Délka")}</th><th>{playlist?"Pořadí":grouped?"":sortHead("codec","Formát")}</th>{!grouped&&!playlist&&<th>{sortHead("dr","DR")}</th>}<th>Fronta</th></tr></thead></table></div>:undefined} render={data=><>
         {!data.total?<p className="muted">Žádné položky.</p>:grid?<div className="s-tiles">
           {data.items.map(r=><article key={r.id}><button onClick={()=>open(r)}>
             {r.covers?<span className={"s-mosaic s-mosaic-"+r.covers.split(",").length}>{r.covers.split(",").map(id=><React.Fragment key={id}>{cover(id)}</React.Fragment>)}</span>:r.cover?cover(r.cover):<span className="s-initial">{r.name[0]}</span>}
@@ -246,6 +250,7 @@ export default function Studio(props:Props){
         </div>:<div className="s-table"><table>{columns}
 
           <tbody>{data.items.map(r=><tr key={r.event_id||r.item_id||r.id}>
+            {bulkTracks&&<td><input type="checkbox" aria-label={"Vybrat "+r.name} disabled={!!r.since} checked={picked.includes(r.id)} onChange={e=>{const checked=e.target.checked;setPicked(old=>checked?[...old,r.id]:old.filter(id=>id!==r.id));}}/></td>}
             {!grouped&&!playlist&&<td className="s-track-number">{r.track||""}</td>}<td><button className="s-title" onClick={()=>open(r)}>{r.name}
               {r.preference===1?" ♥":r.preference===-1?" −":""}</button>
               
