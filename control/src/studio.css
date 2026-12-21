@@ -139,3 +139,5 @@
 .s-dashboard-summary .s-tools{gap:8px}
 .s-dashboard-summary .s-progress p{margin:6px 0 0}
 @media(max-width:640px){.s-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.s-stream .s-table .s-track-number{width:48px;text-align:right}
