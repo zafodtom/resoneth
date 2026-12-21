@@ -45,7 +45,7 @@ async def restore(players, dst, job):
     if live.get("revision", -1) > old + 2:
         raise HTTPException(409, "Cíl hlásí novější frontu.")
     if live.get("state") != "stop":
-        if live.get("revision") != old + 1:
+        if live.get("revision") not in (old, old + 1, old + 2):
             raise HTTPException(409, "Na cíli běží jiné přehrávání. Zkontrolujte MPD.")
         stopped = await dst.request("stop")
         if stopped.get("state") != "stop" or stopped.get("mpd") != "ok":
@@ -81,10 +81,8 @@ async def handoff(players, src, dst, body):
     if q["revision"] != body.source_revision or old["revision"] != body.target_revision:
         raise HTTPException(409, "Fronta se změnila. Zkontrolujte oba přehrávače.")
     check_state(state, q["revision"], body.entry_id, body.state)
-    if live.get("mpd") != "ok" or live.get("revision") != old["revision"] or live.get("state") != "stop":
-        raise HTTPException(409, "Cílový přehrávač musí být zastavený a synchronizovaný.")
-    if old["total"] and not body.replace_target:
-        raise HTTPException(409, "Potvrďte nahrazení stávající cílové fronty.")
+    if live.get("mpd") != "ok" or live.get("revision") != old["revision"]:
+        raise HTTPException(409, "Cílový přehrávač musí být dostupný a synchronizovaný.")
     if body.state == "pause" and not dst.paused_transfer:
         raise HTTPException(409, "Pro přenos pauzy aktualizujte cílový Player Agent.")
     row = store.one("SELECT position FROM queue_entries WHERE device_id=? AND id=?", (source, body.entry_id))

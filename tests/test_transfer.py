@@ -100,19 +100,43 @@ class Transfers(unittest.IsolatedAsyncioTestCase):
         await self.b.agent.button_toggle(self.b.agent.button_generation)
         self.assertEqual((self.b.agent.mpd.state,self.b.agent.mpd.elapsed), ("play",27))
 
-    async def test_reject_unconfirmed_stale_and_busy(self):
+    async def test_reject_stale(self):
         before = list(self.b.agent.mpd.commands)
-        for args in ({"replace_target":False}, {"target_revision":0},
+        for args in ({"target_revision":0},
                      {"source_revision":0}, {"entry_id":self.original[0][0]}, {"state":"pause"}):
             with self.assertRaises(HTTPException) as ctx:
                 await self.move(**args)
             self.assertEqual(ctx.exception.status_code,409)
         self.assertEqual(before,self.b.agent.mpd.commands)
+    async def test_replace_playing_target_without_confirmation(self):
         await self.b.request("play")
-        with self.assertRaises(HTTPException):
-            await self.move()
+        await self.move(replace_target=False)
         self.assertEqual(self.b.agent.mpd.state,"play")
+        self.assertEqual(self.a.agent.mpd.state,"stop")
+        self.assertEqual(self.store.queue(self.dst)["total"],5)
+
+    async def test_replace_paused_target(self):
+        await self.b.request("play")
+        await self.b.request("pause")
+        await self.a.request("pause")
+        await self.move(state="pause",replace_target=False)
+        self.assertEqual(self.b.state["state"],"pause")
+        self.assertEqual(self.b.state["elapsed"],38.25)
+
+    async def test_active_target_failed_staging_restores_stopped_queue(self):
+        await self.b.request("play")
+        original = self.b.agent.sync
+        async def fail_once(cmd):
+            if cmd["revision"] == 2:
+                raise ValueError("staging failed")
+            await original(cmd)
+        with patch.object(self.b.agent,"sync",side_effect=fail_once):
+            with self.assertRaises(HTTPException):
+                await self.move(replace_target=False)
         self.assertEqual(self.store.entries(self.dst),self.old)
+        self.assertEqual(self.b.agent.mpd.state,"stop")
+        self.assertEqual(self.a.agent.mpd.state,"play")
+        self.assertFalse(pending(self.store))
 
     async def test_legacy_pause_target_rejected_before_staging(self):
         self.b.paused_transfer=False

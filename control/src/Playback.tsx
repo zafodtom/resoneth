@@ -15,7 +15,7 @@ const emptyPage={items:[],total:0};
 const labels={artist:"Interpret",album:"Album",track:"Skladba",search:"Knihovna"};
 const size=30;
 
-export function Playback({player,players,run,busy}:{player:Player;players:Player[];run:Action;busy:boolean}){
+export function Playback({player,players,run,busy,onTransferred}:{player:Player;players:Player[];run:Action;busy:boolean;onTransferred:(player:Player,warning?:string|null)=>void}){
   const base=endpoint(player.id);
   const [stateRefresh,setStateRefresh]=useState(0);
   const {value:now,error,receivedAt,accept}=usePolling(useCallback(()=>api<Now>(base+"/now-playing"),[base]),500,blankNow,stateRefresh);
@@ -77,17 +77,14 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
     if(!destination||!track?.entry_id||now.revision===undefined||
        (now.state!=="play"&&now.state!=="pause"))return;
     const target=await api<Player & {queue_revision:number;queue_total:number}>(endpoint(destination.id)+"/status");
-    if(!target.online||target.mpd!=="ok"||target.state!=="stop")
-      throw Error("Nejprve zastavte cílový přehrávač.");
-    const replace=target.queue_total>0;
-    if(replace&&!window.confirm("Nahradit frontu přehrávače "+destination.name+
-        " (počet skladeb: "+target.queue_total+") celou frontou z "+player.name+"?"))return;
+    if(!target.online||target.mpd!=="ok")
+      throw Error("Cílový přehrávač není dostupný.");
     try{
       const result=await api<{warning?:string|null}>(base+"/transfer","POST",{
         target_id:destination.id,source_revision:now.revision,target_revision:target.queue_revision,
-        entry_id:track.entry_id,state:now.state,replace_target:replace
+        entry_id:track.entry_id,state:now.state
       });
-      setTransferNotice(result.warning||"Poslech přesunut na "+destination.name+".");
+      onTransferred(destination,result.warning);
       setTransfer("");
     }finally{setStateRefresh(n=>n+1);}
   });

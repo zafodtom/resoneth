@@ -61,3 +61,8 @@ Pre-commit failures roll back to the original destination with a newer revision,
 replaying Play. An unavailable target can continue locally until reconnect. Keep Core
 single-worker and allow recovery to finish before downgrade. Upgrade both Agents for
 bidirectional silent paused transfers. Real-device acceptance and deployment are pending.
+
+
+## OS-09D – Přímý přesun (nahrazuje původní požadavky na potvrzení a Stop cíle)
+
+Online synchronizovaný cíl může hrát, být pozastavený nebo zastavený. Přesun bez dialogu nahradí jeho frontu a web přepne vybraný přehrávač na cíl. Pole replace_target zůstává kompatibilní, ale není vyžadováno. Při chybě před commitem se obnoví původní cílová fronta ve stavu Stop, bez automatického přehrávání. Ověřit aktivní i pozastavený cíl, zachování zdrojové fronty, přepnutí webu a obnovu při chybě.
