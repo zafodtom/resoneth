@@ -22,6 +22,22 @@ class Layout(unittest.TestCase):
         self.assertEqual(len({big(str(n)) for n in range(10)}), 10)
         self.assertEqual(startup("192.0.2.1").rows[3].strip(), b"192.0.2.1")
 
+    def test_clock_font(self):
+        from resoneth_display.screen import BIG, CLOCK_DIGITS, CLOCK_GLYPHS
+        self.assertEqual(len(CLOCK_GLYPHS), 8)
+        self.assertTrue(all(len(g) == 8 and all(0 <= n <= 31 for n in g)
+                            for g in CLOCK_GLYPHS))
+        self.assertEqual(len({CLOCK_DIGITS[str(n)] for n in range(10)}), 10)
+        self.assertEqual(CLOCK_DIGITS["1"], ("40 ", "202"))
+        self.assertEqual(CLOCK_GLYPHS[4], (1, 3, 7, 15, 31, 0, 0, 0))
+        for n in range(10):
+            rows = big(str(n), letters=CLOCK_DIGITS)
+            self.assertTrue(all(len(row) == 20 for row in rows))
+            self.assertTrue(all(c == 32 or c < 8 for row in rows for c in row))
+        self.assertEqual(startup().glyphs, BIG)
+        self.assertEqual(startup().rows[:2], big("OSIRIS"))
+        self.assertEqual(clock("11:11").glyphs, CLOCK_GLYPHS)
+
     def test_scroll(self):
         self.assertEqual(clean("Příliš\nžluťoučký kůň – ľščťž"), "Prilis zlutoucky kun - lsctz")
         self.assertEqual([scroll("abcdef", 4, t) for t in (0, 1, 2, 3, 4.5)],
