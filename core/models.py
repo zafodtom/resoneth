@@ -18,6 +18,7 @@ class QueueChange(Model):
     scope: Literal["selection","all","album","artist","genre","catalog_artist","release","mapped_genre","playlist"]="selection"
     value: str=Field(default="",max_length=500)
     sub: str=Field(default="",max_length=500)
+    values: list[str]=Field(default_factory=list,max_length=100000)
     genre_main: str=Field(default="",max_length=500)
     genre_sub: str=Field(default="",max_length=500)
     playlist_revision: int | None=Field(default=None,ge=0)
