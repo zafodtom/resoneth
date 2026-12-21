@@ -82,6 +82,7 @@ export default function Studio(props:Props){
   const grid=tiles&&grouped;
   const sort=params.sort||(history?"recent":params.release?"disc":"name");
   const desc=params.desc??(history?"true":"false");
+  const sortHead=(field:string,label:string)=>playlist?label:<button className="s-sort-head" onClick={()=>setLoc({...loc,params:{...params,sort:field,desc:sort===field&&desc!=="true"?"true":"false"},mark:bookmark()})}>{label}{sort===field?(desc==="true"?" ↓":" ↑"):""}</button>;
   const url=playlist?(list?"/studio/playlists/"+list.id+"?view=items":""):
     grouped||history||section==="tracks"?"/studio/catalog?"+new URLSearchParams({...params,view:section,sort,desc}):"";
   const error=infoError||jobError||genreError||listError;
@@ -233,25 +234,25 @@ export default function Studio(props:Props){
       </div>}
       {url&&!playlist&&<div className="s-alpha">{["","#",..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map(k=>
         <button key={k} aria-pressed={(params.letter||"")===k} onClick={()=>filter("letter",k)}>{k||"Vše"}</button>)}</div>}
-      {url&&<Stream<Row> key={url+":"+refresh+":"+grid} url={url} mark={loc.mark} render={data=><>
+      {url&&<Stream<Row> key={url+":"+refresh+":"+grid} url={url} mark={loc.mark} header={!grid?<div className="s-table"><table><thead><tr>{!grouped&&!playlist&&<th>{sortHead("disc","#")}</th>}<th>{sortHead("name",grouped?"Název":"Skladba")}</th><th>{sortHead("artist","Interpret")}</th><th>{grouped?sortHead("count","Obsah"):history?sortHead("recent","Poslech"):sortHead("album","Album")}</th><th>{sortHead("duration","Délka")}</th><th>{playlist?"Pořadí":grouped?"":sortHead("codec","Formát")}</th>{!grouped&&!playlist&&<th>{sortHead("dr","DR")}</th>}<th>Fronta</th></tr></thead></table></div>:undefined} render={data=><>
         {!data.total?<p className="muted">Žádné položky.</p>:grid?<div className="s-tiles">
           {data.items.map(r=><article key={r.id}><button onClick={()=>open(r)}>
             {r.covers?<span className="s-mosaic">{r.covers.split(",").map(id=><React.Fragment key={id}>{cover(id)}</React.Fragment>)}</span>:r.cover?cover(r.cover):<span className="s-initial">{r.name[0]}</span>}
             <b>{r.name}</b>{r.cover&&<small>{r.artist}</small>}<small>{summary(r)}</small>
           </button>{queueRow(r)}</article>)}
         </div>:<div className="s-table"><table>
-          <thead><tr><th>{grouped?"Název":"Skladba"}</th><th>{grouped?"Obsah":history?"Poslech":"Album"}</th><th>Délka</th><th>{playlist?"Pořadí":grouped?"":"Formát / DR"}</th><th>Fronta</th></tr></thead>
+
           <tbody>{data.items.map(r=><tr key={r.event_id||r.item_id||r.id}>
-            <td><button className="s-title" onClick={()=>open(r)}>{r.track? (r.disc||1)+"."+r.track+" · ":""}{r.name}
+            {!grouped&&!playlist&&<td>{r.track||""}</td>}<td><button className="s-title" onClick={()=>open(r)}>{r.name}
               {r.preference===1?" ♥":r.preference===-1?" −":""}</button>
-              {section!=="artists"&&<small>{r.artist}</small>}
+              
               {!!r.since&&<em>Nedostupné</em>}{r.issues&&<em>Kontrola · {r.issues}</em>}</td>
-            <td>{grouped?summary(r):history?<>{date(r.ended!)}<small>{r.player} · {reasons[r.reason!]||r.reason} · {clock(r.elapsed)}</small></>:r.album}</td>
+            <td>{r.artist}</td><td>{grouped?summary(r):history?<>{date(r.ended!)}<small>{r.player} · {reasons[r.reason!]||r.reason} · {clock(r.elapsed)}</small></>:r.album}</td>
             <td>{clock(r.duration)}</td>
             <td>{playlist?<div className="s-tools">{(["up","down","remove"] as const).map((action,i)=>
               <button key={action} aria-label={["Nahoru","Dolů","Odebrat"][i]} disabled={busy||(i===0&&!r.position)||(i===1&&r.position===data.total-1)}
                 onClick={()=>changeList(action,r.item_id,list,data.revision)}><Icon name={action==="remove"?"trash":action}/></button>)}</div>:
-              !grouped&&<>{r.codec}<small>{dr(r.dr)}</small></>}</td>
+              !grouped&&r.codec}</td>{!grouped&&!playlist&&<td>{dr(r.dr)}</td>}
             <td>{queueRow(r)}</td>
           </tr>)}</tbody>
         </table></div>}
