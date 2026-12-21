@@ -84,7 +84,8 @@ export default function Studio(props:Props){
   const sort=params.sort||(history?"recent":params.release?"disc":"name");
   const desc=params.desc??(history?"true":"false");
   const [picked,setPicked]=useState<string[]>([]);
-  const bulkTracks=!grouped&&!playlist&&!history&&section==="tracks";
+  const bulkTracks=grouped||(!playlist&&!history&&section==="tracks");
+  const rowKey=(r:Row)=>section==="albums"?r.default_release!:r.id;
   const columns=<colgroup>{bulkTracks&&<col style={{width:36}}/>}{!grouped&&!playlist&&<col style={{width:48}}/>}<col/><col/><col/><col/><col/>{!grouped&&!playlist&&<col/>}<col style={{width:64}}/></colgroup>;
   const sortHead=(field:string,label:string)=>playlist?label:<button className="s-sort-head" onClick={()=>setLoc({...loc,params:{...params,sort:field,desc:sort===field&&desc!=="true"?"true":"false"},mark:bookmark()})}>{label}{sort===field?(desc==="true"?" ↓":" ↑"):""}</button>;
   const url=playlist?(list?"/studio/playlists/"+list.id+"?view=items":""):
@@ -109,6 +110,8 @@ export default function Studio(props:Props){
       say("Fronta aktualizována · "+selected.name+" · "+next.total+" skl.");
     });
   };
+  const bulkQueue=(operation:string)=>enqueue(grouped?(section==="artists"?"catalog_artist":"release"):"selection",grouped?picked[0]:"",grouped?{values:picked}:{track_ids:picked},operation);
+  const selectAll=async()=>{const ids:string[]=[];for(let offset=0;;offset+=100){const page=await api<Page<Row>>(url+"&limit=100&offset="+offset);ids.push(...page.items.filter(r=>!r.since).map(rowKey));if(!page.items.length||offset+page.items.length>=page.total)break;}setPicked([...new Set(ids)]);};
   const add=(name:string,fn:(operation:string)=>void,disabled=false)=><QueueMenu name={name} onChoose={fn} disabled={busy||!selected?.online||disabled}/>;
   const queueRow=(row:Row)=>add(row.name,operation=>{
     if(section==="artists")enqueue("catalog_artist",row.id,{},operation);
@@ -240,7 +243,7 @@ export default function Studio(props:Props){
       {url&&params.genre&&!playlist&&!history&&<div className="s-tools" aria-label="Procházení žánru">{(["artists","albums","tracks"] as const).map(view=><button key={view} aria-pressed={section===view} onClick={()=>{const next={...params};delete next.sort;delete next.desc;delete next.album;delete next.release;setLoc({...loc,section:view,params:next,mark:bookmark()});show(null);}}>{sections[view]}</button>)}</div>}
       {url&&!playlist&&<div className="s-alpha">{["","#",..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map(k=>
         <button key={k} aria-pressed={(params.letter||"")===k} onClick={()=>filter("letter",k)}>{k||"Vše"}</button>)}</div>}
-      {url&&!grid&&bulkTracks&&<div className="s-tools"><span>Vybráno: {picked.length}</span>{add("Vybrané skladby",operation=>enqueue("selection","",{track_ids:picked},operation),!picked.length)}<button disabled={!picked.length} onClick={()=>setPicked([])}>Zrušit výběr</button></div>}
+      {url&&!grid&&bulkTracks&&<div className="s-tools"><span>Vybráno: {picked.length}</span>{add("Vybrané skladby",bulkQueue,!picked.length)}<button disabled={busy} onClick={()=>void run("studio.select_all",selectAll)}>Vybrat vše</button>{null}<button disabled={!picked.length} onClick={()=>setPicked([])}>Zrušit výběr</button></div>}
       {url&&<Stream<Row> key={url+":"+refresh+":"+grid} url={url} mark={loc.mark} header={!grid?<div className="s-table"><table>{columns}<thead><tr>{bulkTracks&&<th aria-label="Výběr"/>}{!grouped&&!playlist&&<th className="s-track-number">{sortHead("disc","#")}</th>}<th>{sortHead("name",grouped?"Název":"Skladba")}</th><th>{sortHead("artist","Interpret")}</th><th>{grouped?sortHead("count","Obsah"):history?sortHead("recent","Poslech"):sortHead("album","Album")}</th><th>{sortHead("duration","Délka")}</th><th>{playlist?"Pořadí":grouped?"":sortHead("codec","Formát")}</th>{!grouped&&!playlist&&<th>{sortHead("dr","DR")}</th>}<th>Fronta</th></tr></thead></table></div>:undefined} render={data=><>
         {!data.total?<p className="muted">Žádné položky.</p>:grid?<div className="s-tiles">
           {data.items.map(r=><article key={r.id}><button onClick={()=>open(r)}>
@@ -250,7 +253,7 @@ export default function Studio(props:Props){
         </div>:<div className="s-table"><table>{columns}
 
           <tbody>{data.items.map(r=><tr key={r.event_id||r.item_id||r.id}>
-            {bulkTracks&&<td><input type="checkbox" aria-label={"Vybrat "+r.name} disabled={!!r.since} checked={picked.includes(r.id)} onChange={e=>{const checked=e.target.checked;setPicked(old=>checked?[...old,r.id]:old.filter(id=>id!==r.id));}}/></td>}
+            {bulkTracks&&<td><input type="checkbox" aria-label={"Vybrat "+r.name} disabled={!!r.since} checked={picked.includes(rowKey(r))} onChange={e=>{const checked=e.target.checked;setPicked(old=>checked?[...old,rowKey(r)]:old.filter(id=>id!==rowKey(r)));}}/></td>}
             {!grouped&&!playlist&&<td className="s-track-number">{r.track||""}</td>}<td><button className="s-title" onClick={()=>open(r)}>{r.name}
               {r.preference===1?" ♥":r.preference===-1?" −":""}</button>
               
