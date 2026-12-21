@@ -76,6 +76,10 @@ def check(page):
     page.get_by_role('button',name='Vybrat vše',exact=True).click()
     page.get_by_text('Vybráno: 1',exact=True).wait_for()
     assert page.get_by_label('Vybrat Track 999',exact=True).is_checked()
+    # Verify icon-only presentation and offline safety without a physical agent.
+    trigger=page.get_by_role('button',name='Fronta · Vybrané skladby',exact=True)
+    assert trigger.inner_text()==''
+    assert trigger.is_disabled()
     hit('Zrušit výběr')
     page.get_by_text('Vybráno: 0',exact=True).wait_for()
     tab('Žánry')
