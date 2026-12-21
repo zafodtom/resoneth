@@ -28,3 +28,9 @@ Studio prototype precedes dedicated hardware UI. Validate migration and restore 
 ## 0.3.0-alpha.2 · Studio
 Vývoj na dev. Ověřit změny katalogu, fronty, žánrů a indexace podle [akceptace](docs/STUDIO_0.3.md).
 Pending practical acceptance and separate rollout approval. Keep the 13 deferred features out of this iteration.
+
+## 0.3.0 · Release candidate
+Library & Studio development complete; alpha.4 follow-up CI #50797187627 passed. Final NAS acceptance before main merge, v0.3.0 tag and GitHub Release. No schema/protocol change. Deferred Studio features remain backlog.
+
+## Next: 0.4.0 · Multi-Player & Osiris (approved direction, detailed plan pending)
+Separate Raspberry Pi OS SD, DAC/ALSA/MPD/SMB baseline, second Agent registration, independent queues and shared history, character LCD with large paused clock, physical play/pause, transfer queue and position without synchronization, outage/restart acceptance. Preserve Sokar and original Volumio SD. Sokar touch UI follows; advanced Studio and intelligent selection deferred.
