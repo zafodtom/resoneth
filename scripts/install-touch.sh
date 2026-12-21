@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Explicit opt-in; never install or restart the audio stack.
+set -euo pipefail
+[[ $EUID -eq 0 ]] || { echo "Run using sudo" >&2; exit 1; }
+[[ $# -eq 1 && "$1" == "--sokar" ]] || { echo "Usage: sudo bash scripts/install-touch.sh --sokar" >&2; exit 1; }
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+APP=/opt/resoneth-touch
+SRC="$ROOT/player/linux/resoneth_touch"
+UNITS="$ROOT/deployment/raspberry-pi"
+for file in "$SRC/__init__.py" "$SRC/__main__.py" "$SRC/wait_http.py" "$SRC/assets/index.html" "$UNITS/resoneth-touch.service" "$UNITS/resoneth-kiosk.service"; do
+    [[ -f "$file" ]] || { echo "Missing source: $file" >&2; exit 1; }
+done
+[[ -d /sys/class/drm ]] || { echo "DRM unavailable" >&2; exit 1; }
+connected=false
+for status in /sys/class/drm/card*-DSI-*/status; do
+    if [[ -f "$status" && "$(cat "$status")" == connected ]]; then connected=true; fi
+done
+[[ "$connected" == true ]] || { echo "No connected DSI display" >&2; exit 1; }
+for group in video render input; do getent group "$group" >/dev/null; done
+# Avoid broad OS upgrades and package removals.
+apt-get update
+apt-get install -y --no-install-recommends --no-remove python3 cog dbus-daemon
+command -v cog >/dev/null
+command -v dbus-run-session >/dev/null
+if ! getent passwd resoneth-touch >/dev/null; then
+    useradd --system --user-group --home-dir /var/lib/resoneth-kiosk --no-create-home --shell /usr/sbin/nologin resoneth-touch
+fi
+getent group resoneth-touch >/dev/null
+# Prepare all files before stopping the running presentation services.
+stage="$(mktemp -d /opt/.resoneth-touch.XXXXXX)"
+trap 'rm -rf -- "$stage"' EXIT
+chmod 755 "$stage"
+install -d -m 755 "$stage/resoneth_touch/assets"
+install -m 644 "$SRC/"*.py "$stage/resoneth_touch/"
+install -m 644 "$SRC/assets/index.html" "$stage/resoneth_touch/assets/"
+install -m 644 "$SRC/wait_http.py" "$stage/wait_http.py"
+python3 -m compileall -q "$stage"
+# Keep one previous code snapshot for manual recovery.
+[[ ! -L "$APP" && ! -L "$APP.previous" ]] || { echo "Unexpected symlink" >&2; exit 1; }
+systemctl stop resoneth-kiosk.service 2>/dev/null || true
+systemctl stop resoneth-touch.service 2>/dev/null || true
+if [[ -d "$APP" ]]; then
+    rm -rf -- "$APP.previous"
+    mv -- "$APP" "$APP.previous"
+fi
+mv -- "$stage" "$APP"
+install -m 644 "$UNITS/resoneth-touch.service" "$UNITS/resoneth-kiosk.service" /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable resoneth-touch.service resoneth-kiosk.service
+systemctl start resoneth-touch.service
+/usr/bin/python3 -EsB "$APP/wait_http.py"
+systemctl start resoneth-kiosk.service
+systemctl is-active resoneth-touch.service resoneth-kiosk.service
+echo "Touch installed; verify display and journal locally."
