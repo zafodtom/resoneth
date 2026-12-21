@@ -31,6 +31,10 @@ class Mapping(Node):
 class Name(Model):
     name: str = Field(min_length=1,max_length=100)
 
+class QueuePlaylist(Name):
+    device_id: str
+    revision: int = Field(ge=0)
+
 class Edit(Model):
     revision: int = Field(ge=0)
     action: Literal['append','remove','up','down','rename','delete']
@@ -254,6 +258,27 @@ def studio_router(store):
         if not store.execute('INSERT OR IGNORE INTO playlists(id,name) VALUES(?,?)',(id,body.name.strip())):
             raise HTTPException(409,'Název již existuje')
         return {'id':id}
+
+    @router.post('/playlists/from-queue',status_code=201)
+    def from_queue(body:QueuePlaylist):
+        name=body.name.strip()
+        if not name:
+            raise HTTPException(422,'Vyplňte název')
+        id=uid()
+        with store.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            q=c.execute('SELECT revision FROM queues WHERE device_id=?',(body.device_id,)).fetchone()
+            if not q:
+                raise HTTPException(404,'Neznámý přehrávač')
+            if q[0]!=body.revision:
+                raise HTTPException(409,'Fronta se změnila. Otevřete dialog znovu.')
+            rows=c.execute('SELECT track_id FROM queue_entries WHERE device_id=? ORDER BY position',(body.device_id,)).fetchall()
+            if not rows:
+                raise HTTPException(422,'Fronta je prázdná')
+            if not c.execute('INSERT OR IGNORE INTO playlists(id,name) VALUES(?,?)',(id,name)).rowcount:
+                raise HTTPException(409,'Název již existuje')
+            c.executemany('INSERT INTO playlist_items(id,playlist_id,track_id,position) VALUES(?,?,?,?)',((uid(),id,row[0],i) for i,row in enumerate(rows)))
+        return {'id':id,'total':len(rows)}
 
     @router.get('/playlists/{id}')
     def playlist(id:str,offset:int=Query(0,ge=0),limit:int=Query(40,ge=1,le=100)):
