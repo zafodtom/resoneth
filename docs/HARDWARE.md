@@ -13,3 +13,5 @@ Sokar verified on separate 32 GB SD, Pi OS Lite arm64, 904 MiB usable RAM, MPD 0
 ## Osiris · Resoneth
 Na samostatné kartě ověřen Allo Boss, přehrávání z NAS a statický výpis na čtyři řádky.
 Separate SD, Allo Boss, NAS playback and static LCD text verified. [Live LCD acceptance pending](OSIRIS_LCD.md).
+
+GPIO17 verified on Osiris under Resoneth: idle LOW, pressed HIGH, no current kernel consumer before installation. OS-08B uses input-only active-high with unchanged bias; separate long-press action deferred (see [GPIO](OSIRIS_GPIO.md)). / Zapojení ověřeno diagnostikou, praktická akceptace nové služby zatím neprovedena.

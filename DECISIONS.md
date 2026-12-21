@@ -93,3 +93,6 @@ SQLite v3 retains the v2 catalog and user data. Core owns selection expansion an
 ## 0.4.0 · Osiris LCD
 Samostatná volitelná služba čte MPD a ověřuje pořadí skladby proti Core. Audio zůstává nezávislé.
 Opt-in [display](docs/OSIRIS_LCD.md) uses system Python and the existing player contract. No global count from the local MPD window.
+
+## 0.4.0 · OS-08B GPIO
+GPIO17 active-high, 50 ms kernel debounce, unchanged bias, opt-in Agent module, one action on release. Long press random/replace deferred. Shared Agent command lock and Core guard fence both transfer participants; uncertain guard persists, reconnect reconciles before release. Offline only verified local playback after capability negotiation; no queue mutation. / Volitelné tlačítko, bez změny LCD; kompatibilní Core nutný pro aktivaci. See [GPIO](docs/OSIRIS_GPIO.md); practical acceptance pending.

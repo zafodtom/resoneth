@@ -155,6 +155,26 @@ class Store:
           (SELECT 1 FROM queue_entries WHERE device_id=? AND id=?)""",
           (device_id,entry_id,device_id,revision,device_id,entry_id))
 
+    def observe_cursor(self, device_id, revision, entry_id, active):
+        """Apply verified playback, including local Play after explicit Stop."""
+        with self.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            q = c.execute("SELECT revision,cursor,context FROM queues WHERE device_id=?", (device_id,)).fetchone()
+            if q is None or q["revision"] != revision:
+                return
+            context = json.loads(q["context"])
+            if context.get("stopped_reset") and not active:
+                return
+            row = c.execute("SELECT position FROM queue_entries WHERE device_id=? AND id=?",
+                            (device_id, entry_id)).fetchone()
+            if row is None:
+                return
+            if row["position"] == q["cursor"] and not context.get("stopped_reset"):
+                return
+            context.pop("stopped_reset", None)
+            c.execute("UPDATE queues SET cursor=?,context=? WHERE device_id=? AND revision=?",
+                      (row["position"], json.dumps(context), device_id, revision))
+
     def entries(self, device_id):
         return [(r["id"],r["track_id"]) for r in self.all(
             "SELECT id,track_id FROM queue_entries WHERE device_id=? ORDER BY position",(device_id,))]

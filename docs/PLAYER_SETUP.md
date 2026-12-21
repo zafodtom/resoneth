@@ -32,3 +32,6 @@ Downloaded public dev archive; all six shell scripts passed bash -n. Backed up b
 
 ## Experimental MPD upgrade (0.25.2)
 Reference player only; standard installer still uses distribution MPD. Separate binary under /opt/resoneth-mpd/0.25.2/bin/mpd, systemd drop-in overrides ExecStart with explicit /etc/mpd.conf. Original binary/config retained. Local pre-upgrade backup exists. Preserve recovery and socket drop-ins. Rollback requires stopping Agent and MPD/socket, removing only version override, restoring compatible backed-up state if needed, daemon-reload and restarting prior services. Do not overwrite newer state without a separate backup. See [combined acceptance](ACCEPTANCE_0.2.1.md). Audio and stability verification pending; no installer integration yet.
+
+## Optional GPIO button / volitelné tlačítko
+See [OS-08B](OSIRIS_GPIO.md) for compatible Core requirement, opt-in installation and config, GPIO permissions, offline/transfer policy and on-device acceptance. No GPIO dependency or access needed for default players.

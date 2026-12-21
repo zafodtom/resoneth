@@ -382,11 +382,11 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
                     p=(await c.post("/api/v1/players/pair",json={"code":code,"name":"Test"})).json()
                     path="/api/v1/players/"+p["id"]
                     mpd=FakeMPD()
-                    agent=Agent({**p,"core_url":url,"music_root":str(music)},root/"agent",mpd)
+                    agent=Agent({**p,"core_url":url,"music_root":str(music),"gpio_button":{}},root/"agent",mpd)
                     agent_task=asyncio.create_task(agent.connect())
                     async def ready():
                         result=(await c.get(path+"/status")).json()
-                        return result.get("mpd")=="ok" and result.get("revision")==0
+                        return result.get("mpd")=="ok" and result.get("revision")==0 and agent.button_ready
                     await until(ready)
                     response=await c.post(path+"/queue",json={"revision":0,"track_ids":ids,"start":True})
                     self.assertEqual(response.status_code,200,response.text)
@@ -427,6 +427,9 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(app.state.store.entries(p["id"]),before[:-1])
                     self.assertEqual(mpd.current,position)
                     self.assertEqual(mpd.commands.count(("clear",())),clears)
+                    # Simulate lost transfer-end acknowledgement, then Core restart.
+                    ack=await agent.command({"id":uid(),"action":"snapshot","button_guard":"begin","guard_id":"interrupted"})
+                    self.assertTrue(ack["ok"])
                     # Disconnect WS, create a fresh Core process state over the same DB.
                     agent_task.cancel()
                     await asyncio.gather(agent_task,return_exceptions=True)
@@ -435,6 +438,9 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
                     await task
                     sock.close()
                     self.assertEqual(mpd.state,"play")
+                    await agent.button_toggle(agent.button_generation)
+                    self.assertEqual(mpd.state,"play")
+                    self.assertTrue(agent.data.get("button_guard"))
                     sock=socket.socket();sock.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);sock.bind(("127.0.0.1",port));sock.listen()
                     app2=create_app(root/"db.sqlite",music)
                     server=uvicorn.Server(uvicorn.Config(app2,log_level="error",lifespan="off"))
@@ -443,7 +449,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
                     agent_task=asyncio.create_task(agent.connect())
                     async def reconnected():
                         result=(await c.get(path+"/status")).json()
-                        return result.get("revision")==5 and result.get("mpd")=="ok"
+                        return result.get("revision")==5 and result.get("mpd")=="ok" and agent.button_ready and not agent.data.get("button_guard")
                     await until(reconnected)
                     self.assertEqual(mpd.current,position)
                     self.assertEqual(mpd.commands.count(("clear",())),clears)
@@ -455,14 +461,26 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
                     p2=(await c.post("/api/v1/players/pair",json={"code":code,"name":"Target"})).json()
                     target_path="/api/v1/players/"+p2["id"]
                     target_mpd=FakeMPD()
-                    target=Agent({**p2,"core_url":url,"music_root":str(music)},root/"target",target_mpd)
+                    target=Agent({**p2,"core_url":url,"music_root":str(music),"gpio_button":{}},root/"target",target_mpd)
                     target_task=asyncio.create_task(target.connect())
                     async def target_ready():
                         data=(await c.get(target_path+"/status")).json()
-                        return data.get("revision")==0 and data.get("mpd")=="ok"
+                        return data.get("revision")==0 and data.get("mpd")=="ok" and target.button_ready
                     await until(target_ready)
                     mpd.elapsed=55
-                    response=await c.post(path+"/transfer",json={"target_id":p2["id"]})
+                    sync_target=target.sync
+                    async def during_transfer(cmd):
+                        self.assertTrue(agent.data.get("button_guard"))
+                        self.assertTrue(target.data.get("button_guard"))
+                        before=(list(mpd.commands),list(target_mpd.commands))
+                        await agent.button_toggle(agent.button_generation)
+                        await target.button_toggle(target.button_generation)
+                        self.assertEqual((mpd.commands,target_mpd.commands),before)
+                        await sync_target(cmd)
+                    with patch.object(target,"sync",side_effect=during_transfer):
+                        response=await c.post(path+"/transfer",json={"target_id":p2["id"]})
+                    self.assertFalse(agent.data.get("button_guard"))
+                    self.assertFalse(target.data.get("button_guard"))
                     self.assertEqual(response.status_code,200,response.text)
                     self.assertEqual(mpd.state,"stop")
                     self.assertEqual(target_mpd.state,"play")
@@ -579,6 +597,30 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(now["cursor"],0)
                     self.assertEqual(now["track"]["entry_id"],expected[0][0])
                     self.assertEqual(target_mpd.elapsed,0)
+                    # Local button must update the public Core state and relock after Stop,
+                    # without changing queue revision, disturbing source, or issuing a sync.
+                    r=await c.post(target_path+"/transport",json={"action":"stop"})
+                    self.assertEqual(r.status_code,200,r.text)
+                    revision=target.data["revision"]
+                    source_commands=list(mpd.commands)
+                    async def button_available():
+                        return target.button_allowed()
+                    await until(button_available)
+                    before_commands=len(target_mpd.commands)
+                    await target.button_toggle(target.button_generation)
+                    async def local_play_seen():
+                        now=(await c.get(target_path+"/now-playing")).json()
+                        return now["state"]=="play" and not now["queue_unlocked"]
+                    await until(local_play_seen)
+                    self.assertEqual(target.data["revision"],revision)
+                    self.assertEqual(app2.state.store.entries(p2["id"]),expected)
+                    self.assertEqual([cmd for cmd,_ in target_mpd.commands[before_commands:]],["playid"])
+                    await until(button_available)
+                    await target.button_toggle(target.button_generation)
+                    async def local_pause_seen():
+                        return (await c.get(target_path+"/status")).json().get("state")=="pause"
+                    await until(local_pause_seen)
+                    self.assertEqual(mpd.commands,source_commands)
 
             finally:
                 if target_task:

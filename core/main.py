@@ -253,8 +253,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
     @app.post("/api/v1/players/{key}/queue")
     async def change_queue(key:str,body:QueueChange):
         id=device(key)["id"]
-        async with players.lock(id):
-            conn=players.get(id)
+        async with players.control(id) as (conn,):
             q=store.queue(id,0,0)
             if q["revision"]!=body.revision:
                 raise HTTPException(409,"Queue changed; reload")
@@ -374,8 +373,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
     async def transport(key:str,body:Transport):
         started=time.monotonic()
         id=device(key)["id"]
-        async with players.lock(id):
-            conn=players.get(id)
+        async with players.control(id) as (conn,):
             if body.action=="stop":
                 result=await conn.request("stop")
                 q=store.queue(id,0,0)
@@ -446,9 +444,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
     async def transfer(key:str,body:Transfer):
         source=device(key)["id"]; target=device(body.target_id)["id"]
         if source==target: raise HTTPException(422,"Choose a different player")
-        first,second=sorted((source,target))
-        async with players.lock(first),players.lock(second):
-            src=players.get(source); dst=players.get(target)
+        async with players.control(source,target) as (src,dst):
             state=await src.request("snapshot")
             q=store.queue(source,0,0)
             if state.get("mpd")!="ok" or state.get("revision")!=q["revision"] or not state.get("entry_id") or state.get("state") not in ("play","pause"):
