@@ -259,12 +259,13 @@ def main(root):
             source = {"id":"save-fixture","slug":"save-fixture","name":"Source","online":True}
             target = {"id":"target","slug":"target","name":"Target","online":True}
             sent = []
+            source_state = ["play"]
             def transfer(route):
                 sent.append(route.request.post_data_json)
                 route.fulfill(json={"ok":True})
             page.route("**/api/v1/players",lambda r:r.fulfill(json=[source,target]))
             page.route("**/players/save-fixture/now-playing",lambda r:r.fulfill(json={
-                "online":True,"mpd":"ok","state":"play","revision":7,"cursor":0,
+                "online":True,"mpd":"ok","state":source_state[0],"revision":7,"cursor":0,
                 "total":3,"mode":"sequential","track":app.state.store.queue("save-fixture")["items"][0]}))
             page.route("**/players/target/status",lambda r:r.fulfill(json={
                 **target,"state":"play","mpd":"ok","queue_total":4,"queue_revision":9}))
@@ -283,6 +284,16 @@ def main(root):
             assert not questions,questions
             assert sent==[dict(target_id="target",source_revision=7,target_revision=9,
                                entry_id="save-a",state="play")],sent
+            source_state[0]="stop"
+            page.goto(f'http://127.0.0.1:{sock.getsockname()[1]}/?player=save-fixture')
+            page.get_by_label("Cílový přehrávač",exact=True).select_option("target")
+            move.click()
+            page.wait_for_url("**/?player=target")
+            assert page.get_by_label("Přehrávač",exact=True).input_value()=="target"
+            assert not questions,questions
+            assert sent[-1]==dict(target_id="target",source_revision=7,target_revision=9,
+                                  entry_id="save-a",state="stop"),sent
+            assert len(sent)==2,sent
             assert not errors,errors
             browser.close()
         finally:

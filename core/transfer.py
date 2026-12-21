@@ -98,16 +98,17 @@ async def handoff(players, src, dst, body):
                                    total=len(entries), items=items)
         check_state(staged, revision, first, "stop")
         check_state(await src.request("snapshot"), q["revision"], body.entry_id, body.state)
-        held = await src.request("hold")
-        check_state(held, q["revision"], body.entry_id, "pause")
-        position = held.get("elapsed")
-        if position is None:
-            raise HTTPException(409, "Zdroj nepotvrdil pozici.")
-        result = await dst.request("resume_at", position=position, playing=body.state == "play",
-                                   expected_entry_id=first, revision=revision)
-        check_state(result, revision, first, body.state)
-        if result.get("elapsed") is None or abs(result["elapsed"] - position) > 2:
-            raise HTTPException(409, "Cíl nepotvrdil pozici ve skladbě.")
+        if body.state != "stop":
+            held = await src.request("hold")
+            check_state(held, q["revision"], body.entry_id, "pause")
+            position = held.get("elapsed")
+            if position is None:
+                raise HTTPException(409, "Zdroj nepotvrdil pozici.")
+            result = await dst.request("resume_at", position=position, playing=body.state == "play",
+                                       expected_entry_id=first, revision=revision)
+            check_state(result, revision, first, body.state)
+            if result.get("elapsed") is None or abs(result["elapsed"] - position) > 2:
+                raise HTTPException(409, "Cíl nepotvrdil pozici ve skladbě.")
         if players.connections.get(target) is not dst or players.connections.get(source) is not src:
             raise HTTPException(503, "Během přesunu se změnilo spojení.")
         # Commit and remove the recovery marker in one SQLite transaction.
@@ -122,12 +123,12 @@ async def handoff(players, src, dst, body):
             raise HTTPException(503, "Přesun přerušen. Obnova čeká na cíl. Zkontrolujte obě zařízení.") from recovery
         if isinstance(exc, asyncio.CancelledError):
             raise
-        raise HTTPException(503, "Přesun se nezdařil. Cílová fronta obnovena, zkontrolujte pauzu na zdroji.") from exc
+        raise HTTPException(503, "Přesun se nezdařil. Cílová fronta obnovena, zkontrolujte stav zdroje.") from exc
 
     # Past the commit point never discard the new queue or replay a transport command.
     warning = None
     try:
-        stopped = await src.request("stop")
+        stopped = await src.request("snapshot" if body.state == "stop" else "stop")
         check_state(stopped, q["revision"], body.entry_id, "stop")
     except (HTTPException, OSError):
         warning = "Přesun dokončen, zdroj nepotvrdil zastavení. Zkontrolujte jeho stav."

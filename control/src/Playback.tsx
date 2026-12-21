@@ -75,7 +75,7 @@ export function Playback({player,players,run,busy,onTransferred}:{player:Player;
   const movePlayback=()=>run("player.transfer",async()=>{
     setTransferNotice("");
     if(!destination||!track?.entry_id||now.revision===undefined||
-       (now.state!=="play"&&now.state!=="pause"))return;
+       (now.state!=="play"&&now.state!=="pause"&&now.state!=="stop"))return;
     const target=await api<Player & {queue_revision:number;queue_total:number}>(endpoint(destination.id)+"/status");
     if(!target.online||target.mpd!=="ok")
       throw Error("Cílový přehrávač není dostupný.");
@@ -263,7 +263,7 @@ export function Playback({player,players,run,busy,onTransferred}:{player:Player;
             <button title="Nelíbí" aria-label="Nelíbí" aria-pressed={track.preference===-1} className={track.preference===-1?"chosen":""} disabled={busy} onClick={()=>run("rating.dislike",()=>api("/tracks/"+track.id+"/preference","PUT",{value:track.preference===-1?0:-1}))}><Icon name="dislike"/></button>
           </>}
         </div>
-        {players.some(p=>p.id!==player.id&&p.online)&&<div className="transfer"><select aria-label="Cílový přehrávač" disabled={busy} value={destination?.id??""} onChange={e=>{setTransfer(e.target.value);setTransferNotice("");}}><option value="">Přesunout do…</option>{players.filter(p=>p.id!==player.id&&p.online).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select><button disabled={queueDisabled||settling||!destination||!track?.entry_id||(!playing&&now.state!=="pause")} onClick={movePlayback}>Přesunout</button></div>}
+        {players.some(p=>p.id!==player.id&&p.online)&&<div className="transfer"><select aria-label="Cílový přehrávač" disabled={busy} value={destination?.id??""} onChange={e=>{setTransfer(e.target.value);setTransferNotice("");}}><option value="">Přesunout do…</option>{players.filter(p=>p.id!==player.id&&p.online).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select><button disabled={queueDisabled||settling||!destination||!track?.entry_id||(!playing&&now.state!=="pause"&&now.state!=="stop")} onClick={movePlayback}>Přesunout</button></div>}
         {transferNotice&&<p role="status">{transferNotice}</p>}
         {(error||now.storage==="not_mounted"||(now.error&&!degraded))&&<p className="warning">{error?"Core je nedostupný":now.storage==="not_mounted"?"Hudební úložiště není připojeno":now.error}</p>}
       </div>

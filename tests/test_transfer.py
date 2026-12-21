@@ -90,6 +90,41 @@ class Transfers(unittest.IsolatedAsyncioTestCase):
             await self.move()
         self.assertEqual(self.b.log.count("resume_at"), 1)
 
+    async def test_stopped_source_all_destination_states(self):
+        await self.a.request("stop")
+        for revision, target_state in enumerate(("stop","pause","play"),1):
+            if target_state != "stop":
+                await self.b.request("play")
+                if target_state == "pause":
+                    await self.b.request("pause")
+            before = len(self.b.agent.mpd.commands)
+            result = await self.move(state="stop",target_revision=revision,replace_target=False)
+            self.assertIsNone(result["warning"])
+            self.assertEqual(result["state"],"stop")
+            q = self.store.queue(self.dst)
+            self.assertEqual((q["cursor"],q["total"],q["mode"]),(2,5,"random"))
+            self.assertEqual([t for _,t in self.store.entries(self.dst)],[t for _,t in self.original])
+            self.assertEqual(self.b.agent.mpd.state,"stop")
+            self.assertNotIn("playid",[c for c,_ in self.b.agent.mpd.commands[before:]])
+            self.assertEqual(self.store.entries(self.src),self.original)
+            self.assertFalse(pending(self.store))
+        self.assertNotIn("hold",self.a.log)
+        self.assertNotIn("resume_at",self.b.log)
+        await self.b.request("play")
+        self.assertEqual(self.b.state["entry_id"],self.store.entries(self.dst)[2][0])
+        self.assertEqual(self.b.state["elapsed"],0)
+
+    async def test_stopped_source_commit_failure(self):
+        await self.a.request("stop")
+        await self.b.request("play")
+        with patch.object(self.store,"revise_queue",side_effect=ValueError("CAS")):
+            with self.assertRaises(HTTPException):
+                await self.move(state="stop")
+        self.assertEqual(self.store.entries(self.dst),self.old)
+        self.assertEqual(self.a.agent.mpd.state,"stop")
+        self.assertEqual(self.b.agent.mpd.state,"stop")
+        self.assertFalse(pending(self.store))
+
     async def test_pause_no_audio_seek_and_play(self):
         await self.a.request("pause")
         await self.move(state="pause")

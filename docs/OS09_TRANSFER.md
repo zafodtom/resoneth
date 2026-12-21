@@ -15,7 +15,7 @@ Oba přehrávače mají samostatná ID položek včetně duplicit a stejné poř
 kurzor, režim a původní pořadí pro vypnutí shuffle. Nejde o synchronizovaný poslech.
 
 POST /api/v1/players/{key}/transfer vyžaduje target_id, source_revision,
-target_revision, entry_id a state (play nebo pause). replace_target je kompatibilní nepovinné pole bez vlivu na přesun. Starý web s pouhým target_id dostane 422, obnovte stránku. Změna položky,
+target_revision, entry_id a state (play, pause nebo stop). replace_target je kompatibilní nepovinné pole bez vlivu na přesun. Starý web s pouhým target_id dostane 422, obnovte stránku. Změna položky,
 stavu nebo revize před zahájením znamená odmítnutí. HTTP 200 s warning znamená
 potvrzený cíl a nejistý Stop zdroje. Neopakujte automaticky příkaz při ztrátě HTTP odpovědi.
 
@@ -24,12 +24,15 @@ potvrzený cíl a nejistý Stop zdroje. Neopakujte automaticky příkaz při ztr
 2. Do settings uloží transfer.pending.<target> s ID účastníků a starou revizí cíle R.
    SQLite v3 stačí. Není nutná migrace ani reindexace. Provoz je určen pro jediný Core worker.
 3. Na cíl odešle nejvýše 11 položek od aktuální skladby s dočasnou revizí R+1.
-   Původní cílová fronta v DB se nemění. Znovu ověří zdroj a pozastaví jej pro odečet času.
-4. Cíl potvrdí položku, stav a pozici s tolerancí dvou sekund. Při pauze drží Agent
+   Původní cílová fronta v DB se nemění. Znovu ověří zdroj; pouze při Play/Pause jej pozastaví pro odečet času.
+4. Cíl potvrdí položku, stav a pozici s tolerancí dvou sekund při Play/Pause.
+   OS-09E: při Stop stačí potvrzené zastavené okno; bez Hold, Resume_at či Play.
+   Neprázdná fronta a vybraná skladba se přenesou, ruční Play začne od nuly.
+   Prázdný zdroj nelze přesunout. Při pauze drží Agent
    pozici lokálně a MPD zůstane zastaven do Play. Následující Seek upraví čekající pozici.
    Restart celého zařízení nadále znamená Stop bez automatického přehrávání.
 5. Jediná transakce uloží úplnou cílovou frontu a odstraní záznam obnovy.
-   Až potom Core pošle Stop zdroji. Pád po potvrzení DB může ponechat zdroj v pauze.
+   Až potom Core pošle Stop zdroji (u již zastaveného pouze ověří stav). Pád po potvrzení DB může ponechat zdroj v pauze.
 6. Před potvrzením DB se při chybě obnoví původní cílová fronta s revizí R+2 ve stavu Stop.
    Nejasně potvrzený Play se neopakuje. Zdroj po Hold zůstane v pauze.
    Při nedostupném cíli může dočasně pokračovat jeho lokální přehrávání.
@@ -46,6 +49,7 @@ a konfiguraci i kód Agentů. Starší verze nezná příznak obnovy.
 Ověřit na obou zařízeních v obou směrech:
 - skladba uprostřed fronty >100, pozice, předchozí skladby, duplicity, návrat ze shuffle,
 - nahrazení aktivního a pozastaveného cíle bez dialogu, přepnutí webu, změna fronty ve druhém prohlížeči,
+- Stop zdroj na Stop/Pause/Play cíl, bez autoplay, zachování kurzoru a ruční Play,
 - pauza bez zvuku, následné Play a Seek, lokální tlačítko během přesunu a po něm,
 - řízený výpadek na testovacích datech, obnova spojení, historie a nepřítomnost dvojího Play.
 Automatické testy používají simulovaný MPD. Skutečná latence a případný krátký zvuk
