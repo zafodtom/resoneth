@@ -192,6 +192,22 @@ def main(root):
             page.set_default_timeout(10000)
             page.goto(f'http://127.0.0.1:{sock.getsockname()[1]}/studio')
             check(page)
+            # Use a real persisted offline queue, no physical agent required.
+            app.state.store.execute("INSERT INTO devices VALUES('save-fixture','save-fixture','Save fixture','fixture',0)")
+            app.state.store.execute("INSERT INTO queues VALUES('save-fixture',7,0,'sequential','{}')")
+            app.state.store.execute("INSERT INTO queue_entries VALUES('save-a','save-fixture',0,'2')")
+            app.state.store.execute("INSERT INTO queue_entries VALUES('save-b','save-fixture',1,'1')")
+            app.state.store.execute("INSERT INTO queue_entries VALUES('save-c','save-fixture',2,'2')")
+            page.goto(f'http://127.0.0.1:{sock.getsockname()[1]}/studio?player=save-fixture')
+            page.locator('aside').get_by_text('Playlisty',exact=True).click()
+            page.get_by_role('link',name='Přehrávač',exact=True).click()
+            page.get_by_role('button',name='Uložit frontu jako playlist',exact=True).click()
+            dialog=page.get_by_role('dialog',name='Uložit frontu jako playlist')
+            dialog.get_by_label('Název playlistu').fill('Saved queue')
+            dialog.get_by_role('button',name='Uložit playlist').click()
+            page.get_by_text('Playlist uložen · Saved queue',exact=True).wait_for()
+            page.get_by_role('link',name='Studio',exact=True).click()
+            page.locator('select[aria-label="Playlist"] option').filter(has_text='Saved queue (3)').wait_for(state='attached')
             assert not errors,errors
             browser.close()
         finally:
