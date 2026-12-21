@@ -5,6 +5,7 @@ import json
 import sqlite3
 import time
 import uuid
+import unicodedata
 from pathlib import Path
 
 SCHEMA = """
@@ -87,6 +88,7 @@ class Store:
         uri = self.path.absolute().as_uri() + ('?mode=rwc' if create else '?mode=rw')
         c = sqlite3.connect(uri, uri=True, timeout=5)
         c.create_function("initial",1,initial,deterministic=True)
+        c.create_function("sort_text",1,lambda value: "".join(ch for ch in unicodedata.normalize("NFD", (value or "").casefold()) if not unicodedata.combining(ch)),deterministic=True)
         c.row_factory = sqlite3.Row
         c.execute("PRAGMA foreign_keys=ON")
         try:
