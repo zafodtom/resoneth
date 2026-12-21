@@ -10,7 +10,7 @@ import {createPortal} from "react-dom";
 import "./studio.css";
 
 const sections = {home:"Přehled",artists:"Interpreti",albums:"Alba",releases:"Vydání",tracks:"Skladby",
-  genres:"Žánry",history:"Historie",playlists:"Playlisty",jobs:"Indexace",devices:"Zařízení"};
+  genres:"Žánry",selection:"Výběr hudby",history:"Historie",playlists:"Playlisty",jobs:"Indexace",devices:"Zařízení"};
 type Section=keyof typeof sections;
 type Overview={tracks:number;artists:number;albums:number;releases:number;seconds:number;dr:number;problems:number;
   missing:number;events:number;listened:number;favorites:number;full:boolean;listening:{name:string;reason:string;n:number;seconds:number}[];formats:{codec:string;n:number}[]};
@@ -40,6 +40,9 @@ export default function Studio(props:Props){
   const [loc,setLoc]=useState(initial("home"));
   const [stack,setStack]=useState<Location[]>([]);
   const {section,params,label}=loc;
+  const [tip,setTip]=useState<Row|null>(null);
+  const [tipError,setTipError]=useState("");
+  useEffect(()=>{if(section!=="home")return;let active=true;setTip(null);setTipError("");api<Row|null>("/studio/album-tip").then(row=>{if(active)setTip(row);}).catch(e=>{if(active)setTipError(String(e));});return ()=>{active=false;};},[section]);
   const [refresh,tick]=useState(0);
   const update=()=>tick(n=>n+1);
   const [message,say]=useState("");
@@ -155,7 +158,7 @@ export default function Studio(props:Props){
 
   return <div className="studio s-shell">
     <aside aria-label="Sekce Studia">{(Object.keys(sections) as Section[]).map(k=><React.Fragment key={k}>
-      {k==="artists"&&<small>Knihovna</small>}{k==="history"&&<small>Poslech</small>}{k==="jobs"&&<small>Správa</small>}
+      {k==="artists"&&<small>Knihovna</small>}{k==="selection"&&<small>Poslech</small>}{k==="jobs"&&<small>Správa</small>}
       <button aria-current={section===k?"page":undefined} onClick={()=>go(initial(k))}>{sections[k]}</button>
     </React.Fragment>)}</aside>
     <div className="s-content">
@@ -185,6 +188,8 @@ export default function Studio(props:Props){
         </section>
         <section className="panel studio-panel s-dashboard-summary"><h2>Poslední indexace</h2>{scan}</section>
       </>}
+      {section==="home"&&<section className="panel studio-panel"><h2>Tip na album</h2>{tip?<div className="s-tools">{tip.cover&&cover(tip.cover)}<button onClick={()=>go(initial("tracks",tip.artist+" · "+tip.name,{album:tip.id,release:tip.default_release!}),true)}>{tip.artist} · {tip.name}</button>{add(tip.name,operation=>enqueue("release",tip.default_release!,{},operation))}</div>:<p className="muted">{tipError||"Žádný dostupný tip."}</p>}</section>}
+      {section==="selection"&&<section className="panel studio-panel"><h2>Náhodný výběr</h2><p>Vybere až 100 různých dostupných skladeb z knihovny bez automatického spuštění.</p><div className="s-tools">100 skladeb {add("Náhodný výběr",operation=>enqueue("random_sample","",{},operation))}</div></section>}
       {section==="devices"&&<Devices {...props}/>}
       {section==="jobs"&&<>
         <section className="panel studio-panel"><h2>Nastavení knihovny</h2>
