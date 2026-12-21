@@ -17,7 +17,37 @@ from .players import Players
 from .studio import studio_router, full_scan
 from protocol.messages import media_path, MAX_QUEUE, VERSION
 
-APP_VERSION="0.3.0-alpha.1"
+APP_VERSION="0.3.0-alpha.2"
+def studio_selection(store,body):
+    """Expand a Studio shortcut using one read snapshot, retaining playlist duplicates."""
+    if body.operation!='append' or body.start or body.mode!='sequential' or not body.value:
+        raise HTTPException(422,'Z katalogu lze pouze přidávat do fronty')
+    with store.connect() as c:
+        c.execute('BEGIN')
+        if body.scope=='playlist':
+            row=c.execute('SELECT revision FROM playlists WHERE id=?',(body.value,)).fetchone()
+            if not row or body.playlist_revision!=row[0]:
+                raise HTTPException(409,'Playlist se změnil. Obnovte seznam.')
+            rows=c.execute("""SELECT track_id FROM playlist_items WHERE playlist_id=?
+                AND track_id NOT IN (SELECT track_id FROM unavailable) ORDER BY position LIMIT ?""",
+                (body.value,MAX_QUEUE+1))
+        else:
+            args=[body.value]
+            if body.scope=='catalog_artist':
+                clause='(t.artist=? OR a.artist=?)'
+                args.append(body.value)
+            elif body.scope=='release':
+                clause='r.id=?'
+            else:
+                clause="""t.id IN (SELECT track_id FROM track_genres JOIN genre_map USING(alias)
+                    WHERE main=? AND (?='' OR sub=?))"""
+                args.extend([body.sub,body.sub])
+            rows=c.execute("""SELECT t.id FROM tracks t JOIN catalog c ON t.id=c.track_id
+                JOIN releases r ON r.id=c.release_id JOIN albums a ON a.id=r.album_id
+                WHERE t.id NOT IN (SELECT track_id FROM unavailable) AND """+clause+
+                " ORDER BY a.artist,a.title,r.folder,t.disc,t.track,t.path LIMIT ?",(*args,MAX_QUEUE+1))
+        return [r[0] for r in rows]
+
 def create_app(db_path=None,music_root=None,web_root=None):
     store=Store(db_path or os.environ.get("RESONETH_DB","/data/resoneth.sqlite"))
     music=Path(music_root or os.environ.get("RESONETH_MUSIC","/music"))
@@ -60,6 +90,10 @@ def create_app(db_path=None,music_root=None,web_root=None):
             return JSONResponse({"detail":"Unrecognized host"},403)
         return await call_next(request)
 
+    @app.exception_handler(sqlite3.Error)
+    async def database_error(request,exc):
+        return JSONResponse({"detail":"Databáze Core je nedostupná. Ověřte úložiště, volné místo a oprávnění."},503)
+
     def device(key):
         d=store.device(key)
         if not d: raise HTTPException(404,"Unknown player")
@@ -70,6 +104,9 @@ def create_app(db_path=None,music_root=None,web_root=None):
 
     @app.get("/api/v1/health")
     def health():
+        store.one("SELECT id FROM jobs LIMIT 1")
+        if not os.access(store.path,os.W_OK) or not os.access(store.path.parent,os.W_OK|os.X_OK):
+            raise HTTPException(503,"Databáze Core není zapisovatelná")
         return {"status":"ok","version":APP_VERSION,"protocol":VERSION}
 
     @app.get("/api/v1/library")
@@ -89,13 +126,31 @@ def create_app(db_path=None,music_root=None,web_root=None):
         return {**store.one("SELECT count(*) tracks,count(DISTINCT album_artist) artists FROM tracks"),
                 "scan":store.one("SELECT * FROM jobs ORDER BY started DESC LIMIT 1")}
 
+    async def supervise_scan(id,full):
+        try:
+            await asyncio.to_thread(scan,store,music,id,full=full)
+        except Exception:
+            # Keep ownership until the terminal state is durable, even across a storage outage.
+            ended=time.time()
+            delay=1
+            while True:
+                try:
+                    await asyncio.to_thread(store.execute,
+                        "UPDATE jobs SET state='failed',ended=?,message=? WHERE id=? AND state IN ('running','cancelling')",
+                        (ended,"Indexace přerušena při práci s databází. Zkontrolujte úložiště a spusťte ji znovu.",id))
+                    return
+                except sqlite3.Error:
+                    await asyncio.sleep(delay)
+                    delay=min(15,delay*2)
+
     @app.post("/api/v1/library/scan",status_code=202)
     async def start_scan():
         if app.state.scan_task and not app.state.scan_task.done():
             raise HTTPException(409,"Scan already running")
         id=uid()
+        full=full_scan(store)
         store.execute("INSERT INTO jobs(id,state,started) VALUES(?,'running',?)",(id,time.time()))
-        app.state.scan_task=asyncio.create_task(asyncio.to_thread(scan,store,music,id,full=full_scan(store)))
+        app.state.scan_task=asyncio.create_task(supervise_scan(id,full))
         return {"id":id}
 
     @app.get("/api/v1/tracks/{id}/artwork")
@@ -157,6 +212,8 @@ def create_app(db_path=None,music_root=None,web_root=None):
             return
         try:
             await players.serve(ws,id)
+        except sqlite3.Error:
+            await ws.close(code=1011)
         except WebSocketDisconnect:
             pass
 
@@ -230,7 +287,9 @@ def create_app(db_path=None,music_root=None,web_root=None):
                     raise HTTPException(409,"Cannot move current or completed entries")
             else:
                 ids=body.track_ids
-                if body.scope!="selection":
+                if body.scope in ("catalog_artist","release","mapped_genre","playlist"):
+                    ids=await asyncio.to_thread(studio_selection,store,body)
+                elif body.scope!="selection":
                     where=["t.id NOT IN (SELECT track_id FROM unavailable)"]; args=[]
                     if body.scope=="artist":
                         where.append("(artist=? OR album_artist=?)");args.extend([body.value,body.value])

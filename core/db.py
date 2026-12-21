@@ -1,5 +1,5 @@
 """SQLite is owned by Core; all transactions are short except initial migration."""
-from .catalog import migrate
+from .catalog import migrate, initial
 import contextlib
 import json
 import sqlite3
@@ -74,17 +74,19 @@ class Store:
     def __init__(self, path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.connect() as c:
+        with self.connect(create=True) as c:
             c.execute("PRAGMA journal_mode=WAL")
             version = c.execute("PRAGMA user_version").fetchone()[0]
-            if version > 2:
+            if version > 3:
                 raise RuntimeError("Database is newer than this Core")
             migrate(c, self.path, SCHEMA, version)
             c.execute("UPDATE jobs SET state='interrupted',ended=? WHERE state IN ('running','cancelling')", (time.time(),))
 
     @contextlib.contextmanager
-    def connect(self):
-        c = sqlite3.connect(self.path, timeout=5)
+    def connect(self, create=False):
+        uri = self.path.absolute().as_uri() + ('?mode=rwc' if create else '?mode=rw')
+        c = sqlite3.connect(uri, uri=True, timeout=5)
+        c.create_function("initial",1,initial,deterministic=True)
         c.row_factory = sqlite3.Row
         c.execute("PRAGMA foreign_keys=ON")
         try:

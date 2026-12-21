@@ -38,7 +38,7 @@ function App(){
 </select>
 </label>
 </header>
-  <main className={studio?"":"playback-main"}>{connectionError&&<div role="alert" className="alert">Core je nedostupný. {connectionError}
+  <main className={studio?"studio-main":"playback-main"}>{connectionError&&<div role="alert" className="alert">Core je nedostupný. {connectionError}
 </div>}{notice&&<div role="alert" className="alert">
 <span>{notice}
 </span>

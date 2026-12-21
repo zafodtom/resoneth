@@ -1,11 +1,11 @@
-# Library & Studio · 0.3.0-alpha.1
+# Library & Studio · 0.3.0-alpha.2
 
 Vývojový prototyp na dev, bez nasazení. / Development prototype, no release or deployment.
 
 ## Rozsah / scope
 
-- LIB-01/02/04, UI-01/02 · Přehled, interpret → album → vydání → skladby, vyhledávání FTS, filtry, řazení, přepínání zobrazení. Studio loads separately at /studio, 36 rows per catalog page.
-- LIB-06, ADM-03/04 · Ruční přírůstková nebo úplná indexace, posledních 20 úloh, zastavení po dávce. Single local scan, no scheduler. Cancellation retains committed batches. Re-run interrupted scans manually.
+- LIB-01/02/04, UI-01/02 · Přehled, interpret → album → skladby s volbou vydání, vyhledávání FTS, filtry, řazení, přepínání zobrazení. Studio loads separately at /studio, 60 rows per virtualized batch.
+- LIB-06, ADM-03/04 · Ruční přírůstková nebo úplná indexace, posledních 20 úloh, kontrola zastavení mezi soubory. Single local scan, no scheduler. Cancellation retains committed batches. Re-run interrupted scans manually.
 - MET-01/03/05/06 · Výběr původních tagů po novém načtení, technické parametry, vazby žánrů, kontrola chybějících polí, DR z tagů, rozpory u vydání. No waveform analysis or inferred album average. Validate DR methodology separately. Legacy fallback values cannot be distinguished from tags until full rescan.
 - LIS-01/02/03 · Historie, čas podle zařízení a důvodu ukončení, hodnocení, oblíbené, ruční playlisty. Likes are favorites, skips stay neutral. Queue append uses existing revision checks and skips unavailable playlist items.
 - ADM-01 · Core a stav zařízení, stávající párování a analytika. Existing LAN trust model and WS v1.
@@ -15,15 +15,15 @@ Vývojový prototyp na dev, bez nasazení. / Development prototype, no release o
 
 Core requires a single writer process and local storage. Keep the existing music mount read-only.
 Start with a consistent copy in a separate data directory. Never run two Core instances against one database.
-Check available space for a full copy plus schema and WAL growth. On v1 startup Core checks SQLite and foreign keys,
-uses SQLite backup to create a private sibling *.v1-<random>.sqlite, verifies it, then adds the catalog in one transaction.
+Check available space for a full copy plus schema and WAL growth. On v1 or v2 startup Core checks SQLite and foreign keys,
+uses SQLite backup to create a private sibling *.v1-<random>.sqlite or *.v2-<random>.sqlite, verifies it, then upgrades to v3 in one transaction.
 Treat copies as private. Keep Synology backups. Do not copy a live SQLite file in isolation.
-Verify the backup independently before rollout. Failure before commit leaves v1. Later rollback requires stopping Core,
-preserving the entire v2 data directory and starting the matching old Core with the verified v1 snapshot in a clean directory,
-without v2 WAL/SHM. New writes since the snapshot will not be present there.
+Verify the backup independently before rollout. Failure before commit leaves the old version intact. Later rollback requires stopping Core,
+preserving the entire v3 data directory and starting the matching old Core with the verified pre-upgrade snapshot in a clean directory,
+without v3 WAL/SHM. New writes since the snapshot will not be present there.
 
 Česky: před přechodem ověřit obnovu oddělené kopie, volné místo a shodu UUID, front, historie, hodnocení a zařízení.
-Nikdy nevracet samotný soubor do adresáře s aktivním WAL. Starší Core databázi v2 neotevře.
+Nikdy nevracet samotný soubor do adresáře s aktivním WAL. Starší Core databázi v3 neotevře.
 
 Tables and constraints are in core/catalog.py. Album identity uses normalized album artist and title.
 Release identity additionally uses the relative folder, folding common CD/Disc/Disk number directories.
@@ -45,3 +45,14 @@ A stale revision returns 409. All writes require JSON and X-Resoneth: 1.
 Automaticky: testy migrace a návratu po chybě, API, prohlížeč nad syntetickými daty.
 Prakticky čeká: oddělená kopie knihovny, shoda po obnově, české a vícediskové tagy FLAC/DSD, odezva na NAS,
 fronta během indexace a vzhled na skutečném telefonu. Bez výslovného souhlasu nenasazovat.
+
+## Alpha 2
+
+- První spuštění nad v2 vytvoří ověřenou kopii vedle databáze. Pro návrat zastavte Core, uchovejte celý adresář v3 a obnovte ověřenou kopii v2 v čistém adresáři se starší verzí. Změny po migraci v kopii nebudou.
+- SQLite v3 adds jobs.total, genre_tree and genre_map.assigned. No v2 catalog rebuild. Existing aliases with a subgenre or changed normalized name count as assigned. An explicit identical assignment in v2 is indistinguishable from an automatic default.
+- Procházet zobrazí používané žánry. Ve Struktuře založte např. Rock / Art Rock. V Přiřadit žánry vyberte původní názvy, cíl a zkontrolujte počet různých skladeb. Obnovení vrací interní mapování podle tagů.
+- GET/POST genre-tree lists or creates main/sub pairs. POST genres/preview counts distinct tracks for aliases. PUT genres/batch updates up to 900 aliases atomically using main/sub or reset. Catalog accepts letter (A–Z or #), genre (main) and optional sub. Artists return covers. Albums return default_release, the lowest available release ID in the selection, falling back to the lowest ID for unavailable albums.
+- POST player queue shortcuts accept append only with queue revision and scope catalog_artist, release, mapped_genre (optional sub) or playlist (playlist_revision required). An album shortcut uses default_release. Artist shortcuts include all credited editions. The scope is the whole item, independent of text search. No automatic start.
+- Indexace nejdřív spočítá soubory. Odhad vychází z průměru od začátku úlohy. Zastavení čeká na aktuální čtení nebo transakci. Při výpadku databáze Core opakuje uložení selhání, indexaci pak spusťte ručně.
+- Health checks open the existing database and check file/directory access. Failure returns 503. This does not guarantee free disk space or test a full write transaction.
+- Praktická akceptace alpha.2 čeká na schválené nasazení. Ověřit volbu vydání, vícediskové pořadí, frontu během poslechu, mapování, návrat v dlouhém seznamu a zrušení indexace. Zbývají také hodnocení, oblíbené a trvalé uložení playlistů.

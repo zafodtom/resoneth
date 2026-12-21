@@ -15,8 +15,10 @@ class QueueChange(Model):
     move_to: int | None=Field(default=None,ge=0)
     mode: Literal["sequential","random"]="sequential"
     start: bool=False
-    scope: Literal["selection","all","album","artist","genre"]="selection"
+    scope: Literal["selection","all","album","artist","genre","catalog_artist","release","mapped_genre","playlist"]="selection"
     value: str=Field(default="",max_length=500)
+    sub: str=Field(default="",max_length=500)
+    playlist_revision: int | None=Field(default=None,ge=0)
     album_artist: str=Field(default="",max_length=500)
 class Transport(Model):
     action: Literal["play","pause","stop","next","previous","seek","select"]

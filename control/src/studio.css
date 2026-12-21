@@ -50,3 +50,49 @@
  .s-stats strong{font-size:22px}
  .s-shell .s-head h1{font-size:25px}
 }
+
+/* The header and navigation stay outside the catalog scroll surface. */
+#root:has(.studio-main){height:100dvh;display:flex;flex-direction:column}
+.studio-main{flex:1;min-height:0;display:flex;flex-direction:column;width:100%;max-width:2100px;padding:14px 2vw}
+.studio-main .s-shell{flex:1;min-height:0;grid-template-columns:154px minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:18px}
+.s-shell aside{position:static;align-self:stretch;overflow:auto}
+.s-content{gap:9px;min-height:0;overflow:auto;padding-right:4px}
+.s-content>*{flex:none}
+.s-content>.s-stream{flex:1;min-height:155px;overflow:auto;scrollbar-gutter:stable;overscroll-behavior:contain}
+.s-shell .s-head h1{font-size:24px}
+.s-tools select{max-width:min(100%,240px)}
+.s-tools button,.s-add{display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.s-alpha{display:flex;gap:3px;overflow:auto}
+.s-alpha button{flex:1;padding:6px;min-width:28px;background:transparent;border-color:transparent}
+.s-alpha button:first-child{min-width:42px}
+.s-stream .s-table td,.s-stream .s-table th{padding:5px 10px}
+.s-stream .s-table td:last-child,.s-stream .s-table th:last-child{width:64px;text-align:center}
+.s-stream .s-table small{margin:1px 0}
+.s-tiles{padding-bottom:12px}
+.s-tiles article{position:relative;min-width:0}
+.s-tiles article>button:first-child{width:100%;height:100%;padding-bottom:44px}
+.s-tiles .s-add,.s-add{padding:6px;color:var(--gold);background:#292722}
+.s-tiles .s-add{position:absolute;bottom:8px;right:8px}
+.s-mosaic{display:grid;grid-template-columns:repeat(2,1fr);gap:2px;aspect-ratio:1;width:100%;margin-bottom:10px;background:#141619}
+.s-mosaic .s-cover{margin:0;border-radius:2px}
+.s-mosaic .s-cover:only-child{grid-column:span 2}
+.s-detail>.s-cover{max-width:145px;margin:12px auto}
+.s-detail details{margin-top:16px}
+.s-tree .s-tools{padding:5px 0;border-bottom:1px solid var(--line)}
+.s-tree button:first-child{flex:1;justify-content:start;background:transparent;border:0}
+.s-tree .sub{padding-left:32px;color:var(--muted)}
+.s-map{position:sticky;top:0;background:#191b1e;padding:10px;z-index:2}
+.s-progress{width:100%}
+.s-progress progress{width:100%;accent-color:var(--gold)}
+@media(max-width:950px){
+ .studio-main .s-shell{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:6px}
+ .s-shell aside button{padding:7px 10px}
+ .s-alpha button{min-width:34px}
+}
+@media(max-width:600px){
+ .s-content{gap:6px}
+ .s-content .s-tools select{max-width:46%}
+ .s-tools button,.s-tools input,.s-tools select{padding:7px}
+ .s-map{position:static}
+ .s-stream .s-table td:last-child,.s-stream .s-table th:last-child{position:sticky;right:0;background:var(--panel)}
+}

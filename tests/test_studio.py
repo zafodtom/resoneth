@@ -52,7 +52,7 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(snapshot(c),before)
         self.assertEqual(search(s,'title',0,1)['items'][0]['id'],'t')
         self.assertEqual(s.queue('dev')['revision'],42)
-        self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],2)
+        self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],3)
         Store(self.path)
         copies = list(self.root.glob('core.sqlite.v1-*.sqlite'))
         self.assertEqual(len(copies),2)
@@ -64,7 +64,7 @@ class StudioTests(unittest.TestCase):
 
     def test_incompatible_db(self):
         c = self.legacy()
-        c.execute('PRAGMA user_version=3')
+        c.execute('PRAGMA user_version=4')
         with self.assertRaises(RuntimeError):
             Store(self.path)
 
@@ -171,3 +171,108 @@ class StudioTests(unittest.TestCase):
         self.assertEqual((data['dr'],data['album_dr'],data['track']),('DR12','11',2))
         self.assertEqual(data['raw_tags']['title'],'')
         self.assertEqual(data['title'],'Song')
+
+    def test_outage_during_scan_recovers_without_restart(self):
+        import time
+        import threading
+        self.legacy().close()
+        client = self.app()
+        offline = self.root/'offline'
+        failed_write = threading.Event()
+        execute = self.store.execute
+        def observe(sql,args=()):
+            try:
+                return execute(sql,args)
+            except sqlite3.Error:
+                failed_write.set()
+                raise
+        def outage(store,root,id,full):
+            store.execute("UPDATE jobs SET state='cancelling' WHERE id=?",(id,))
+            self.path.rename(offline)
+            scan(store,root,id)
+        with client, patch('core.main.scan',outage), patch.object(self.store,'execute',observe):
+            self.assertEqual(client.post('/api/v1/library/scan',json={}).status_code,202)
+            self.assertTrue(failed_write.wait(3))
+            self.assertEqual(client.get('/api/v1/health').status_code,503)
+            self.assertEqual(client.get(API+'jobs').status_code,503)
+            self.assertFalse(self.path.exists())
+            self.assertEqual(client.post('/api/v1/library/scan',json={}).status_code,409)
+            offline.rename(self.path)
+            for _ in range(60):
+                job=client.get(API+'jobs').json()[0]
+                if job['state']=='failed':
+                    break
+                time.sleep(.05)
+            self.assertEqual(job['state'],'failed')
+            self.assertTrue(job['ended'])
+            self.assertEqual(client.get('/api/v1/health').status_code,200)
+            self.assertEqual(self.store.queue('dev')['revision'],42)
+
+    def test_v2_upgrade(self):
+        from core.catalog import V2,index_track
+        c=self.legacy()
+        c.row_factory=sqlite3.Row
+        c.executescript(V2+'PRAGMA user_version=2;')
+        index_track(c,dict(c.execute('SELECT * FROM tracks').fetchone()))
+        c.execute("UPDATE genre_map SET main='Rock',sub='Art'")
+        c.execute("INSERT INTO playlists VALUES('mix','Mix',7)")
+        c.execute("INSERT INTO playlist_items VALUES('item','mix','t',0)")
+        c.commit()
+        s=Store(self.path)
+        self.assertEqual(s.one("SELECT * FROM genre_map")['assigned'],1)
+        self.assertEqual(s.one("SELECT track_id FROM playlist_items")['track_id'],'t')
+        self.assertEqual(s.queue('dev')['revision'],42)
+        self.assertEqual(s.one('SELECT revision FROM playlists')['revision'],7)
+        self.assertEqual(len(list(self.root.glob('*.v2-*.sqlite'))),1)
+
+    def test_letters_tree_preview_and_atomic_mapping(self):
+        client=self.app()
+        for name in ['Čaj','42','Čas']:
+            (self.music/(name+'.flac')).touch()
+        self.index()
+        def catalog(**params):
+            return client.get(API+'catalog',params=params).json()
+        artists=catalog(view='artists',letter='C',codec='FLAC')
+        self.assertEqual(artists['total'],2)
+        self.assertTrue(artists['items'][0]['covers'])
+        self.assertEqual(catalog(view='artists',letter='#')['total'],1)
+        self.assertEqual(catalog(letter='P',q='pisen')['total'],3)
+        aliases=['art rock','pop']
+        self.assertEqual(client.post(API+'genres/preview',json={'aliases':aliases}).json()['n'],3)
+        def assign(names,reset=False):
+            return client.put(API+'genres/batch',json=dict(aliases=names,main='Rock',sub='Art',reset=reset))
+        self.assertEqual(assign(['pop','unknown']).status_code,404)
+        self.assertEqual(catalog(genre='Rock')['total'],0)
+        self.assertEqual(assign(aliases).status_code,200)
+        self.assertEqual(catalog(genre='Rock',sub='Art')['total'],3)
+        self.assertEqual(catalog(genre='Rock',sub='Other')['total'],0)
+        self.assertIn({'main':'Rock','sub':'Art','n':3},client.get(API+'genre-tree').json())
+        self.index(full=True)
+        self.assertEqual(catalog(genre='Rock')['total'],3)
+        self.assertEqual(assign(aliases,True).status_code,200)
+        self.assertEqual(catalog(genre='Rock')['total'],0)
+        self.assertEqual(catalog(genre='Pop')['total'],3)
+
+    def test_shortcuts_append_only(self):
+        from unittest.mock import AsyncMock
+        self.legacy()
+        client=self.app()
+        players=client.app.state.players
+        release=client.get(API+'catalog?view=albums').json()['items'][0]['default_release']
+        self.store.execute("INSERT INTO playlists VALUES('mix','Mix',7)")
+        for i in range(2):
+            self.store.execute("INSERT INTO playlist_items VALUES(?,'mix','t',?)",(str(i),i))
+        def send(scope,value,revision,**extra):
+            return client.post('/api/v1/players/dev/queue',json=dict(
+                operation='append',scope=scope,value=value,revision=revision,**extra))
+        with patch.object(players,'get'), patch.object(players,'sync',new_callable=AsyncMock):
+            self.assertEqual(send('release',release,42,start=True).status_code,422)
+            self.assertEqual(send('release',release,42).status_code,200)
+            self.assertEqual(send('release',release,42).status_code,409)
+            self.assertEqual(send('catalog_artist','Band',43).status_code,200)
+            self.assertEqual(send('mapped_genre','Rock',44).status_code,200)
+            self.assertEqual(send('playlist','mix',45,playlist_revision=6).status_code,409)
+            self.assertEqual(send('playlist','mix',45,playlist_revision=7).json()['total'],6)
+            self.store.execute("INSERT INTO unavailable VALUES('t',1)")
+            self.assertEqual(send('release',release,46).status_code,422)
+            self.assertEqual(self.store.entries('dev')[0],('entry','t'))

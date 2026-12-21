@@ -85,3 +85,7 @@ Final review: freeze displayed progress even when polling updates elapsed during
 ## 0.3.0-alpha.1 · Library & Studio
 D-01 Album → Release → stávající skladba. D-02 interní katalog, soubory pouze pro čtení. D-03 hlavní žánr, podžánr a aliasy. D-04 nedostupnost místo mazání. D-05 zálohy Synology, kontrola konzistence před migrací. D-06 přepínatelné dlaždice a seznam, tabulka skladeb.
 Core owns the derived catalog. Keep v1 track IDs and playback protocol, with no tag writes, Agent changes or automatic deployment. See [prototype scope](docs/STUDIO_0.3.md).
+
+## 0.3.0-alpha.2
+Album otevírá skladby jednoho vydání. Samostatná vydání a původní členění dat zůstávají. Žánry se mění jen interně.
+SQLite v3 retains the v2 catalog and user data. Core owns selection expansion and retries failed job finalization. See [Studio](docs/STUDIO_0.3.md).

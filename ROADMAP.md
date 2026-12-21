@@ -24,3 +24,7 @@ UI-009: measure manual transitions, optimize cursor updates, direct Agent select
 ## Priorita / priority · 0.3.0-alpha.1
 Před lokálním GUI následuje [Library & Studio](docs/STUDIO_0.3.md). UI-009 prakticky přijato vlastníkem (6/6). Test MPD 0.25.2, opakovatelná instalace a uzavření 0.2.1 zůstávají otevřené.
 Studio prototype precedes dedicated hardware UI. Validate migration and restore on an isolated copy before any approved rollout.
+
+## 0.3.0-alpha.2 · Studio
+Vývoj na dev. Ověřit změny katalogu, fronty, žánrů a indexace podle [akceptace](docs/STUDIO_0.3.md).
+Pending practical acceptance and separate rollout approval. Keep the 13 deferred features out of this iteration.

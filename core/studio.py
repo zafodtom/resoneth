@@ -1,4 +1,5 @@
 """Studio endpoints share the Core's database and LAN middleware."""
+import time
 import json
 import re
 import sqlite3
@@ -12,10 +13,20 @@ from .models import Model
 class ScanSettings(Model):
     full: bool
 
-class Mapping(Model):
-    alias: str = Field(max_length=500)
+class Aliases(Model):
+    aliases: list[str] = Field(min_length=1,max_length=900)
+
+class Batch(Aliases):
+    main: str = Field(default='',max_length=100)
+    sub: str = Field(default='',max_length=100)
+    reset: bool = False
+
+class Node(Model):
     main: str = Field(max_length=100)
     sub: str = Field(default='',max_length=100)
+
+class Mapping(Node):
+    alias: str = Field(max_length=500)
 
 class Name(Model):
     name: str = Field(min_length=1,max_length=100)
@@ -52,7 +63,7 @@ def studio_router(store):
 
     @router.get('/jobs')
     def jobs():
-        return store.all('SELECT * FROM jobs ORDER BY started DESC LIMIT 20')
+        return store.all("SELECT *,max(0,coalesce(ended,?)-started) elapsed FROM jobs ORDER BY started DESC LIMIT 20",(time.time(),))
 
     @router.post('/jobs/{id}/cancel')
     def cancel(id:str):
@@ -71,19 +82,60 @@ def studio_router(store):
         return store.all("""SELECT g.*,count(*) n FROM genre_map g JOIN track_genres USING(alias)
             GROUP BY alias ORDER BY main COLLATE NOCASE,sub,alias""")
 
+    @router.get('/genre-tree')
+    def tree():
+        return store.all("""WITH nodes AS (
+            SELECT main,sub FROM genre_tree UNION SELECT main,'' FROM genre_map
+            UNION SELECT main,sub FROM genre_map)
+            SELECT n.main,n.sub,count(DISTINCT t.track_id) n FROM nodes n
+            LEFT JOIN genre_map g ON g.main=n.main AND (n.sub='' OR g.sub=n.sub)
+            LEFT JOIN track_genres t ON t.alias=g.alias
+            GROUP BY n.main,n.sub ORDER BY n.main COLLATE NOCASE,n.sub COLLATE NOCASE""")
+
+    def add_node(c,main,sub):
+        if not main:
+            raise HTTPException(422,'Vyplňte hlavní žánr')
+        c.executemany('INSERT OR IGNORE INTO genre_tree VALUES(?,?)',[(main,''),(main,sub)])
+
+    @router.post('/genre-tree')
+    def create_node(body:Node):
+        with store.connect() as c:
+            add_node(c,body.main.strip(),body.sub.strip())
+        return body
+
+    @router.post('/genres/preview')
+    def preview(body:Aliases):
+        aliases = {key(a) for a in body.aliases}
+        return store.one('SELECT count(DISTINCT track_id) n FROM track_genres WHERE alias IN ('+
+                         ','.join('?'*len(aliases))+')',tuple(aliases))
+
+    @router.put('/genres/batch')
+    def batch(body:Batch):
+        with store.connect() as c:
+            if not body.reset:
+                add_node(c,body.main.strip(),body.sub.strip())
+            for alias in {key(a) for a in body.aliases}:
+                main,sub=body.main.strip(),body.sub.strip()
+                if body.reset:
+                    original=c.execute("""SELECT genre FROM track_genres JOIN tracks ON id=track_id
+                        WHERE alias=? ORDER BY track_id LIMIT 1""",(alias,)).fetchone()
+                    main=next((v.strip() for v in original[0].split(';') if key(v)==alias),alias) if original else alias
+                    sub=''
+                if not c.execute('UPDATE genre_map SET main=?,sub=?,assigned=? WHERE alias=?',
+                                 (main,sub,not body.reset,alias)).rowcount:
+                    raise HTTPException(404,'Neznámý původní žánr')
+        return {'updated':len(set(body.aliases))}
+
     @router.put('/genres')
     def map_genre(body:Mapping):
-        if not body.main.strip():
-            raise HTTPException(422,'Vyplňte hlavní žánr')
-        if not store.execute('UPDATE genre_map SET main=?,sub=? WHERE alias=?',
-                             (body.main.strip(),body.sub.strip(),key(body.alias))):
-            raise HTTPException(404,'Neznámý alias')
+        batch(Batch(aliases=[body.alias],main=body.main,sub=body.sub))
         return body
 
     @router.get('/catalog')
     def catalog(view:Literal['artists','albums','releases','tracks','history']='tracks',
                 q:str=Query('',max_length=200),artist:str|None=None,album:str|None=None,
                 release:str|None=None,genre:str|None=None,codec:str|None=None,
+                letter:str=Query('',pattern='^[A-Z#]?$'),sub:str|None=None,
                 status:Literal['all','available','missing','issues','no_dr','liked','disliked']='all',
                 sort:Literal['name','count','duration','artist','disc','recent']='name',
                 desc:bool=False,offset:int=Query(0,ge=0),limit:int=Query(40,ge=1,le=100)):
@@ -106,19 +158,25 @@ def studio_router(store):
                 args.append(value)
         if genre is not None:
             conditions.append('''t.id IN (SELECT track_id FROM track_genres JOIN genre_map USING(alias)
-                               WHERE main=? OR sub=?)''')
-            args.extend([genre,genre])
+                               WHERE main=? AND (?='' OR sub=?))''')
+            args.extend([genre,sub or '',sub or ''])
         if status!='all':
             conditions.append(dict(available='u.track_id IS NULL',missing='u.track_id IS NOT NULL',
                 issues="c.issues<>''",no_dr="coalesce(t.dr,'')=''",liked='p.value=1',disliked='p.value=-1')[status])
         where = ' WHERE '+' AND '.join(conditions) if conditions else ''
         base = ' FROM '+source+where
         if view=='artists':
-            sql = """WITH selected AS (SELECT t.id,t.artist,a.artist album_credit,t.duration"""+base+"""),
-                credits AS (SELECT id,artist,duration FROM selected UNION
-                    SELECT id,album_credit,duration FROM selected)
-                SELECT artist id,artist name,artist,count(*) n,sum(duration) duration
-                FROM credits WHERE artist<>'' GROUP BY artist"""
+            sql = """WITH selected AS (SELECT t.id,t.artist,a.artist album_credit,t.duration,a.id aid,t.artwork,u.since"""+base+"""),
+                credits AS (SELECT id,artist,duration,aid,artwork,since FROM selected UNION
+                    SELECT id,album_credit,duration,aid,artwork,since FROM selected),
+                by_album AS (SELECT artist,aid,count(*) n,sum(duration) duration,
+                    coalesce(min(id) FILTER (WHERE since IS NULL AND artwork IS NOT NULL),
+                             min(id) FILTER (WHERE since IS NULL)) cover FROM credits GROUP BY artist,aid),
+                ranked AS (SELECT *,row_number() OVER (PARTITION BY artist ORDER BY cover IS NULL,aid) rank
+                    FROM by_album)
+                SELECT artist id,artist name,artist,sum(n) n,sum(duration) duration,
+                    group_concat(cover) FILTER (WHERE rank<=4) covers
+                FROM ranked WHERE artist<>'' GROUP BY artist"""
         elif view in ('albums','releases'):
             group = 'a.id' if view=='albums' else 'r.id'
             extra = '' if view=='albums' else """,r.folder,
@@ -127,7 +185,10 @@ def studio_router(store):
                 count(DISTINCT nullif(c.year,''))>1 OR count(DISTINCT nullif(c.edition,''))>1 tag_conflict,
                 CASE WHEN count(DISTINCT nullif(t.album_dr,''))=1 THEN max(t.album_dr) END album_dr,
                 count(DISTINCT nullif(t.album_dr,''))>1 dr_conflict"""
-            sql = f"""SELECT {group} id,a.title name,a.artist,min(t.id) cover,count(*) n,
+            sql = f"""SELECT {group} id,a.title name,a.artist,
+                coalesce(min(t.id) FILTER (WHERE u.since IS NULL AND t.artwork IS NOT NULL),
+                         min(t.id) FILTER (WHERE u.since IS NULL),min(t.id)) cover,
+                coalesce(min(r.id) FILTER (WHERE u.since IS NULL),min(r.id)) default_release,count(*) n,
                 sum(t.duration) duration,count(DISTINCT r.id) editions,max(c.compilation) compilation,
                 max(c.soundtrack) soundtrack,count(DISTINCT t.disc) discs{extra}"""+base+' GROUP BY '+group
         else:
@@ -138,6 +199,9 @@ def studio_router(store):
             sql = """SELECT t.id,t.title name,t.artist,t.album,t.album_artist,t.disc,t.track,t.duration,
                 t.codec,t.bits,t.sample_rate,t.dr,t.album_dr,t.genre,coalesce(p.value,0) preference,
                 c.issues,u.since,c.release_id,a.id album_id"""+extra+base
+        if letter:
+            sql = 'SELECT * FROM ('+sql+') WHERE initial(name)=?'
+            args.append(letter)
         order = {'name':'name COLLATE NOCASE','artist':'artist COLLATE NOCASE','duration':'duration'}
         if view in ('tracks','history'):
             order['disc']='disc DESC,track' if desc else 'disc,track'

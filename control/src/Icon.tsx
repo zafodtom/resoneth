@@ -1,5 +1,8 @@
 import React from "react";
 const paths={
+  grid:<path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/>,
+  rows:<path d="M3 5h18M3 12h18M3 19h18"/>,
+  refresh:<path d="M20 5v6h-6M4 19v-6h6M5 8a8 8 0 0 1 15 3M4 13a8 8 0 0 0 15 3"/>,
   play:<path d="m8 5 12 7-12 7z" fill="currentColor"/>,
   pause:<><path d="M9 5v14M15 5v14" strokeWidth="4"/></>,
   stop:<rect x="6" y="6" width="12" height="12" rx="1" fill="currentColor"/>,
