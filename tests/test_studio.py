@@ -276,3 +276,24 @@ class StudioTests(unittest.TestCase):
             self.store.execute("INSERT INTO unavailable VALUES('t',1)")
             self.assertEqual(send('release',release,46).status_code,422)
             self.assertEqual(self.store.entries('dev')[0],('entry','t'))
+
+    def test_cancel_before_first_batch_commit(self):
+        client=self.app()
+        self.assertEqual(client.get('/api/v1/health').json()['schema'],3)
+        for i in range(10):
+            (self.music/f'{i}.flac').touch()
+        job=uid()
+        self.store.execute("INSERT INTO jobs(id,state,started) VALUES(?,'running',1)",(job,))
+        reads=[]
+        def read(file,path):
+            reads.append(path)
+            self.store.execute("UPDATE jobs SET state='cancelling' WHERE id=?",(job,))
+            return {}
+        from types import SimpleNamespace
+        import time
+        with patch('core.library.time',SimpleNamespace(time=time.time,monotonic=iter(range(30)).__next__)):
+            scan(self.store,self.music,job,read)
+        self.assertEqual(len(reads),1)
+        result=client.get(API+'jobs').json()[0]
+        self.assertEqual((result['state'],result['total'],result['scanned']),('cancelled',10,0))
+        self.assertEqual(self.store.all("SELECT * FROM tracks"),[])

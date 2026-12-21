@@ -3,6 +3,7 @@ import asyncio
 import hashlib
 import hmac
 import secrets
+import sqlite3
 import time
 from dataclasses import dataclass, field
 from fastapi import HTTPException, WebSocket
@@ -126,7 +127,7 @@ class Players:
                 if state.get("revision")!=snap["revision"] or (
                     local<=REFILL_AT and len(snap["items"])>local):
                     await conn.request("sync",**snap)
-        except (HTTPException,OSError):
+        except (HTTPException,OSError,sqlite3.Error):
             # Retry reconciliation on a later observed state, never restart MPD.
             await asyncio.sleep(3)
 

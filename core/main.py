@@ -104,10 +104,12 @@ def create_app(db_path=None,music_root=None,web_root=None):
 
     @app.get("/api/v1/health")
     def health():
-        store.one("SELECT id FROM jobs LIMIT 1")
+        with store.connect() as c:
+            c.execute("SELECT id FROM jobs LIMIT 1").fetchone()
+            schema=c.execute("PRAGMA user_version").fetchone()[0]
         if not os.access(store.path,os.W_OK) or not os.access(store.path.parent,os.W_OK|os.X_OK):
             raise HTTPException(503,"Databáze Core není zapisovatelná")
-        return {"status":"ok","version":APP_VERSION,"protocol":VERSION}
+        return {"status":"ok","version":APP_VERSION,"protocol":VERSION,"schema":schema}
 
     @app.get("/api/v1/library")
     def library(q:str=Query("",max_length=200),offset:int=Query(0,ge=0),limit:int=Query(40,ge=1,le=200),
@@ -146,7 +148,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
     @app.post("/api/v1/library/scan",status_code=202)
     async def start_scan():
         if app.state.scan_task and not app.state.scan_task.done():
-            raise HTTPException(409,"Scan already running")
+            raise HTTPException(409,"Indexace už běží nebo čeká na zápis výsledku.")
         id=uid()
         full=full_scan(store)
         store.execute("INSERT INTO jobs(id,state,started) VALUES(?,'running',?)",(id,time.time()))

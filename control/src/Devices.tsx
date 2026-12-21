@@ -4,11 +4,11 @@ import {usePolling,type Action} from "./ui";
 export function Devices({run,busy,players}:{run:Action;busy:boolean;players:Player[]}){
   const [code,setCode]=useState("");const [expires,setExpires]=useState(0);const [analytics,setAnalytics]=useState(false);
   useEffect(()=>{api<{enabled:boolean}>("/analytics").then(s=>setAnalytics(s.enabled)).catch(()=>{});},[]);
-  const {value:health,error}=usePolling(useCallback(()=>api<{version:string;protocol:number}>("/health"),[]),10000,null);
+  const {value:health,error}=usePolling(useCallback(()=>api<{version:string;protocol:number;schema:number}>("/health"),[]),10000,null);
   return <div className="studio-grid">
 <section className="panel studio-panel"><h2>Resoneth Core</h2>
 <p>{error|| (health?"Online · "+health.version:"Připojování…")}</p>
-<p className="muted">Protokol {health?.protocol} · SQLite v2</p></section>
+<p className="muted">Protokol {health?.protocol} · SQLite v{health?.schema??"—"}</p></section>
   <section className="panel studio-panel">
 <h2>Zařízení</h2>{players.map(p=>
 <div className="device" key={p.id}>
