@@ -80,7 +80,7 @@ def studio_router(store):
     @router.get('/genres')
     def genres():
         return store.all("""SELECT g.*,count(*) n FROM genre_map g JOIN track_genres USING(alias)
-            GROUP BY alias ORDER BY main COLLATE NOCASE,sub,alias""")
+            GROUP BY alias ORDER BY sort_text(main),sort_text(sub),sort_text(alias),alias""")
 
     @router.get('/genre-tree')
     def tree():
@@ -90,7 +90,7 @@ def studio_router(store):
             SELECT n.main,n.sub,count(DISTINCT t.track_id) n FROM nodes n
             LEFT JOIN genre_map g ON g.main=n.main AND (n.sub='' OR g.sub=n.sub)
             LEFT JOIN track_genres t ON t.alias=g.alias
-            GROUP BY n.main,n.sub ORDER BY n.main COLLATE NOCASE,n.sub COLLATE NOCASE""")
+            GROUP BY n.main,n.sub ORDER BY sort_text(n.main),sort_text(n.sub),n.main,n.sub""")
 
     def add_node(c,main,sub):
         if not main:
@@ -234,7 +234,7 @@ def studio_router(store):
     @router.get('/playlists')
     def playlists():
         return store.all("""SELECT p.*,count(i.id) n FROM playlists p LEFT JOIN playlist_items i
-            ON p.id=i.playlist_id GROUP BY p.id ORDER BY p.name COLLATE NOCASE""")
+            ON p.id=i.playlist_id GROUP BY p.id ORDER BY sort_text(p.name),p.id""")
 
     @router.post('/playlists',status_code=201)
     def create(body:Name):
