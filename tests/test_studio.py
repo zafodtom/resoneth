@@ -276,7 +276,7 @@ class StudioTests(unittest.TestCase):
                     items.extend(row[field] for row in response.json()['items'])
                 self.assertEqual(items,ordered)
 
-    def test_shortcuts_append_only(self):
+    def test_shortcuts_queue_operations(self):
         from unittest.mock import AsyncMock
         self.legacy()
         client=self.app()
@@ -287,7 +287,7 @@ class StudioTests(unittest.TestCase):
             self.store.execute("INSERT INTO playlist_items VALUES(?,'mix','t',?)",(str(i),i))
         def send(scope,value,revision,**extra):
             return client.post('/api/v1/players/dev/queue',json=dict(
-                operation='append',scope=scope,value=value,revision=revision,**extra))
+                operation=extra.pop('operation','append'),scope=scope,value=value,revision=revision,**extra))
         with patch.object(players,'get'), patch.object(players,'sync',new_callable=AsyncMock):
             self.assertEqual(send('release',release,42,start=True).status_code,422)
             self.assertEqual(send('release',release,42).status_code,200)
@@ -299,6 +299,16 @@ class StudioTests(unittest.TestCase):
             self.store.execute("INSERT INTO unavailable VALUES('t',1)")
             self.assertEqual(send('release',release,46).status_code,422)
             self.assertEqual(self.store.entries('dev')[0],('entry','t'))
+            self.store.execute("DELETE FROM unavailable WHERE track_id='t'")
+            before=self.store.entries('dev')
+            self.assertEqual(send('release',release,46,operation='insert').status_code,200)
+            after=self.store.entries('dev')
+            self.assertEqual(after[0],before[0])
+            self.assertEqual(after[2:],before[1:])
+            self.assertEqual(send('release',release,46,operation='replace').status_code,409)
+            self.assertEqual(send('release',release,47,operation='replace',start=True).status_code,422)
+            self.assertEqual(send('release',release,47,operation='replace').json()['total'],1)
+            self.assertNotEqual(self.store.entries('dev')[0][0],before[0][0])
 
     def test_cancel_before_first_batch_commit(self):
         client=self.app()
