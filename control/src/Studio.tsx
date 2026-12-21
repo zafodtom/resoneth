@@ -128,7 +128,7 @@ export default function Studio(props:Props){
     async function load(){
       const rows:Row[]=[];
       while(valid){
-        const page=await api<Page<Row>>("/studio/catalog?view=releases&album="+albumId+"&limit=100&offset="+rows.length);
+        const page=await api<Page<Row>>("/studio/catalog?"+new URLSearchParams({view:"releases",album:albumId,...(params.genre?{genre:params.genre,sub:params.sub||""}:{}),limit:"100",offset:String(rows.length)}));
         rows.push(...page.items);
         if(!page.items.length||rows.length>=page.total)break;
       }
@@ -136,8 +136,8 @@ export default function Studio(props:Props){
     }
     void load().catch(e=>{if(valid)editionWarn(String(e));});
     return ()=>{valid=false;};
-  },[albumId,refresh]);
-  const genreContext=params.genre?{genre:params.genre,sub:params.sub||""}:{};
+  },[albumId,params.genre,params.sub,refresh]);
+  const genreContext:Record<string,string>=params.genre?{genre:params.genre,sub:params.sub||""}:{};
   const open=(row:Row)=>{
     if(section==="artists")go(initial("albums",row.name,{...genreContext,artist:row.id}),true);
     else if(section==="albums")go(initial("tracks",row.artist+" · "+row.name,{...genreContext,album:row.id,release:row.default_release!}),true);
