@@ -101,3 +101,7 @@
 .s-stream .s-table table{table-layout:fixed;min-width:720px}
 .s-stream .s-table{overflow:visible;border-radius:0}
 .s-stream .s-sort-head{background:none;border:0;padding:0;color:inherit;text-align:left;width:100%}
+
+.s-stream .s-table th,.s-stream .s-table td{box-sizing:border-box;overflow-wrap:anywhere}
+.s-stream-header .s-table{border-bottom:0}
+.s-stream .s-table table{width:100%;min-width:720px}
