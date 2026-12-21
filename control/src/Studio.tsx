@@ -78,7 +78,7 @@ export default function Studio(props:Props){
   const lastState=useRef(false);
   useEffect(()=>{if(lastState.current&&!running)update();lastState.current=!!running;},[running]);
   const {value:genres,error:genreError}=usePolling(useCallback(()=>api<Genre[]>("/studio/genres"),[]),60000,[],refresh);
-  const {value:lists,error:listError}=usePolling(useCallback(()=>api<List[]>("/studio/playlists"),[]),30000,[],refresh);
+  const {value:lists,error:listError}=usePolling(useCallback(()=>api<List[]>("/studio/playlists"),[props.visible]),30000,[],refresh);
   const list=lists.find(l=>l.id===listId);
   const playlist=section==="playlists";
   const history=section==="history";
