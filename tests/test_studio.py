@@ -324,6 +324,29 @@ class StudioTests(unittest.TestCase):
         self.assertIsNone(client.get(API+'album-tip').json())
         self.assertEqual(studio_selection(self.store,body),[])
 
+    def test_save_queue_as_playlist(self):
+        self.legacy()
+        client=self.app()
+        self.store.revise_queue('dev',42,[('a','t'),('b','t')],1,'random',{'shuffle_order':['b','a']})
+        before=self.store.entries('dev')
+        def save(name,revision=43,device='dev'):
+            return client.post(API+'playlists/from-queue',json=dict(name=name,revision=revision,device_id=device))
+        self.assertEqual(save('Old',42).status_code,409)
+        self.assertEqual(save('Unknown',device='missing').status_code,404)
+        self.assertEqual(save(' ').status_code,422)
+        result=save('Saved')
+        self.assertEqual(result.status_code,201)
+        playlist=client.get(API+'playlists/'+result.json()['id']).json()
+        self.assertEqual([x['id'] for x in playlist['items']],['t','t'])
+        self.assertEqual([x['position'] for x in playlist['items']],[0,1])
+        self.assertEqual(save('Saved').status_code,409)
+        self.assertEqual(len(client.get(API+'playlists').json()),1)
+        self.assertEqual(self.store.entries('dev'),before)
+        self.assertEqual(self.store.queue('dev')['revision'],43)
+        self.store.revise_queue('dev',43,[])
+        self.assertEqual(save('Empty',44).status_code,422)
+        self.assertEqual(len(client.get(API+'playlists').json()),1)
+
     def test_random_sample_queue_operations(self):
         from unittest.mock import AsyncMock
         self.legacy()
