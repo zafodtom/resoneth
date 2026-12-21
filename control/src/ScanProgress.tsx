@@ -6,6 +6,8 @@ export function duration(seconds:number){
 }
 export function scanMessage(message:string){
   const translations:Record<string,string>={
+    "Catalog entries retained; no files modified":"Záznamy katalogu zachovány, žádné soubory nebyly změněny.",
+    "Scan interrupted or music root unavailable; existing catalog retained":"Indexace přerušena nebo zdroj hudby není dostupný. Stávající katalog zachován.",
     "Music root is unavailable":"Zdroj hudby není dostupný.",
     "Music source unavailable":"Zdroj hudby není dostupný.",
     "No audio files found":"Nenalezeny žádné zvukové soubory.",
