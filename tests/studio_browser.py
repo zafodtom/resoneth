@@ -21,6 +21,16 @@ def check(page):
         page.locator('aside').get_by_text(name,exact=True).click()
 
     page.locator('.s-stats').wait_for()
+    nav=page.get_by_role('navigation',name='Hlavní navigace')
+    assert nav.get_by_role('link',name='Studio',exact=True).get_attribute('aria-current')=='page'
+    assert nav.locator('svg').count()==2
+    assert page.locator('.top .brand .mark svg').count()==1
+    original=page.viewport_size
+    for width in (320,600,1024,1440):
+        page.set_viewport_size({'width':width,'height':768})
+        assert page.locator('.top').evaluate('el => el.scrollWidth <= el.clientWidth+1')
+        assert nav.evaluate('el => el.getBoundingClientRect().right <= innerWidth')
+    page.set_viewport_size(original)
     assert page.locator('.s-dashboard-summary').count()==2
     assert page.locator('.s-stats button').count()==8
     page.get_by_text('Zdroj hudby není dostupný.',exact=True).wait_for()
@@ -202,6 +212,8 @@ def main(root):
             page.locator('aside').get_by_text('Playlisty',exact=True).click()
             page.get_by_role('link',name='Přehrávač',exact=True).click()
             page.get_by_role('button',name='Uložit frontu jako playlist',exact=True).click()
+            assert page.get_by_role('navigation',name='Hlavní navigace').get_by_role('link',name='Přehrávač',exact=True).get_attribute('aria-current')=='page'
+            page.locator('.top').get_by_role('img',name='Offline',exact=True).wait_for()
             dialog=page.get_by_role('dialog',name='Uložit frontu jako playlist')
             dialog.get_by_label('Název playlistu').fill('Saved queue')
             dialog.get_by_role('button',name='Uložit playlist').click()
