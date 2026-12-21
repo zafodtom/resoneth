@@ -20,6 +20,7 @@ const paths={
   trash:<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>,
   search:<><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/></>,
   wave:<path d="M2 12h3l3-7 4 14 4-14 3 7h3"/>,
+  save:<path d="M5 3h12l4 4v14H3V3h2zm2 0v7h10V3M7 21v-7h10v7"/>,
   list:<path d="M4 5h10M4 10h10M4 15h7M17 12v8m-4-4h8"/>,
 };
 export type IconName=keyof typeof paths;
