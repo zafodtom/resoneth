@@ -301,6 +301,29 @@ class StudioTests(unittest.TestCase):
                 bulk.genre_main=''
                 self.assertCountEqual(studio_selection(self.store,bulk),[chosen['id'],other['id']])
 
+    def test_random_sample_and_album_tip(self):
+        from core.main import studio_selection
+        from core.models import QueueChange
+        client=self.app()
+        for i in range(105):
+            (self.music/f'{i}.flac').touch()
+        self.index()
+        tracks=client.get(API+'catalog',params={'view':'tracks','limit':100}).json()['items']
+        missing=tracks[0]['id']
+        self.store.execute("INSERT INTO unavailable VALUES(?,1)",(missing,))
+        for operation in ('append','insert','replace'):
+            body=QueueChange(revision=0,scope='random_sample',operation=operation)
+            ids=studio_selection(self.store,body)
+            self.assertEqual(len(ids),100)
+            self.assertEqual(len(set(ids)),100)
+            self.assertNotIn(missing,ids)
+        tip=client.get(API+'album-tip').json()
+        self.assertTrue(tip['default_release'])
+        self.assertNotEqual(tip['cover'],missing)
+        self.store.execute("INSERT OR IGNORE INTO unavailable SELECT id,1 FROM tracks")
+        self.assertIsNone(client.get(API+'album-tip').json())
+        self.assertEqual(studio_selection(self.store,body),[])
+
     def test_shortcuts_queue_operations(self):
         from unittest.mock import AsyncMock
         self.legacy()
