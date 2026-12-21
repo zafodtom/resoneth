@@ -117,14 +117,15 @@ def check(page):
     tab('Přehled')
     expect(page.get_by_role('heading',name='Tip na album')).to_be_visible()
     page.wait_for_function("document.querySelectorAll('.s-stats button').length===8")
-    page.wait_for_timeout(500)
+    # Wait for an actual 30-second overview polling response, not a short sleep.
+    with page.expect_response('**/api/v1/studio/overview',timeout=40000):
+        page.wait_for_timeout(31000)
     assert len(tips)==1
     page.get_by_role('link',name='Přehrávač',exact=True).click()
     with page.expect_response('**/api/v1/studio/album-tip'):
         page.get_by_role('link',name='Studio',exact=True).click()
     assert len(tips)==2
     page.unroute('**/api/v1/studio/album-tip')
-    hit('Zrušit výběr')
     tab('Žánry')
     hit('Struktura')
     page.get_by_placeholder('Hlavní žánr').fill('Music')
