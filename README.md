@@ -10,4 +10,4 @@ Version 0.2.0: [Core and Player setup](docs/CORE_PLAYER.md). Single-player NAS i
 
 Development 0.2.1: [combined acceptance and MPD experiment](docs/ACCEPTANCE_0.2.1.md). Not yet released.
 
-Development prototype [0.3.0-alpha.3 · Library & Studio](docs/STUDIO_0.3.md). SQLite v3 migration on first start. Test with an isolated database copy only. / První spuštění migruje databázi, testovat na oddělené kopii.
+Development prototype [0.3.0-alpha.4 · Library & Studio](docs/STUDIO_0.3.md). SQLite v3 (unchanged from alpha.3; older databases migrate on first start). Test with an isolated database copy only. / První spuštění migruje databázi, testovat na oddělené kopii.
