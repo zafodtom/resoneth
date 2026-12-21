@@ -1,6 +1,8 @@
 import React,{useEffect,useState,useCallback} from "react";
 import {api,type Player} from "./api";
 import {usePolling,type Action} from "./ui";
+export const storageLabel=(value:string)=>({mounted:"Hudba připojena",unmounted:"Hudba nepřipojena",missing:"Hudba nedostupná",error:"Chyba úložiště",unknown:"Stav úložiště neznámý"} as Record<string,string>)[value]||value;
+export const audioLabel=(value:string)=>({closed:"Audio v klidu",open:"Audio aktivní",playing:"Přehrává",error:"Chyba audia",unknown:"Stav audia neznámý"} as Record<string,string>)[value]||value;
 export function Devices({run,busy,players}:{run:Action;busy:boolean;players:Player[]}){
   const [code,setCode]=useState("");const [expires,setExpires]=useState(0);const [analytics,setAnalytics]=useState(false);
   useEffect(()=>{api<{enabled:boolean}>("/analytics").then(s=>setAnalytics(s.enabled)).catch(()=>{});},[]);
@@ -15,7 +17,7 @@ export function Devices({run,busy,players}:{run:Action;busy:boolean;players:Play
 <span className={"dot "+(p.online?"online":"")}/>
 <b>{p.name}
 </b>
-<span>{p.online?p.mpd==="ok"?"Připojeno":"MPD nedostupné":"Offline"}{p.online&&<small> · {p.storage} · {p.audio}</small>}
+<span>{p.online?p.mpd==="ok"?"Připojeno":"MPD nedostupné":"Odpojeno"}{p.online&&<small> · {storageLabel(p.storage)} · {audioLabel(p.audio)}</small>}
 </span>
 </div>)}<button disabled={busy} className="primary" onClick={()=>run("device.pair_code",async()=>{const r=await api<{code:string;expires_in:number}>("/players/pairing-code","POST");setCode(r.code);setExpires(Date.now()+r.expires_in*1000);})}>Vytvořit párovací kód</button>{code&&<div className="pair-code">
 <strong>{code}
