@@ -6,6 +6,7 @@ import {ScanProgress,duration} from "./ScanProgress";
 import {usePolling,type Action} from "./ui";
 import {Devices} from "./Devices";
 import {Icon} from "./Icon";
+import {createPortal} from "react-dom";
 import "./studio.css";
 
 const sections = {home:"Přehled",artists:"Interpreti",albums:"Alba",releases:"Vydání",tracks:"Skladby",
@@ -105,14 +106,7 @@ export default function Studio(props:Props){
       say("Fronta aktualizována · "+selected.name+" · "+next.total+" skl.");
     });
   };
-  const add=(name:string,fn:(operation:string)=>void,disabled=false)=><select className="s-add"
-    disabled={busy||!selected?.online||disabled} aria-label={"Fronta · "+name} value=""
-    onChange={e=>{if(e.target.value)fn(e.target.value);}}>
-    <option value="" disabled>Fronta</option>
-    <option value="append">Přidat do fronty</option>
-    <option value="insert">Přehrát jako další</option>
-    <option value="replace">Vyčistit frontu a přidat</option>
-  </select>;
+  const add=(name:string,fn:(operation:string)=>void,disabled=false)=><QueueMenu name={name} onChoose={fn} disabled={busy||!selected?.online||disabled}/>;
   const queueRow=(row:Row)=>add(row.name,operation=>{
     if(section==="artists")enqueue("catalog_artist",row.id,{},operation);
     else if(section==="albums")enqueue("release",row.default_release!,{},operation);
@@ -295,4 +289,22 @@ export default function Studio(props:Props){
 function summary(r:Row){
   return [r.folder,r.year,r.edition,r.n+" skl.",r.editions!>1&&r.editions+" vyd.",r.discs!>1&&r.discs+" disků",
     !!r.compilation&&"Kompilace",!!r.soundtrack&&"Soundtrack",!!r.tag_conflict&&"Rozpor roku nebo edice",r.dr_conflict?"Rozpor DR":r.album_dr&&dr(r.album_dr)].filter(Boolean).join(" · ");
+}
+
+function QueueMenu({name,onChoose,disabled}:{name:string;onChoose:(operation:string)=>void;disabled:boolean}){
+  const trigger=useRef<HTMLButtonElement>(null);
+  const menu=useRef<HTMLDivElement>(null);
+  const [pos,setPos]=useState<{left:number;top:number}|null>(null);
+  useEffect(()=>{
+    if(!pos)return;
+    menu.current?.querySelector("button")?.focus();
+    const close=()=>setPos(null);
+    const outside=(e:PointerEvent)=>{if(!menu.current?.contains(e.target as Node)&&!trigger.current?.contains(e.target as Node))close();};
+    const key=(e:KeyboardEvent)=>{if(e.key==="Escape"){close();trigger.current?.focus();}};
+    document.addEventListener("pointerdown",outside);document.addEventListener("keydown",key);
+    window.addEventListener("resize",close);window.addEventListener("scroll",close,true);
+    return ()=>{document.removeEventListener("pointerdown",outside);document.removeEventListener("keydown",key);window.removeEventListener("resize",close);window.removeEventListener("scroll",close,true);};
+  },[pos]);
+  return <><button ref={trigger} className="s-add" disabled={disabled} aria-label={"Fronta · "+name} title="Operace fronty" aria-expanded={!!pos} onClick={()=>{const r=trigger.current!.getBoundingClientRect();setPos(pos?null:{left:Math.max(8,Math.min(r.right-240,innerWidth-248)),top:Math.max(8,Math.min(r.bottom+4,innerHeight-150))});}}><Icon name="list"/></button>
+    {pos&&!disabled&&createPortal(<div ref={menu} className="s-queue-menu" style={pos} role="group" aria-label="Operace fronty">{[["append","Přidat do fronty"],["insert","Přehrát jako další"],["replace","Vyčistit frontu a přidat"]].map(([value,label])=><button key={value} onClick={()=>{setPos(null);trigger.current?.focus();onChoose(value);}}>{label}</button>)}</div>,document.body)}</>;
 }
