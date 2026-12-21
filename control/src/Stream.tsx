@@ -37,7 +37,7 @@ function Batch<T>({url,index,mark,render,loaded}:{
   useLayoutEffect(()=>{
     if(!data)return;
     const target=element.current!;
-    const measure=()=>{mark.heights[index]=target.offsetHeight;};
+    const measure=()=>{if(target.offsetHeight>0)mark.heights[index]=target.offsetHeight;};
     measure();
     const observer=new ResizeObserver(measure);
     observer.observe(target);
@@ -55,10 +55,10 @@ export function Stream<T>({url,mark,render,header}:{
   const [pages,setPages]=useState(Math.max(1,mark.heights.length));
   const [total,setTotal]=useState<number>();
   const root=useRef<HTMLDivElement>(null);
-  useLayoutEffect(()=>{root.current!.scrollTop=mark.scroll;},[mark]);
+  useLayoutEffect(()=>{const el=root.current!;el.scrollTop=mark.scroll;let hidden=false;const observer=new ResizeObserver(()=>{if(!el.clientHeight){hidden=true;return;}if(hidden){hidden=false;el.scrollTop=mark.scroll;}});observer.observe(el);return ()=>observer.disconnect();},[mark]);
   return <>
     <small>{total===undefined?"Načítám…":"Celkem "+total.toLocaleString("cs-CZ")}</small>
-    <div className="s-stream" ref={root} onScroll={e=>mark.scroll=e.currentTarget.scrollTop}>
+    <div className="s-stream" ref={root} onScroll={e=>{if(e.currentTarget.clientHeight)mark.scroll=e.currentTarget.scrollTop;}}>
       {header&&<div className="s-stream-header">{header}</div>}
       {Array.from({length:pages},(_,i)=><Batch key={i} index={i} url={url} mark={mark} render={render}
         loaded={page=>{
