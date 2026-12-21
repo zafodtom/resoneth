@@ -1,0 +1,29 @@
+[Unit]
+Description=Resoneth Sokar Cog DRM kiosk
+Wants=resoneth-touch.service
+After=resoneth-touch.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=resoneth-touch
+Group=resoneth-touch
+SupplementaryGroups=video render input
+RuntimeDirectory=resoneth-kiosk
+RuntimeDirectoryMode=0700
+StateDirectory=resoneth-kiosk
+StateDirectoryMode=0700
+Environment=XDG_RUNTIME_DIR=/run/resoneth-kiosk
+Environment=HOME=/var/lib/resoneth-kiosk
+ExecStartPre=/usr/bin/python3 -EsB /opt/resoneth-touch/wait_http.py
+ExecStart=/usr/bin/dbus-run-session -- /usr/bin/cog --platform=drm --webprocess-failure=restart http://127.0.0.1:8765/
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

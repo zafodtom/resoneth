@@ -1,0 +1,23 @@
+[Unit]
+Description=Resoneth local touch HTTP server
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=resoneth-touch
+Group=resoneth-touch
+WorkingDirectory=/opt/resoneth-touch
+ExecStart=/usr/bin/python3 -EsB -m resoneth_touch --port 8765
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+RestrictAddressFamilies=AF_UNIX AF_INET
+CapabilityBoundingSet=
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
