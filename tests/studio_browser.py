@@ -93,7 +93,37 @@ def check(page):
     page.keyboard.press('Escape')
     expect(menu).to_have_count(0)
     expect(trigger).to_be_focused()
+    requests=[]
+    def queue_fixture(route):
+        if route.request.method=='POST':
+            requests.append(route.request.post_data_json)
+        route.fulfill(json={'revision':1,'cursor':0,'total':100,'items':[],'mode':'sequential'})
+    page.route('**/api/v1/players/fixture/queue*',queue_fixture)
+    tab('Výběr hudby')
+    for operation,label in [('append','Přidat do fronty'),('insert','Přehrát jako další'),('replace','Vyčistit a přidat')]:
+        page.get_by_role('button',name='Fronta · Náhodný výběr',exact=True).click()
+        with page.expect_response(lambda response: '/fixture/queue' in response.url and response.request.method=='POST'):
+            hit(label)
+        expect(page.get_by_text('Fronta aktualizována · Fixture · 100 skl.',exact=True)).to_be_visible()
+        assert requests[-1]['scope']=='random_sample' and requests[-1]['operation']==operation
+        assert not requests[-1].get('start',False)
+    page.unroute('**/api/v1/players/fixture/queue*')
     page.unroute('**/api/v1/players')
+    tips=[]
+    def tip_fixture(route):
+        tips.append(1)
+        route.continue_()
+    page.route('**/api/v1/studio/album-tip',tip_fixture)
+    tab('Přehled')
+    expect(page.get_by_role('heading',name='Tip na album')).to_be_visible()
+    page.wait_for_function("document.querySelectorAll('.s-stats button').length===8")
+    page.wait_for_timeout(500)
+    assert len(tips)==1
+    page.get_by_role('link',name='Přehrávač',exact=True).click()
+    with page.expect_response('**/api/v1/studio/album-tip'):
+        page.get_by_role('link',name='Studio',exact=True).click()
+    assert len(tips)==2
+    page.unroute('**/api/v1/studio/album-tip')
     hit('Zrušit výběr')
     tab('Žánry')
     hit('Struktura')
