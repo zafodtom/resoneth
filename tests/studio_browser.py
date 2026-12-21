@@ -33,6 +33,9 @@ def check(page):
     page.locator('.s-title').first.click()
     hit('Líbí')
     page.locator('.s-detail [aria-pressed=true]').wait_for()
+    assert page.get_by_role('button',name='Kopírovat cestu').count()==0
+    assert page.locator('.s-detail-summary .s-cover').count()==1
+    assert page.locator('.s-detail').evaluate('el => el.getBoundingClientRect().width <= innerWidth')
     hit('Přidat do playlistu')
     page.get_by_text('Přidáno do playlistu Selection').wait_for()
     hit('Zavřít')
