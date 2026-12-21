@@ -245,7 +245,7 @@ export default function Studio(props:Props){
       {url&&<Stream<Row> key={url+":"+refresh+":"+grid} url={url} mark={loc.mark} header={!grid?<div className="s-table"><table><thead><tr>{!grouped&&!playlist&&<th>{sortHead("disc","#")}</th>}<th>{sortHead("name",grouped?"Název":"Skladba")}</th><th>{sortHead("artist","Interpret")}</th><th>{grouped?sortHead("count","Obsah"):history?sortHead("recent","Poslech"):sortHead("album","Album")}</th><th>{sortHead("duration","Délka")}</th><th>{playlist?"Pořadí":grouped?"":sortHead("codec","Formát")}</th>{!grouped&&!playlist&&<th>{sortHead("dr","DR")}</th>}<th>Fronta</th></tr></thead></table></div>:undefined} render={data=><>
         {!data.total?<p className="muted">Žádné položky.</p>:grid?<div className="s-tiles">
           {data.items.map(r=><article key={r.id}><button onClick={()=>open(r)}>
-            {r.covers?<span className="s-mosaic">{r.covers.split(",").map(id=><React.Fragment key={id}>{cover(id)}</React.Fragment>)}</span>:r.cover?cover(r.cover):<span className="s-initial">{r.name[0]}</span>}
+            {r.covers?<span className={"s-mosaic s-mosaic-"+r.covers.split(",").length}>{r.covers.split(",").map(id=><React.Fragment key={id}>{cover(id)}</React.Fragment>)}</span>:r.cover?cover(r.cover):<span className="s-initial">{r.name[0]}</span>}
             <b>{r.name}</b>{r.cover&&<small>{r.artist}</small>}<small>{summary(r)}</small>
           </button>{queueRow(r)}</article>)}
         </div>:<div className="s-table"><table>
@@ -267,7 +267,7 @@ export default function Studio(props:Props){
       </>}/>}
       {detail&&<section className="panel studio-panel s-detail" role="region" aria-label="Detail skladby">
         <div className="s-tools"><h2>{detail.title}</h2><button onClick={()=>show(null)}><Icon name="close"/> Zavřít</button></div>
-        {cover(detail.id)}<p>{detail.artist} · {detail.album} · {detail.year} {detail.edition}</p>
+        <div className="s-detail-summary">{cover(detail.id)}<p>{detail.artist} · {detail.album} · {detail.year} {detail.edition}</p></div>
         <div className="s-tools">{[1,-1].map(value=><button key={value} disabled={busy} aria-pressed={detail.preference===value}
           onClick={()=>{const preference=detail.preference===value?0:value;void act("studio.rate",async()=>{
             await api("/tracks/"+detail.id+"/preference","PUT",{value:preference});show({...detail,preference});
@@ -283,16 +283,6 @@ export default function Studio(props:Props){
           "Délka":clock(detail.duration),"Soubor":detail.path,"Velikost":num(detail.size/1e6)+" MB","Kontrola":detail.issues,
           "Poslech":detail.events+"× · "+duration(detail.listened),"Naposledy":detail.last&&date(detail.last)
         }).map(([k,v])=><React.Fragment key={k}><dt>{k}</dt><dd>{v||"—"}</dd></React.Fragment>)}</dl>
-        <button onClick={()=>void run("studio.copy",async()=>{
-          try{await navigator.clipboard.writeText(detail.path);}
-          catch{
-            const field=document.createElement("textarea");
-            field.value=detail.path;document.body.append(field);field.select();
-            try{if(!document.execCommand("copy"))throw Error("Zkopírujte cestu ručně z pole Soubor.");}
-            finally{field.remove();}
-          }
-          say("Cesta zkopírována");
-        })}>Kopírovat cestu</button>
         {message&&<small>{message}</small>}
         <details><summary>Původní tagy</summary>{detail.raw_tags?<dl>{Object.entries(detail.raw_tags).map(([k,v])=>
           <React.Fragment key={k}><dt>{k}</dt><dd>{v||"—"}</dd></React.Fragment>)}</dl>:<p>Pro doplnění spusťte úplnou indexaci.</p>}</details>
