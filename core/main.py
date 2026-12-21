@@ -20,10 +20,12 @@ from protocol.messages import media_path, MAX_QUEUE, VERSION
 APP_VERSION="0.3.0-alpha.3"
 def studio_selection(store,body):
     """Expand a Studio shortcut using one read snapshot, retaining playlist duplicates."""
-    if body.operation not in ('append','insert','replace') or body.start or body.mode!='sequential' or not body.value:
+    if body.operation not in ('append','insert','replace') or body.start or body.mode!='sequential' or (not body.value and body.scope!='random_sample'):
         raise HTTPException(422,'Neplatná operace fronty z katalogu')
     with store.connect() as c:
         c.execute('BEGIN')
+        if body.scope=='random_sample':
+            return [r[0] for r in c.execute('SELECT id FROM tracks WHERE id NOT IN (SELECT track_id FROM unavailable) ORDER BY random() LIMIT 100')]
         if body.scope=='playlist':
             row=c.execute('SELECT revision FROM playlists WHERE id=?',(body.value,)).fetchone()
             if not row or body.playlist_revision!=row[0]:
@@ -297,7 +299,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
                     raise HTTPException(409,"Cannot move current or completed entries")
             else:
                 ids=body.track_ids
-                if body.scope in ("catalog_artist","release","mapped_genre","playlist"):
+                if body.scope in ("catalog_artist","release","mapped_genre","playlist","random_sample"):
                     ids=await asyncio.to_thread(studio_selection,store,body)
                 elif body.scope!="selection":
                     where=["t.id NOT IN (SELECT track_id FROM unavailable)"]; args=[]
