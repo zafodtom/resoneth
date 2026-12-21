@@ -1,0 +1,19 @@
+[Unit]
+Description=Resoneth Sokar opt-in DSI touch bridge
+Before=resoneth-kiosk.service
+[Service]
+Type=simple
+ExecStartPre=/usr/sbin/modprobe i2c-dev
+ExecStartPre=/usr/sbin/modprobe uinput
+ExecStart=/usr/bin/python3 -EsB /opt/resoneth-touch-input/input_bridge.py --bus 10
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+DevicePolicy=closed
+DeviceAllow=/dev/i2c-10 rw
+DeviceAllow=/dev/uinput rw
+[Install]
+WantedBy=multi-user.target
