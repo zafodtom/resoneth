@@ -336,8 +336,8 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(save('Unknown',device='missing').status_code,404)
         self.assertEqual(save(' ').status_code,422)
         self.store.execute("CREATE TRIGGER fail_playlist_item BEFORE INSERT ON playlist_items WHEN NEW.position=1 BEGIN SELECT RAISE(ABORT,'test rollback'); END")
-        with self.assertRaises(sqlite3.IntegrityError):
-            save('Rollback')
+        self.assertEqual(save('Rollback').status_code,503)
+        self.assertEqual(self.store.one('SELECT count(*) n FROM playlist_items')['n'],0)
         self.assertEqual(client.get(API+'playlists').json(),[])
         self.store.execute('DROP TRIGGER fail_playlist_item')
         result=save('Saved')
