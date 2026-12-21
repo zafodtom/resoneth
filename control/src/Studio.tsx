@@ -226,10 +226,11 @@ export default function Studio(props:Props){
         <select aria-label="Formát" value={params.codec||""} onChange={e=>filter("codec",e.target.value)}>
           <option value="">Formáty</option>{info?.formats.map(f=><option key={f.codec}>{f.codec}</option>)}
         </select>
-        <select aria-label="Řadit podle" value={sort} onChange={e=>filter("sort",e.target.value)}>
+        {grid&&<><select aria-label="Řadit podle" value={sort} onChange={e=>filter("sort",e.target.value)}>
           {Object.entries(sortOptions).map(([v,n])=><option key={v} value={v}>{n}</option>)}
         </select>
         <button aria-label="Otočit řazení" onClick={()=>filter("desc",desc==="true"?"false":"true")}><Icon name={desc==="true"?"down":"up"}/></button>
+        </>}
         {grouped&&<button onClick={()=>{localStorage.setItem("studio.layout",tiles?"list":"tiles");setTiles(!tiles);}}><Icon name={tiles?"rows":"grid"}/> {tiles?"Seznam":"Dlaždice"}</button>}
       </div>}
       {url&&!playlist&&<div className="s-alpha">{["","#",..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map(k=>
