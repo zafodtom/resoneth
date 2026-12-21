@@ -94,24 +94,29 @@ export default function Studio(props:Props){
       if(action==="delete")choose("");
     },action==="append"?"Přidáno do playlistu "+target.name:"Playlist aktualizován");
   };
-  const enqueue=(scope:string,value:string,extra:Record<string,unknown>={})=>{
+  const enqueue=(scope:string,value:string,extra:Record<string,unknown>={},operation="append")=>{
     if(!selected)return;
     void run("studio.enqueue",async()=>{
       say("");
       const path=endpoint(selected.id)+"/queue";
       const q=await api<Queue>(path+"?limit=1");
-      const next=await api<Queue>(path,"POST",{revision:q.revision,operation:"append",scope,value,...extra});
-      say("Přidáno do fronty · "+selected.name+" · "+(next.total-q.total)+" skl.");
+      const next=await api<Queue>(path,"POST",{revision:q.revision,operation,scope,value,...extra});
+      say("Fronta aktualizována · "+selected.name+" · "+next.total+" skl.");
     });
   };
-  const add=(name:string,fn:()=>void,disabled=false)=><button className="s-add"
-    disabled={busy||!selected?.online||disabled} aria-label={"Přidat do fronty · "+name}
-    title={!selected?.online?"Vyberte online přehrávač":"Přidat do fronty · "+name} onClick={fn}><Icon name="list"/></button>;
-  const queueRow=(row:Row)=>add(row.name,()=>{
-    if(section==="artists")enqueue("catalog_artist",row.id);
-    else if(section==="albums")enqueue("release",row.default_release!);
-    else if(section==="releases")enqueue("release",row.id);
-    else enqueue("selection","",{track_ids:[row.id]});
+  const add=(name:string,fn:(operation:string)=>void,disabled=false)=><select className="s-add"
+    disabled={busy||!selected?.online||disabled} aria-label={"Fronta · "+name} value=""
+    onChange={e=>{if(e.target.value)fn(e.target.value);}}>
+    <option value="" disabled>Fronta</option>
+    <option value="append">Přidat do fronty</option>
+    <option value="insert">Přehrát jako další</option>
+    <option value="replace">Vyčistit frontu a přidat</option>
+  </select>;
+  const queueRow=(row:Row)=>add(row.name,operation=>{
+    if(section==="artists")enqueue("catalog_artist",row.id,{},operation);
+    else if(section==="albums")enqueue("release",row.default_release!,{},operation);
+    else if(section==="releases")enqueue("release",row.id,{},operation);
+    else enqueue("selection","",{track_ids:[row.id]},operation);
   },!!row.since);
   const albumId=params.album;
   const [editions,setEditions]=useState<Row[]>([]);
@@ -159,7 +164,7 @@ export default function Studio(props:Props){
       {label&&<div className="s-tools"><h2>{label}</h2>
         {albumId&&editions.length>1&&<select aria-label="Vydání alba" value={params.release} onChange={e=>filter("release",e.target.value)}>
           {editions.map(r=><option key={r.id} value={r.id}>{summary(r)}</option>)}</select>}
-        {params.release&&add("Vydání",()=>enqueue("release",params.release))}
+        {params.release&&add("Vydání",operation=>enqueue("release",params.release,{},operation))}
       </div>}
       {editionError&&<p role="alert">{editionError}</p>}
       {error&&<p role="alert">{error}</p>}
@@ -198,13 +203,13 @@ export default function Studio(props:Props){
       </>}
       {section==="genres"&&<Genres genres={genres} refresh={refresh} busy={busy} save={act}
         open={g=>go(initial("tracks",undefined,{genre:g.main,sub:g.sub}),true)}
-        queue={g=>add(title(g),()=>enqueue("mapped_genre",g.main,{sub:g.sub}))}/>}
+        queue={g=>add(title(g),operation=>enqueue("mapped_genre",g.main,{sub:g.sub},operation))}/>}
       {playlist&&<>
         <form className="s-tools" onSubmit={e=>{e.preventDefault();void act("playlist.create",async()=>{
           const res=await api<{id:string}>("/studio/playlists","POST",{name:newName});choose(res.id);nameList("");setLoc(initial("playlists"));
         });}}><input required maxLength={100} placeholder="Nový playlist" aria-label="Nový playlist" value={newName} onChange={e=>nameList(e.target.value)}/><button disabled={busy}>Vytvořit</button></form>
         <div className="s-tools">{listSelect}{list&&<>
-          <button disabled={busy||!selected?.online||!list.n} onClick={()=>enqueue("playlist",list.id,{playlist_revision:list.revision})}><Icon name="list"/> Přidat do fronty</button>
+          {add(list.name,operation=>enqueue("playlist",list.id,{playlist_revision:list.revision},operation),!list.n)}
           <button disabled={busy} onClick={()=>{const name=prompt("Název playlistu",list.name);if(name)changeList("rename",name);}}>Přejmenovat</button>
           <button disabled={busy} onClick={()=>{if(confirm("Smazat playlist „"+list.name+"“?"))changeList("delete");}}>Smazat playlist</button></>}</div>
         <small>Skladby přidáte z jejich detailu v katalogu.</small>
@@ -265,7 +270,7 @@ export default function Studio(props:Props){
           onClick={()=>{const preference=detail.preference===value?0:value;void act("studio.rate",async()=>{
             await api("/tracks/"+detail.id+"/preference","PUT",{value:preference});show({...detail,preference});
           });}}><Icon name={value===1?"like":"dislike"}/> {value===1?"Líbí":"Nelíbí"}</button>)}
-          <button disabled={busy||!selected?.online||!!detail.since} onClick={()=>enqueue("selection","",{track_ids:[detail.id]})}><Icon name="list"/> {detail.since?"Nedostupné":"Do fronty"}</button>
+          {add(detail.title,operation=>enqueue("selection","",{track_ids:[detail.id]},operation),!!detail.since)}
           {!playlist&&<>{listSelect}<button disabled={busy||!list} onClick={()=>changeList("append",detail.id)}>Přidat do playlistu</button></>}
         </div>
         <dl>{Object.entries({
