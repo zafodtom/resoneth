@@ -295,6 +295,11 @@ class StudioTests(unittest.TestCase):
             for operation in ('append','insert','replace'):
                 body=QueueChange(revision=0,scope=scope,value=value,operation=operation,genre_main='Pop')
                 self.assertEqual(studio_selection(self.store,body),[chosen['id']])
+                values=[chosen['release_id'],other['release_id']] if scope=='release' else ['A','B','Various Artists']
+                bulk=QueueChange(revision=0,scope=scope,value=value,values=values+values,operation=operation,genre_main='Pop')
+                self.assertEqual(studio_selection(self.store,bulk),[chosen['id']])
+                bulk.genre_main=''
+                self.assertCountEqual(studio_selection(self.store,bulk),[chosen['id'],other['id']])
 
     def test_shortcuts_queue_operations(self):
         from unittest.mock import AsyncMock
@@ -312,7 +317,7 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(send('release',release,42,start=True).status_code,422)
             self.assertEqual(send('release',release,42).status_code,200)
             self.assertEqual(send('release',release,42).status_code,409)
-            self.assertEqual(send('catalog_artist','Band',43).status_code,200)
+            self.assertEqual(send('catalog_artist','Band',43,values=['Band','Band']).status_code,200)
             self.assertEqual(send('mapped_genre','Rock',44).status_code,200)
             self.assertEqual(send('playlist','mix',45,playlist_revision=6).status_code,409)
             self.assertEqual(send('playlist','mix',45,playlist_revision=7).json()['total'],6)
@@ -321,13 +326,13 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(self.store.entries('dev')[0],('entry','t'))
             self.store.execute("DELETE FROM unavailable WHERE track_id='t'")
             before=self.store.entries('dev')
-            self.assertEqual(send('release',release,46,operation='insert').status_code,200)
+            self.assertEqual(send('release',release,46,operation='insert',values=[release,release]).status_code,200)
             after=self.store.entries('dev')
             self.assertEqual(after[0],before[0])
             self.assertEqual(after[2:],before[1:])
             self.assertEqual(send('release',release,46,operation='replace').status_code,409)
             self.assertEqual(send('release',release,47,operation='replace',start=True).status_code,422)
-            self.assertEqual(send('release',release,47,operation='replace').json()['total'],1)
+            self.assertEqual(send('release',release,47,operation='replace',values=[release,release]).json()['total'],1)
             self.assertNotEqual(self.store.entries('dev')[0][0],before[0][0])
 
     def test_cancel_before_first_batch_commit(self):
