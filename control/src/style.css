@@ -226,3 +226,8 @@ h2{font-size:20px;font-weight:550;line-height:1.3}
 .top .zone select option{background:#25272a;color:#eee}
 @media(max-width:760px){.top{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 14px;padding:10px 3vw}.top nav{grid-column:1/-1;grid-row:2;justify-self:stretch}.top nav a{flex:1}.top .zone{grid-column:2;grid-row:1}.top .zone select{width:150px}}
 @media(max-width:380px){.top .brand{gap:6px;font-size:19px}.top .brand small{font-size:8px;letter-spacing:1px}.top .mark{width:34px;height:34px;flex:none}.top .zone{padding:5px;gap:5px}.top .zone select{width:100px}.top nav a{padding:8px 10px}}
+
+.playback .panel-head>.queue-save-button{width:32px;height:32px;padding:6px;flex:none;display:grid;place-items:center}
+.queue-toast{position:fixed;right:16px;bottom:16px;z-index:6;max-width:calc(100vw - 32px);display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--panel);box-shadow:0 8px 24px #0008;overflow-wrap:anywhere}
+.queue-toast>.icon{color:#60bf92;flex:none}.queue-toast button{padding:4px;flex:none}
+.queue-save-error{color:#ff9696;margin:0}.dialog input[aria-invalid=true]{border-color:#dc5353}
