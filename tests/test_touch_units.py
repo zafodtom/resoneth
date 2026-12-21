@@ -30,3 +30,8 @@ class TouchUnitsTest(unittest.TestCase):
         self.assertIn("--platform=drm", unit["Service"]["ExecStart"])
         self.assertIn("127.0.0.1:8765", unit["Service"]["ExecStart"])
         self.assertNotIn("audio", unit["Service"]["SupplementaryGroups"].split())
+
+    def test_kiosk_bounded_shutdown(self):
+        service = self.unit("resoneth-kiosk.service")["Service"]
+        self.assertEqual(service["TimeoutStopSec"], "5s")
+        self.assertEqual(service["KillMode"], "control-group")
