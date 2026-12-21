@@ -106,6 +106,12 @@ class StudioTests(unittest.TestCase):
         self.assertIsNone(disc['album_dr'])
         track = page(release=disc['id'],sort='disc',limit=1,offset=1)['items'][0]
         self.assertEqual(track['disc'],2)
+        for sort in ('album','codec','dr','artist','name','duration','disc'):
+            for desc in (False, True):
+                rows = page(sort=sort,desc=desc)['items']
+                self.assertEqual(len(rows),3)
+                self.assertEqual(len({row['id'] for row in rows}),3)
+                self.assertEqual(page(sort=sort,desc=desc,limit=1,offset=1)['items'][0]['id'],rows[1]['id'])
         self.assertEqual(page(status='issues')['total'],3)
         self.assertEqual(c.put(API+'genres',json={'alias':'Art Rock','main':'Rock','sub':'Art'}).status_code,200)
         self.assertEqual(page(genre='Rock')['total'],3)
