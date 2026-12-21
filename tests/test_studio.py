@@ -253,6 +253,23 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(catalog(genre='Rock')['total'],0)
         self.assertEqual(catalog(genre='Pop')['total'],3)
 
+    def test_catalog_accent_insensitive_order(self):
+        client = self.app()
+        names = ['Myrkur', 'Münchner', 'Mňága a Žďorp', 'Mr & Mrs Cello']
+        for name in names:
+            (self.music/(name+'.flac')).touch()
+        self.index()
+        expected = ['Mňága a Žďorp', 'Mr & Mrs Cello', 'Münchner', 'Myrkur']
+        for desc in (False, True):
+            ordered = expected[::-1] if desc else expected
+            for view, sort, field in [('artists','name','name'), ('tracks','artist','artist')]:
+                items = []
+                for offset in (0, 2):
+                    response = client.get(API+'catalog', params=dict(view=view,sort=sort,desc=desc,limit=2,offset=offset))
+                    self.assertEqual(response.status_code,200)
+                    items.extend(row[field] for row in response.json()['items'])
+                self.assertEqual(items,ordered)
+
     def test_shortcuts_append_only(self):
         from unittest.mock import AsyncMock
         self.legacy()
