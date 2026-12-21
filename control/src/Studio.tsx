@@ -177,12 +177,12 @@ export default function Studio(props:Props){
           ["Kontrola tagů",info.problems,"tracks","issues"],["Nedostupné",info.missing,"tracks","missing"]
         ] as [string,number,Section,string?][]).map(([title,n,k,status])=>
           <button key={title} onClick={()=>go(initial(k,undefined,status?{status}:{}),true)}><strong>{num(n)}</strong>{title}</button>)}</div>
-        <section className="panel studio-panel"><h2>{duration(info.seconds)} hudby</h2>
+        <section className="panel studio-panel s-dashboard-summary"><h2>{duration(info.seconds)} hudby</h2>
           <div className="s-tools">{info.formats.map(f=><button key={f.codec} onClick={()=>go(initial("tracks",undefined,{codec:f.codec}),true)}>{f.codec} · {num(f.n)}</button>)}</div>
-          <button onClick={()=>go(initial("history"),true)}>Poslech · {num(info.events)} událostí · {duration(info.listened)}</button>
-          <button onClick={()=>go(initial("devices"),true)}>Zařízení online · {props.players.filter(p=>p.online).length} / {props.players.length}</button>
+          <div className="s-tools"><button onClick={()=>go(initial("history"),true)}>Poslech · {num(info.events)} událostí · {duration(info.listened)}</button>
+          <button onClick={()=>go(initial("devices"),true)}>Zařízení online · {props.players.filter(p=>p.online).length} / {props.players.length}</button></div>
         </section>
-        <section className="panel studio-panel"><h2>Poslední indexace</h2>{scan}</section>
+        <section className="panel studio-panel s-dashboard-summary"><h2>Poslední indexace</h2>{scan}</section>
       </>}
       {section==="devices"&&<Devices {...props}/>}
       {section==="jobs"&&<>
