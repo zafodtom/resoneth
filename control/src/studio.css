@@ -145,3 +145,9 @@
 .s-add{width:32px;height:32px;flex:none;padding:5px}
 .s-queue-menu{position:fixed;z-index:1000;width:min(240px,calc(100vw - 16px));box-sizing:border-box;padding:4px;background:var(--panel,#1c1e20);border:1px solid var(--line,#444);border-radius:8px;box-shadow:0 6px 24px #0008;display:flex;flex-direction:column;gap:3px}
 .s-queue-menu button{text-align:left;padding:9px 10px;white-space:normal}
+
+.s-album-tip{display:flex;align-items:center;gap:12px;min-width:0}
+.s-album-tip .s-cover{width:76px;flex:0 0 76px;margin:0}
+.s-album-tip .s-tip-title{flex:1;min-width:0;text-align:left;display:grid;gap:4px;background:transparent;border:0;padding:6px;overflow-wrap:anywhere}
+.s-tip-title small{color:var(--muted)}
+.s-album-tip .s-add{flex:none}
