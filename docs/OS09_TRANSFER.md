@@ -7,16 +7,15 @@ frontu ještě před ověřením MPD a zastavil zdroj před potvrzením pozice n
 Při přenosu pauzy Agent ukládal pozici, ale vracel stav Stop.
 
 ## Přehrávač a API
-Vyberte online cíl a stiskněte Přesunout. Cíl musí být zastaven a synchronizován.
-U neprázdné fronty web vyžádá potvrzení nahrazení s názvem cíle a počtem skladeb.
+Vyberte online cíl a stiskněte Přesunout. Cíl musí být online a synchronizován; může hrát, být pozastavený nebo zastavený.
+Přesun nahradí cílovou frontu bez potvrzení.
 Chcete-li starou frontu uchovat i po úspěchu, uložte ji předem jako playlist.
-Zdroj si ponechá svou frontu. Po úspěchu je zastavený, web zůstane na zdroji.
+Zdroj si ponechá svou frontu. Po úspěchu je zastavený, web se přepne na cíl.
 Oba přehrávače mají samostatná ID položek včetně duplicit a stejné pořadí,
 kurzor, režim a původní pořadí pro vypnutí shuffle. Nejde o synchronizovaný poslech.
 
 POST /api/v1/players/{key}/transfer vyžaduje target_id, source_revision,
-target_revision, entry_id a state (play nebo pause). replace_target je standardně
-false. Starý web s pouhým target_id dostane 422, obnovte stránku. Změna položky,
+target_revision, entry_id a state (play nebo pause). replace_target je kompatibilní nepovinné pole bez vlivu na přesun. Starý web s pouhým target_id dostane 422, obnovte stránku. Změna položky,
 stavu nebo revize před zahájením znamená odmítnutí. HTTP 200 s warning znamená
 potvrzený cíl a nejistý Stop zdroje. Neopakujte automaticky příkaz při ztrátě HTTP odpovědi.
 
@@ -31,7 +30,7 @@ potvrzený cíl a nejistý Stop zdroje. Neopakujte automaticky příkaz při ztr
    Restart celého zařízení nadále znamená Stop bez automatického přehrávání.
 5. Jediná transakce uloží úplnou cílovou frontu a odstraní záznam obnovy.
    Až potom Core pošle Stop zdroji. Pád po potvrzení DB může ponechat zdroj v pauze.
-6. Před potvrzením DB se při chybě obnoví původní cílová fronta s revizí R+2.
+6. Před potvrzením DB se při chybě obnoví původní cílová fronta s revizí R+2 ve stavu Stop.
    Nejasně potvrzený Play se neopakuje. Zdroj po Hold zůstane v pauze.
    Při nedostupném cíli může dočasně pokračovat jeho lokální přehrávání.
    Po návratu cíle Core zastaví dočasné přehrávání, obnoví původní okno a uvolní ochrany.
@@ -46,14 +45,14 @@ Nedowngradovat během rozpracované obnovy. Pro případ návratu zálohovat zas
 a konfiguraci i kód Agentů. Starší verze nezná příznak obnovy.
 Ověřit na obou zařízeních v obou směrech:
 - skladba uprostřed fronty >100, pozice, předchozí skladby, duplicity, návrat ze shuffle,
-- odmítnutí aktivního cíle, zrušení a potvrzení náhrady, změna fronty ve druhém prohlížeči,
+- nahrazení aktivního a pozastaveného cíle bez dialogu, přepnutí webu, změna fronty ve druhém prohlížeči,
 - pauza bez zvuku, následné Play a Seek, lokální tlačítko během přesunu a po něm,
 - řízený výpadek na testovacích datech, obnova spojení, historie a nepřítomnost dvojího Play.
 Automatické testy používají simulovaný MPD. Skutečná latence a případný krátký zvuk
 při Play před dokončením seek vyžadují poslechový test.
 
 ## English
-Core locks both players, fences GPIO and requires revision-bound destination consent.
+Core locks both players, fences GPIO and requires matching queue revisions without destination consent.
 A temporary local window precedes the source hold. Verified target acceptance commits the
 full queue, cursor, mapped shuffle baseline and removal of the small v3 recovery marker
 atomically. The source retains its independent queue and is stopped only after commit.
@@ -62,7 +61,3 @@ replaying Play. An unavailable target can continue locally until reconnect. Keep
 single-worker and allow recovery to finish before downgrade. Upgrade both Agents for
 bidirectional silent paused transfers. Real-device acceptance and deployment are pending.
 
-
-## OS-09D – Přímý přesun (nahrazuje původní požadavky na potvrzení a Stop cíle)
-
-Online synchronizovaný cíl může hrát, být pozastavený nebo zastavený. Přesun bez dialogu nahradí jeho frontu a web přepne vybraný přehrávač na cíl. Pole replace_target zůstává kompatibilní, ale není vyžadováno. Při chybě před commitem se obnoví původní cílová fronta ve stavu Stop, bez automatického přehrávání. Ověřit aktivní i pozastavený cíl, zachování zdrojové fronty, přepnutí webu a obnovu při chybě.
