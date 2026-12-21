@@ -15,7 +15,7 @@ const emptyPage={items:[],total:0};
 const labels={artist:"Interpret",album:"Album",track:"Skladba",search:"Knihovna"};
 const size=30;
 
-export function Playback({player,players,run,busy}:{player:Player;players:Player[];run:Action;busy:boolean}){
+export function Playback({player,players,run,busy,onTransferred}:{player:Player;players:Player[];run:Action;busy:boolean;onTransferred:(player:Player,warning?:string|null)=>void}){
   const base=endpoint(player.id);
   const [stateRefresh,setStateRefresh]=useState(0);
   const {value:now,error,receivedAt,accept}=usePolling(useCallback(()=>api<Now>(base+"/now-playing"),[base]),500,blankNow,stateRefresh);
@@ -70,6 +70,24 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
   const [mode,setMode]=useState("sequential");
   const [start,setStart]=useState(true);
   const [transfer,setTransfer]=useState("");
+  const [transferNotice,setTransferNotice]=useState("");
+  const destination=players.find(p=>p.id===transfer&&p.id!==player.id&&p.online);
+  const movePlayback=()=>run("player.transfer",async()=>{
+    setTransferNotice("");
+    if(!destination||!track?.entry_id||now.revision===undefined||
+       (now.state!=="play"&&now.state!=="pause"&&now.state!=="stop"))return;
+    const target=await api<Player & {queue_revision:number;queue_total:number}>(endpoint(destination.id)+"/status");
+    if(!target.online||target.mpd!=="ok")
+      throw Error("Cílový přehrávač není dostupný.");
+    try{
+      const result=await api<{warning?:string|null}>(base+"/transfer","POST",{
+        target_id:destination.id,source_revision:now.revision,target_revision:target.queue_revision,
+        entry_id:track.entry_id,state:now.state
+      });
+      onTransferred(destination,result.warning);
+      setTransfer("");
+    }finally{setStateRefresh(n=>n+1);}
+  });
   const [infoPage,setInfoPage]=useState(0);
   const [albums,setAlbums]=useState<Page<{album:string;album_artist:string;tracks:number}>>(emptyPage);
   const [albumTracks,setAlbumTracks]=useState<Page<Track>>(emptyPage);
@@ -245,7 +263,8 @@ export function Playback({player,players,run,busy}:{player:Player;players:Player
             <button title="Nelíbí" aria-label="Nelíbí" aria-pressed={track.preference===-1} className={track.preference===-1?"chosen":""} disabled={busy} onClick={()=>run("rating.dislike",()=>api("/tracks/"+track.id+"/preference","PUT",{value:track.preference===-1?0:-1}))}><Icon name="dislike"/></button>
           </>}
         </div>
-        {players.some(p=>p.id!==player.id&&p.online)&&<div className="transfer"><select aria-label="Cílový přehrávač" value={transfer} onChange={e=>setTransfer(e.target.value)}><option value="">Přesunout do…</option>{players.filter(p=>p.id!==player.id&&p.online).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select><button disabled={disabled||!transfer||!track} onClick={()=>run("player.transfer",()=>api(base+"/transfer","POST",{target_id:transfer}))}>Přesunout</button></div>}
+        {players.some(p=>p.id!==player.id&&p.online)&&<div className="transfer"><select aria-label="Cílový přehrávač" disabled={busy} value={destination?.id??""} onChange={e=>{setTransfer(e.target.value);setTransferNotice("");}}><option value="">Přesunout do…</option>{players.filter(p=>p.id!==player.id&&p.online).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select><button disabled={queueDisabled||settling||!destination||!track?.entry_id||(!playing&&now.state!=="pause"&&now.state!=="stop")} onClick={movePlayback}>Přesunout</button></div>}
+        {transferNotice&&<p role="status">{transferNotice}</p>}
         {(error||now.storage==="not_mounted"||(now.error&&!degraded))&&<p className="warning">{error?"Core je nedostupný":now.storage==="not_mounted"?"Hudební úložiště není připojeno":now.error}</p>}
       </div>
     </section>

@@ -89,3 +89,15 @@ Core owns the derived catalog. Keep v1 track IDs and playback protocol, with no 
 ## 0.3.0-alpha.2
 Album otevírá skladby jednoho vydání. Samostatná vydání a původní členění dat zůstávají. Žánry se mění jen interně.
 SQLite v3 retains the v2 catalog and user data. Core owns selection expansion and retries failed job finalization. See [Studio](docs/STUDIO_0.3.md).
+
+## 0.4.0 · Osiris LCD
+Samostatná volitelná služba čte MPD a ověřuje pořadí skladby proti Core. Audio zůstává nezávislé.
+Opt-in [display](docs/OSIRIS_LCD.md) uses system Python and the existing player contract. No global count from the local MPD window.
+
+## 0.4.0 · OS-08B GPIO
+GPIO17 active-high, 50 ms kernel debounce, unchanged bias, opt-in Agent module, one action on release. Long press random/replace deferred. Shared Agent command lock and Core guard fence both transfer participants; uncertain guard persists, reconnect reconciles before release. Offline only verified local playback after capability negotiation; no queue mutation. / Volitelné tlačítko, bez změny LCD; kompatibilní Core nutný pro aktivaci. See [GPIO](docs/OSIRIS_GPIO.md); practical acceptance pending.
+
+## 0.4.0 · OS-09
+Přesun zachová celou frontu a duplicity, nový cíl vyžaduje souhlas s nahrazením neprázdné fronty.
+Zdroj po předání ponechá vlastní frontu. SQLite v3, dočasná rezervace v settings, bez automatického Play při obnově.
+[Handoff](docs/OS09_TRANSFER.md) uses revision-bound consent, a staged MPD window, GPIO guards and an atomic destination commit. Paused destination capability required for silent paused handoff.

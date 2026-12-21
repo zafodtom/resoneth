@@ -5,6 +5,11 @@ set -euo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 APP=/opt/resoneth-player
 STATE=/var/lib/resoneth-player
+GPIO_DROPIN=/etc/systemd/system/resoneth-player.service.d/gpio.conf
+if [[ $# -gt 1 || ( $# -eq 1 && "$1" != "--gpio" ) ]]; then
+    echo "Usage: sudo bash scripts/install-agent.sh [--gpio]" >&2
+    exit 1
+fi
 if [[ ! -S /run/mpd/socket ]]; then
     echo "Complete Audio Foundation and start MPD before installing the Agent."
     exit 1
@@ -17,7 +22,16 @@ apt-get update
 apt-get install -y python3-venv
 install -d -m 755 "$APP" "$APP/resoneth_player" "$APP/protocol"
 install -d -o resoneth -g resoneth -m 700 "$STATE"
-python3 -m venv "$APP/.venv"
+if [[ "${1:-}" == "--gpio" || -f "$GPIO_DROPIN" ]]; then
+    apt-get install -y python3-libgpiod
+    getent group gpio >/dev/null
+    python3 -m venv --system-site-packages "$APP/.venv"
+    "$APP/.venv/bin/python" -c 'import gpiod; assert callable(gpiod.request_lines)'
+    install -d -m 755 "$(dirname "$GPIO_DROPIN")"
+    install -m 644 "$ROOT/deployment/raspberry-pi/resoneth-player-gpio.conf" "$GPIO_DROPIN"
+else
+    python3 -m venv "$APP/.venv"
+fi
 "$APP/.venv/bin/python" -m pip install -r "$ROOT/player/linux/requirements.txt"
 systemctl stop resoneth-player.service 2>/dev/null || true
 install -m 644 "$ROOT/player/linux/resoneth_player/"*.py "$APP/resoneth_player/"

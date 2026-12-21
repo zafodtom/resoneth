@@ -28,7 +28,12 @@ class Transport(Model):
     position: float | None=Field(default=None,ge=0)
     entry_id: str | None=None
 class Transfer(Model):
-    target_id: str
+    target_id: str = Field(min_length=1, max_length=64)
+    source_revision: int = Field(ge=0, strict=True)
+    target_revision: int = Field(ge=0, strict=True)
+    entry_id: str = Field(min_length=1, max_length=64)
+    state: Literal["play", "pause", "stop"]
+    replace_target: bool = Field(default=False, strict=True)
 class Preference(Model):
     value: Literal[-1,0,1]
 class ListeningEvent(Model):

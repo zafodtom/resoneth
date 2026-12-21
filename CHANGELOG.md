@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 — 2026-12-21
+- Independent Osiris and Sokar playback, shared library and history.
+- Osiris 20×4 LCD, large idle clock, opt-in GPIO Play/Pause.
+- Full queue handoff in all nine source/destination state combinations, no confirmation, web follows destination; revision checks, GPIO fencing and rollback retained.
+- Functional acceptance completed; deferred acoustic, outage and endurance checks documented in docs/ACCEPTANCE_0.4.md.
+- SQLite v3 and protocol 1 unchanged. Upgrade Core and both Agents from older releases; OS-09E installations need only Core version refresh.
+
 ## 0.3.0 — release candidate (pending final NAS acceptance)
 - Consolidates Library & Studio alpha.1–4: catalog, indexing, genres, metadata/DR checks, history, ratings, playlists, bulk queue operations, random selection and album tip, queue-to-playlist and responsive navigation.
 - SQLite v3 and protocol 1 unchanged from alpha.4; no Agent update or reindex required.

@@ -6,8 +6,10 @@ import secrets
 import sqlite3
 import time
 from dataclasses import dataclass, field
+from contextlib import AsyncExitStack, asynccontextmanager
 from fastapi import HTTPException, WebSocket
 from .db import uid
+from .transfer import pending, restore
 from .models import PlayerState,ListeningEvent
 from protocol.messages import VERSION, WINDOW, REFILL_AT
 
@@ -24,6 +26,9 @@ class Connection:
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     repair: asyncio.Task | None = None
     select_local: bool = False
+    paused_transfer: bool = False
+    gpio_button: bool = False
+    button_guard_pending: bool = False
 
     async def send(self,data):
         async with self.send_lock:
@@ -114,6 +119,50 @@ class Players:
     async def sync(self,conn,**options):
         return await conn.request("sync",**self.snapshot(conn.device_id),**options)
 
+    def observe_cursor(self, conn, state):
+        if state.get("mpd") == "ok" and state.get("entry_id"):
+            self.store.observe_cursor(conn.device_id, state["revision"], state["entry_id"],
+                                      state["state"] in ("play", "pause"))
+
+    def recovery(self, device_id):
+        return next((job for job in pending(self.store)
+                     if device_id in (job["source"], job["target"])), None)
+
+    @asynccontextmanager
+    async def guard_buttons(self, *connections):
+        """Caller holds each player lock for the entire multi-command operation."""
+        token = uid()
+        attempted = []
+        try:
+            for conn in connections:
+                if getattr(conn, "gpio_button", False) is True:
+                    attempted.append(conn)
+                    state = await conn.request("snapshot", button_guard="begin", guard_id=token)
+                    self.observe_cursor(conn, state)
+            yield
+        finally:
+            for conn in attempted:
+                try:
+                    if self.connections.get(conn.device_id) is conn and not self.recovery(conn.device_id):
+                        await conn.request("snapshot", button_guard="end", guard_id=token)
+                except (HTTPException, OSError):
+                    # An uncertain release remains blocked until repair under the same lock.
+                    conn.button_guard_pending = True
+
+    @asynccontextmanager
+    async def control(self, *ids, allow_stop=False):
+        """Serialize Core commands and fence optional local input for the whole operation."""
+        async with AsyncExitStack() as stack:
+            for id in sorted(set(ids)):
+                await stack.enter_async_context(self.lock(id))
+            if any(self.recovery(id) for id in ids) and not allow_stop:
+                raise HTTPException(409, "Probíhá obnova přesunu. Zkontrolujte dostupnost cíle.")
+            connections = tuple(self.get(id) for id in ids)
+            if len(ids) > 1 and any(not conn.state for conn in connections):
+                raise HTTPException(409, "Vyčkejte na inicializaci přehrávačů.")
+            await stack.enter_async_context(self.guard_buttons(*connections))
+            yield connections
+
     async def repair_queue(self,conn):
         try:
             async with self.lock(conn.device_id):
@@ -121,12 +170,19 @@ class Players:
                     return
                 if conn.state.get("mpd") != "ok":
                     return
+                job = self.recovery(conn.device_id)
+                if job:
+                    if job["target"] == conn.device_id:
+                        await restore(self, conn, job)
+                    return
                 snap=self.snapshot(conn.device_id)
                 state=conn.state
                 local=state.get("local_remaining",0)
                 if state.get("revision")!=snap["revision"] or (
                     local<=REFILL_AT and len(snap["items"])>local):
                     await conn.request("sync",**snap)
+                if conn.gpio_button and conn.button_guard_pending:
+                    await conn.request("snapshot", button_guard="reset")
         except (HTTPException,OSError,sqlite3.Error):
             # Retry reconciliation on a later observed state, never restart MPD.
             await asyncio.sleep(3)
@@ -146,7 +202,7 @@ class Players:
             except RuntimeError:
                 pass
         try:
-            await conn.send({"type":"hello","version":VERSION})
+            await conn.send({"type":"hello","version":VERSION,"button_guard":True})
             while True:
                 async with asyncio.timeout(35):
                     message=await ws.receive_json()
@@ -167,8 +223,10 @@ class Players:
                         continue
                     conn.state=state
                     conn.select_local=message.get("select_local") is True
-                    if state["mpd"]=="ok" and state["entry_id"] and not self.store.queue(id,0,0)["context"].get("stopped_reset"):
-                        self.store.set_cursor(id,state["revision"],state["entry_id"])
+                    conn.paused_transfer=message.get("paused_transfer") is True
+                    conn.gpio_button=message.get("gpio_button") is True
+                    conn.button_guard_pending=message.get("button_guard_pending") is True
+                    self.observe_cursor(conn, state)
                     if not conn.repair or conn.repair.done():
                         conn.repair=asyncio.create_task(self.repair_queue(conn))
                 elif kind=="event":

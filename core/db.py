@@ -124,7 +124,7 @@ class Store:
             q["context"] = json.loads(q["context"])
             return q
 
-    def revise_queue(self, device_id, revision, items, cursor=0, mode="sequential", context=None):
+    def revise_queue(self, device_id, revision, items, cursor=0, mode="sequential", context=None, *, transfer_key=None):
         """Items are (stable queue entry UUID, track UUID). Revision CAS."""
         with self.connect() as c:
             c.execute("BEGIN IMMEDIATE")
@@ -136,6 +136,9 @@ class Store:
                           ((e,device_id,i,t) for i,(e,t) in enumerate(items)))
             c.execute("UPDATE queues SET revision=revision+1,cursor=?,mode=?,context=? WHERE device_id=?",
                       (cursor,mode,json.dumps(context or {}),device_id))
+            if transfer_key is not None:
+                if c.execute("DELETE FROM settings WHERE key=?", (transfer_key,)).rowcount != 1:
+                    raise ValueError("Missing transfer reservation")
         return revision+1
 
     def revise_cursor(self, device_id, revision, cursor, context):
@@ -154,6 +157,26 @@ class Store:
           WHERE device_id=? AND revision=? AND EXISTS
           (SELECT 1 FROM queue_entries WHERE device_id=? AND id=?)""",
           (device_id,entry_id,device_id,revision,device_id,entry_id))
+
+    def observe_cursor(self, device_id, revision, entry_id, active):
+        """Apply verified playback, including local Play after explicit Stop."""
+        with self.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            q = c.execute("SELECT revision,cursor,context FROM queues WHERE device_id=?", (device_id,)).fetchone()
+            if q is None or q["revision"] != revision:
+                return
+            context = json.loads(q["context"])
+            if context.get("stopped_reset") and not active:
+                return
+            row = c.execute("SELECT position FROM queue_entries WHERE device_id=? AND id=?",
+                            (device_id, entry_id)).fetchone()
+            if row is None:
+                return
+            if row["position"] == q["cursor"] and not context.get("stopped_reset"):
+                return
+            context.pop("stopped_reset", None)
+            c.execute("UPDATE queues SET cursor=?,context=? WHERE device_id=? AND revision=?",
+                      (row["position"], json.dumps(context), device_id, revision))
 
     def entries(self, device_id):
         return [(r["id"],r["track_id"]) for r in self.all(

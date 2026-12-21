@@ -45,6 +45,61 @@ class Agent:
         self.lock=asyncio.Lock()
         self.validation=None
         self.error=None
+        self.button_ready = self.data.get("button_ready") is True
+        self.button_generation = 0
+        self.button_changed_ns = time.monotonic_ns()
+
+    def bump_button_generation(self):
+        self.button_generation += 1
+        self.button_changed_ns = time.monotonic_ns()
+
+    def button_allowed(self):
+        return (self.button_ready and not self.data.get("button_guard")
+                and not self.boot_pending and not self.lock.locked())
+
+    async def button_toggle(self, generation):
+        # Discard a press during a command instead of executing it later.
+        if generation != self.button_generation or not self.button_allowed():
+            return
+        async with self.lock:
+            # acquire() can yield to already queued waiters even if locked() was false.
+            if (generation != self.button_generation or not self.button_ready
+                    or self.data.get("button_guard") or self.boot_pending):
+                return
+            try:
+                async with asyncio.timeout(10):
+                    status = await self.mpd.status()
+                    await self.reconcile_playlist(status)
+                    state = await self.observe()
+                    if (state.get("mpd") != "ok" or self.data["revision"] < 0
+                            or not self.data["items"]):
+                        return
+                    self.error = None
+                    if state.get("state") == "play":
+                        await self.execute({"action": "pause"})
+                    elif state.get("state") in ("pause", "stop"):
+                        await self.execute({"action": "play"})
+            except (MPDError, OSError, ValueError, KeyError, TypeError, TimeoutError):
+                self.check_playlist = True
+                print("GPIO button command unavailable; no retry", flush=True)
+
+    def update_button_guard(self, cmd):
+        operation = cmd.get("button_guard")
+        if operation is None:
+            return
+        token = cmd.get("guard_id")
+        if operation == "begin" and isinstance(token, str) and token:
+            self.data["button_guard"] = token
+        elif operation == "end" and isinstance(token, str) and token and self.data.get("button_guard") == token:
+            self.data.pop("button_guard", None)
+        elif operation == "reset":
+            self.data.pop("button_guard", None)
+            self.button_ready = True
+            self.data["button_ready"] = True
+        else:
+            raise ValueError("Invalid button guard")
+        self.bump_button_generation()
+        self.save()
 
     def save(self):
         self.data["session"]=self.session
@@ -164,6 +219,9 @@ class Agent:
             remaining=len(self.data["items"])
             if current:
                 remaining=sum(e["position"]>=current["position"] for e in self.data["items"])
+            # A paused handoff must never make sound before explicit Play.
+            if state == "stop" and self.data.get("pending_seek") is not None and self.data["items"]:
+                state, elapsed = "pause", self.data["pending_seek"]
             self.last_state={"revision":self.data["revision"],"entry_id":current["entry_id"] if current else self.data["anchor"],
                 "track_id":current["track_id"] if current else None,"state":state,"elapsed":elapsed,
                 "duration":duration,"local_remaining":remaining,"mpd":"ok","audio":audio,
@@ -297,6 +355,8 @@ class Agent:
             raise ValueError("Local queue revision mismatch")
         before=await self.mpd.status()
         current=self.match(before.get("songid"))
+        if before.get("state") == "stop" and self.data.get("pending_seek") is not None:
+            current = next((e for e in self.data["items"] if e["entry_id"] == self.data["anchor"]), None)
         if "expected_entry_id" in cmd and (current["entry_id"] if current else None)!=cmd["expected_entry_id"]:
             raise ValueError("Current track changed")
         # Observe any natural advance before attributing the explicit skip.
@@ -323,6 +383,8 @@ class Agent:
 
     async def execute(self,cmd):
         action=cmd["action"]
+        if action == "snapshot":
+            self.update_button_guard(cmd)
         await self.boot_policy()
         if self.check_playlist:
             await self.reconcile_playlist(await self.mpd.status())
@@ -343,12 +405,22 @@ class Agent:
             await self.mpd.call(action);reason="skip"
         elif action=="seek":
             s=await self.mpd.status()
+            if s.get("state") == "stop" and self.data.get("pending_seek") is not None:
+                self.data["pending_seek"] = max(0, float(cmd["position"]))
+                self.save()
+                return await self.observe()
             if s.get("state") not in ("play","pause"): raise ValueError("No active track")
             await self.mpd.call("seekcur",max(0,float(cmd["position"])))
         elif action=="hold":
             s=await self.mpd.status()
             if s.get("state")=="play": await self.mpd.call("pause",1)
         elif action=="resume_at":
+            if "expected_entry_id" in cmd:
+                status = await self.mpd.status()
+                await self.reconcile_playlist(status)
+                if (self.data["revision"] != cmd["revision"] or not self.data["items"]
+                        or self.data["anchor"] != cmd["expected_entry_id"] or status["state"] != "stop"):
+                    raise ValueError("Transfer target changed")
             # A paused source transfers a pending resume position, without playing audibly.
             if cmd.get("playing"):
                 await self.play()
@@ -367,6 +439,8 @@ class Agent:
             cid=cmd["id"]
             cached=self.data["commands"].get(cid)
             if cached: return cached
+            if cmd["action"] != "snapshot":
+                self.bump_button_generation()
             # At-most-once for non-idempotent commands across reconnect or process restart.
             self.data["commands"][cid]={"ok":False,"error":"Command outcome uncertain; refresh state"}
             while len(self.data["commands"])>128:
@@ -394,15 +468,27 @@ class Agent:
             hello=json.loads(await asyncio.wait_for(ws.recv(),10))
             if hello.get("type")!="hello" or hello.get("version")!=VERSION:
                 raise ValueError("Incompatible protocol")
+            # Older Core versions cannot protect multi-step operations.
+            async with self.lock:
+                self.button_ready = False
+                self.bump_button_generation()
+                if hello.get("button_guard") is not True:
+                    self.data["button_ready"] = False
+                    self.save()
             send_lock=asyncio.Lock()
             async def send(message):
                 async with send_lock: await ws.send(json.dumps({**message,"version":VERSION},ensure_ascii=False))
+            def state_message(status):
+                return {"type":"state", "select_local":True, "paused_transfer":True, "state":status,
+                        "gpio_button":bool(self.config.get("gpio_button") is not None
+                                           and self.config.get("gpio_button") is not False),
+                        "button_guard_pending":not self.button_ready or bool(self.data.get("button_guard"))}
             async def poll():
                 while True:
                     async with self.lock:
                         status=await self.observe()
                         events=self.data["events"][:50]
-                    await send({"type":"state","select_local":True,"state":status})
+                    await send(state_message(status))
                     for e in events: await send({"type":"event","event":e})
                     await asyncio.sleep(2)
             async def receive():
@@ -412,7 +498,7 @@ class Agent:
                     if message.get("type")=="command":
                         ack=await self.command(message)
                         await send({"type":"ack","id":message["id"],**ack})
-                        if ack["ok"]: await send({"type":"state","select_local":True,"state":ack["result"]})
+                        if ack["ok"]: await send(state_message(ack["result"]))
                     elif message.get("type")=="event_ack":
                         async with self.lock:
                             self.data["events"]=[e for e in self.data["events"] if e["id"]!=message["id"]]
@@ -424,6 +510,15 @@ class Agent:
                     if t not in done: t.cancel()
 
     async def run(self):
+        from .gpio_button import run_button
+        task = asyncio.create_task(run_button(self))
+        try:
+            await self.run_connection()
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    async def run_connection(self):
         # Observe even when Core is offline; playback remains independent.
         delay=1
         while True:

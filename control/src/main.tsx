@@ -48,7 +48,7 @@ function App(){
 </span>
 <button aria-label="Zavřít" onClick={()=>setNotice("")}><Icon name="close"/></button>
 </div>}
-  {studioVisited&&<div hidden={!studio} style={studio?{display:"contents"}:undefined}><React.Suspense fallback="Načítám Studio…"><Studio visible={studio} selected={selected} run={run} busy={busy} players={players}/></React.Suspense></div>}{!studio&&(selected?<Playback key={selected.id} player={selected} players={players} run={run} busy={busy}/>:<section className="empty">
+  {studioVisited&&<div hidden={!studio} style={studio?{display:"contents"}:undefined}><React.Suspense fallback="Načítám Studio…"><Studio visible={studio} selected={selected} run={run} busy={busy} players={players}/></React.Suspense></div>}{!studio&&(selected?<Playback key={selected.id} player={selected} players={players} run={run} busy={busy} onTransferred={(target,warning)=>{setSlug(target.slug);history.replaceState(null,"",location.pathname+"?player="+encodeURIComponent(target.slug));if(warning)setNotice(warning);}}/>:<section className="empty">
 <h1>Žádný přehrávač</h1>
 <p>Nejprve připojte Player Agent pomocí párovacího kódu ve Studiu.</p>
 <a className="primary" href="/studio" onClick={e=>navigate(e,true)}>Otevřít Studio</a>
