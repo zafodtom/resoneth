@@ -20,8 +20,8 @@ from protocol.messages import media_path, MAX_QUEUE, VERSION
 APP_VERSION="0.3.0-alpha.2"
 def studio_selection(store,body):
     """Expand a Studio shortcut using one read snapshot, retaining playlist duplicates."""
-    if body.operation!='append' or body.start or body.mode!='sequential' or not body.value:
-        raise HTTPException(422,'Z katalogu lze pouze přidávat do fronty')
+    if body.operation not in ('append','insert','replace') or body.start or body.mode!='sequential' or not body.value:
+        raise HTTPException(422,'Neplatná operace fronty z katalogu')
     with store.connect() as c:
         c.execute('BEGIN')
         if body.scope=='playlist':
