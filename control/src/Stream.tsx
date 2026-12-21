@@ -49,8 +49,8 @@ function Batch<T>({url,index,mark,render,loaded}:{
   </div>;
 }
 
-export function Stream<T>({url,mark,render}:{
-  url:string;mark:Bookmark;render:(data:Page<T>)=>React.ReactNode;
+export function Stream<T>({url,mark,render,header}:{
+  url:string;mark:Bookmark;render:(data:Page<T>)=>React.ReactNode;header?:React.ReactNode;
 }){
   const [pages,setPages]=useState(Math.max(1,mark.heights.length));
   const [total,setTotal]=useState<number>();
@@ -59,6 +59,7 @@ export function Stream<T>({url,mark,render}:{
   return <>
     <small>{total===undefined?"Načítám…":"Celkem "+total.toLocaleString("cs-CZ")}</small>
     <div className="s-stream" ref={root} onScroll={e=>mark.scroll=e.currentTarget.scrollTop}>
+      {header&&<div className="s-stream-header">{header}</div>}
       {Array.from({length:pages},(_,i)=><Batch key={i} index={i} url={url} mark={mark} render={render}
         loaded={page=>{
           setTotal(page.total);
