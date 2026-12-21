@@ -1,6 +1,6 @@
-# Library & Studio · 0.3.0-alpha.3
+# Library & Studio · 0.3.0
 
-Vývojový prototyp na dev, bez nasazení. / Development prototype, no release or deployment.
+Release candidate on dev; final NAS acceptance pending before release. Historical alpha acceptance sections retained.
 
 ## Rozsah / scope
 
@@ -94,7 +94,7 @@ Použijte stejný postup zálohy a úplné výměny zdrojového stromu jako u al
 - A4-05a: logo, přepínač, aktivní stránka, výběr zařízení, online/offline, klávesnice; desktop, Sokar 1024×600 a mobil.
 - A4-06a: restart Core, zachování dat a fronty, ruční spuštění, next/previous/seek; žádné zápisy do hudby.
 
-POST /api/v1/studio/playlists/from-queue accepts name, device_id and revision. Returns id and total; stale revision or duplicate name returns 409. Entire persisted queue is copied in position order, including duplicates and unavailable tracks. No playback mutation. Practical NAS acceptance remains pending.
+POST /api/v1/studio/playlists/from-queue accepts name, device_id and revision. Returns id and total; stale revision or duplicate name returns 409. Entire persisted queue is copied in position order, including duplicates and unavailable tracks. No playback mutation. See recorded alpha.4 practical results below.
 
 
 ### Výsledky praktické akceptace alpha.4 (2026-12-21)
@@ -116,3 +116,18 @@ Nasazený commit: a17ebed57c59d9efe2108c85f322079b2ee66d8a. Kontrola aktualizace
 Opravy na dev, dosud nenasazené: FIX-A4-01 obal 76 px a kompaktní karta; FIX-A4-02 tlačítko 32 px s ikonou uložení; FIX-A4-03 plovoucí potvrzení 3,5 s bez posunu fronty; FIX-A4-04 chyba uvnitř dialogu se zachováním názvu. CI #50796708180 commitu 99598b1c336f6648ef8f2ba7c68796db76f85224 prošlo včetně kontroly velikosti obalu, geometrie fronty a duplicitního názvu. Praktický retest oprav čeká na další sestavení.
 
 Neověřeno prakticky: unikátnost náhodného výběru (03c); pořadí, duplicity, náhodné pořadí playlistu, prázdná fronta a konflikt revize (04b/c/d/i/j); Sokar, mobil, klávesnice (05g/h/i); restart Core, zachování fronty, ruční obnovení (06f/g/h). Bez změny schématu, protokolu a Agentu.
+
+
+## 0.3.0 – závěrečná akceptace kandidáta
+
+Výchozí opravy: commit 73025af1acb49e7ed022f6a053a6cbebc00b584c, CI #50797187627 PASS. Verze Core/UI 0.3.0, SQLite v3, protokol 1. Agent beze změny. Bez nové indexace. Před aktualizací zastavit Core, zálohovat celý datový adresář, zachovat .env a UID/GID, read-only hudbu; úplná výměna zdrojů a rebuild existujícího projektu.
+
+- RC-01: health 0.3.0, schema 3, protocol 1; Sokar online, počty katalogu, historie, hodnocení, playlisty a fronta zachovány.
+- RC-02: kompaktní obal tipu, otevření alba a operace fronty.
+- RC-03: tlačítko uložení, plovoucí potvrzení bez posunu fronty, automatické zmizení.
+- RC-04: duplicitní název uvnitř dialogu, zachování vstupu, oprava názvu a úspěšné uložení.
+- RC-05: uložit frontu A/B/A, porovnat pořadí a duplicity playlistu; přehrávání nenarušeno.
+- RC-06: restart Core, zachování fronty a pozice, ověřit stav přehrávání; ruční Play pokud zastaveno. Restart Core není restart Playeru.
+- RC-07: Play/Pause, Next/Previous, seek, Studio návrat a filtry.
+
+Teprve po schválení výsledků merge do main, tag v0.3.0 a GitHub Release. Zbývající mobil/Sokar UI a multi-player akceptace patří do dalších etap.
