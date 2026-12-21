@@ -23,6 +23,7 @@ def check(page):
     page.locator('.s-stats').wait_for()
     assert page.locator('.s-dashboard-summary').count()==2
     assert page.locator('.s-stats button').count()==8
+    page.get_by_text('Zdroj hudby není dostupný.',exact=True).wait_for()
     assert page.locator('.s-dashboard-summary .s-tools').first.evaluate('el => parseFloat(getComputedStyle(el).gap)>0')
     tab('Playlisty')
     page.get_by_placeholder('Nový playlist').fill('Selection')
@@ -107,6 +108,7 @@ def main(root):
         (str(i),f'Artist {i//100}/Album {i//10}/{i}.flac',f'Track {i}',f'Artist {i//100}',
          f'Album {i//10}',f'Artist {i//100}','Rock',1,i%10+1,158,44100,16,2,'FLAC','11','12',None,1,1)
         for i in range(1000)))
+    c.execute("INSERT INTO jobs(id,state,message,started,ended) VALUES(?,?,?,?,?)", ('legacy','failed','Music root is unavailable.',1,2))
     c.commit()
     c.close()
     app = create_app(path,root,Path.cwd()/'control/dist')
