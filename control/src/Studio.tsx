@@ -21,7 +21,7 @@ type Row={id:string;name:string;artist:string;album:string;duration:number;cover
   event_id?:string;ended?:number;player?:string;reason?:string;elapsed?:number;item_id?:string;position?:number};
 type Detail=Track&{path:string;size:number;year:string;edition:string;raw_tags:Record<string,string>|null;genres:Genre[];
   issues:string;events:number;last:number;listened:number;since:number};
-type Props={selected?:Player;players:Player[];run:Action;busy:boolean};
+type Props={visible:boolean;selected?:Player;players:Player[];run:Action;busy:boolean};
 type Location={section:Section;mark:Bookmark;label?:string;params:Record<string,string>};
 const initial=(section:Section,label?:string,params:Record<string,string>={}):Location=>({section,label,mark:bookmark(),params});
 
@@ -42,7 +42,7 @@ export default function Studio(props:Props){
   const {section,params,label}=loc;
   const [tip,setTip]=useState<Row|null>(null);
   const [tipError,setTipError]=useState("");
-  useEffect(()=>{if(section!=="home")return;let active=true;setTip(null);setTipError("");api<Row|null>("/studio/album-tip").then(row=>{if(active)setTip(row);}).catch(e=>{if(active)setTipError(String(e));});return ()=>{active=false;};},[section]);
+  useEffect(()=>{if(section!=="home"||!props.visible)return;let active=true;setTip(null);setTipError("");api<Row|null>("/studio/album-tip").then(row=>{if(active)setTip(row);}).catch(e=>{if(active)setTipError(String(e));});return ()=>{active=false;};},[section,props.visible]);
   const [refresh,tick]=useState(0);
   const update=()=>tick(n=>n+1);
   const [message,say]=useState("");
