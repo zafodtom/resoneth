@@ -137,7 +137,7 @@ def studio_router(store):
                 release:str|None=None,genre:str|None=None,codec:str|None=None,
                 letter:str=Query('',pattern='^[A-Z#]?$'),sub:str|None=None,
                 status:Literal['all','available','missing','issues','no_dr','liked','disliked']='all',
-                sort:Literal['name','count','duration','artist','disc','recent']='name',
+                sort:Literal['name','count','duration','artist','disc','recent','album','codec','dr']='name',
                 desc:bool=False,offset:int=Query(0,ge=0),limit:int=Query(40,ge=1,le=100)):
         source = """tracks t JOIN catalog c ON c.track_id=t.id JOIN releases r ON r.id=c.release_id
             JOIN albums a ON a.id=r.album_id LEFT JOIN unavailable u ON u.track_id=t.id
@@ -205,6 +205,7 @@ def studio_router(store):
         order = {'name':'sort_text(name)','artist':'sort_text(artist)','duration':'duration'}
         if view in ('tracks','history'):
             order['disc']='disc DESC,track' if desc else 'disc,track'
+            order.update(album='sort_text(album)',codec='sort_text(codec)',dr='CAST(dr AS REAL)')
         else:
             order['count']='n'
         if view=='history':
