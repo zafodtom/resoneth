@@ -208,3 +208,21 @@ h2{font-size:20px;font-weight:550;line-height:1.3}
 
 /* Keep the current playback display readable during a serialized track change. */
 .hero.transitioning button:disabled,.hero.transitioning input:disabled{opacity:1;cursor:wait}
+
+/* A4-05: shared Player / Studio header; brand unchanged. */
+.top{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:20px;padding:10px 4vw;border-bottom-color:#756344;background:linear-gradient(180deg,#202226,#191b1e)}
+.top .brand{justify-self:start;min-width:0}
+.top nav{display:flex;gap:4px;padding:4px;border:1px solid var(--line);border-radius:10px;background:#111315;justify-content:center;justify-self:center}
+.top nav a{display:flex;align-items:center;justify-content:center;gap:8px;padding:9px 16px;border:1px solid transparent;border-radius:7px;white-space:nowrap;line-height:1.2}
+.top nav a.active{background:#393328;border:1px solid #756344;color:var(--gold)}
+.top nav a:hover:not(.active){background:#292c30;color:inherit}
+.top nav a:focus-visible,.top .brand:focus-visible,.top .zone select:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+.top nav .icon{width:17px;height:17px;flex:none}
+.top .zone{justify-self:end;margin:0;min-width:0;max-width:100%;padding:6px 10px;border:1px solid var(--line);border-radius:9px;background:#25272a;gap:10px}
+.top .zone .dot{flex:none}
+.zone-field{display:flex;flex-direction:column;min-width:0;gap:2px}
+.zone-field small{font-size:9px;letter-spacing:1.2px;text-transform:uppercase;color:var(--muted)}
+.top .zone select{min-width:0;max-width:100%;width:180px;padding:2px 20px 2px 0;border:0;background:transparent;font-weight:600;color:inherit}
+.top .zone select option{background:#25272a;color:#eee}
+@media(max-width:760px){.top{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 14px;padding:10px 3vw}.top nav{grid-column:1/-1;grid-row:2;justify-self:stretch}.top nav a{flex:1}.top .zone{grid-column:2;grid-row:1}.top .zone select{width:150px}}
+@media(max-width:380px){.top .brand{gap:6px;font-size:19px}.top .brand small{font-size:8px;letter-spacing:1px}.top .mark{width:34px;height:34px;flex:none}.top .zone{padding:5px;gap:5px}.top .zone select{width:100px}.top nav a{padding:8px 10px}}
