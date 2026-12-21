@@ -324,6 +324,19 @@ class StudioTests(unittest.TestCase):
         self.assertIsNone(client.get(API+'album-tip').json())
         self.assertEqual(studio_selection(self.store,body),[])
 
+    def test_random_sample_queue_operations(self):
+        from unittest.mock import AsyncMock
+        self.legacy()
+        client=self.app()
+        players=client.app.state.players
+        with patch.object(players,'get'), patch.object(players,'sync',new_callable=AsyncMock):
+            for revision,operation,total in [(42,'append',2),(43,'insert',3),(44,'replace',1)]:
+                body=dict(revision=revision,operation=operation,scope='random_sample')
+                self.assertEqual(client.post('/api/v1/players/dev/queue',json={**body,'start':True}).status_code,422)
+                result=client.post('/api/v1/players/dev/queue',json=body)
+                self.assertEqual(result.status_code,200)
+                self.assertEqual(result.json()['total'],total)
+
     def test_shortcuts_queue_operations(self):
         from unittest.mock import AsyncMock
         self.legacy()
