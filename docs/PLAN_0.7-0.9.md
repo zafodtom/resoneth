@@ -84,3 +84,7 @@ Studio umožňuje měnit pořadí poskytovatelů odděleně pro interpreta, albu
 
 ### EXT-05 – dílčí společné bodování kandidátů
 Kandidáti z providerů mají skóre, vážené pokrytí dostupných údajů, seznam potvrzujících polí a významných rozporů. Používají se plánované váhy pro interpreta/název/tracklist/počet/délku/rok/typ/katalogové ID. Chybějící údaje nevytvářejí rozpor ani srážku; skóre se normalizuje podle dostupného pokrytí. Výsledky se řadí uvnitř poskytovatele, potvrzení zůstává ruční. Tracklist, délka, typ a katalogové ID se zatím započtou jen tehdy, když oba zdroje potřebné hodnoty poskytují, což dnes u většiny providerů nenastává. Checks #314: Python tests passed; Node/build and Studio smoke pending.
+
+
+### EXT-05 – CI oprava skóre kandidátů
+Checks #314 a #317 potvrdily chybu TypeScriptu při zúžení volitelných polí shod a rozporů; backendové testy v #314 prošly. Typ kandidáta nyní odpovídá odpovědi Core, která tato pole vždy vrací jako seznamy. Checks #318 na commit `1d1fdcee7eb37667f0bf18664b681638ef794de5` prošly celé: Python testy, Node testy, TypeScript build a Studio browser smoke. Skórování je stále částečné podle dostupnosti dat poskytovatelů a celý EXT-01–09 zůstává otevřený.
