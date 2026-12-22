@@ -69,5 +69,5 @@ def score_candidate(kind,local,hit):
         return dict(score=None,coverage=0,matches=[],conflicts=[])
     total=sum(weight*value for _,weight,value in available)
     matches=[name for name,_,value in available if value>=.84]
-    conflicts=[name for name,_,value in available if value<.5]
+    conflicts=[name for name,_,value in available if value<.65]
     return dict(score=round(100*total/coverage),coverage=coverage,matches=matches,conflicts=conflicts)
