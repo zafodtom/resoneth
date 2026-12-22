@@ -623,3 +623,38 @@ class StudioTests(unittest.TestCase):
             before=fingerprint(f,lambda:None)
             f.write_bytes(b)
             self.assertEqual(before,fingerprint(f,lambda:None))
+
+    def test_mp3_info_frame_is_not_audio(self):
+        from core.identity import fingerprint
+        f=self.music/'song.mp3'
+        audio=b'\xff\xfb\x50\xc0'+b'frames'
+        def signature(header,length,marker,payload):
+            info=header+bytes(17)+marker
+            f.write_bytes(info.ljust(length,b'\0')+payload)
+            return fingerprint(f,lambda:None)
+        before=signature(b'\xff\xfb\x40\xc0',182,b'Info',audio)
+        self.assertEqual(before,signature(b'\xff\xfb\x50\xc0',208,b'Xing',audio))
+        self.assertNotEqual(before,signature(b'\xff\xfb\x50\xc0',208,b'Xing',audio+b'changed'))
+        self.assertNotEqual(before,signature(b'\xff\xfb\x50\xc0',208,b'nope',audio))
+
+    def test_manual_group_rename_and_reset_preserve_notes(self):
+        client=self.app()
+        (self.music/'a.flac').write_bytes(b'frames')
+        def tags(*_):
+            return dict(title='Song',artist='Band',album_artist='Band',album='Record',
+                        genre='Rock',track=1,disc=1,duration=15,codec='FLAC')
+        self.index(tags)
+        row=self.store.one('SELECT * FROM identities')
+        path='/api/v1/info/'+row['track_id']+'/'
+        for kind in ('album','artist','release'):
+            self.assertEqual(client.put(path+kind,json={'data':{'notes':kind}}).status_code,200)
+        for changes in ({'artist':'New band','album_artist':'New band','album':'Remastered'},
+                        {'artist':None,'album_artist':None,'album':None}):
+            body={'ids':[row['track_id']],'changes':changes}
+            url='/api/v1/manage/edit'
+            preview=client.post(url,json=body).json()
+            self.assertEqual(client.post(url,json=dict(body,confirm=preview['token'])).status_code,200)
+            self.index(tags,full=True)
+            self.assertEqual(self.store.one('SELECT * FROM identities'),row)
+            for kind in ('album','artist','release'):
+                self.assertEqual(client.get(path+kind).json()['rows'][0]['data']['notes'],kind)

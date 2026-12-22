@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.9.0-alpha.4 · Identity regression fixes
+- Ignore validated MP3 Xing/Info seek frames. Preserve notes through complete manual artist and non-compilation album renames to unused names, including reset.
+
 ## 0.9.0-alpha.3 · Acceptance build
 - Internal edition cover uploads and reset, quality after overrides, browser editing flow, bulk rollback, preferred release and additional signature tests.
 

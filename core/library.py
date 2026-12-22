@@ -149,7 +149,7 @@ def scan(store, root, job_id, read=read_tags, full=False):
             try:
                 relative_path(rel)
                 stat=file.stat()
-                if not full and existing and existing['digest'] and existing['artwork']==artwork and (
+                if not full and existing and existing['digest'] and not existing['digest'].startswith('.mp3:') and existing['artwork']==artwork and (
                         existing['size'],existing['mtime_ns'])==(stat.st_size,stat.st_mtime_ns):
                     current[existing['digest']]+=1
                     scanned+=1
@@ -176,7 +176,7 @@ def scan(store, root, job_id, read=read_tags, full=False):
                     digest=fingerprint(file,check_cancel)
                 existing=known.get(rel)
                 if (existing and existing['digest'] and existing['digest']!=digest
-                        and existing['digest'].startswith(('.flac:', '.mp3:', '.dsf:'))):
+                        and existing['digest'].startswith(('.flac:', '.mp3v2:', '.dsf:'))):
                     # Do not silently attach a different recording to the same history.
                     store.execute("INSERT OR IGNORE INTO unavailable VALUES(?,?)",(existing['id'],time.time()))
                     errors+=1

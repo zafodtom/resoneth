@@ -67,6 +67,9 @@ def index_track(c, t):
         artist = 'Various Artists'
     title = t['album'].strip()
     album = identity('album', key(artist), key(title), str(folder) if not artist or not title else '')
+    mapping=c.execute("SELECT value FROM settings WHERE key=?",('album-key:'+album,)).fetchone()
+    if mapping:
+        album=mapping[0]
     found=c.execute('SELECT id FROM releases WHERE album_id=? AND folder=?',(album,str(folder))).fetchone()
     release = found[0] if found else identity('release', album, str(folder))
     if not found and c.execute('SELECT 1 FROM releases WHERE id=?',(release,)).fetchone():

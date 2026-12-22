@@ -21,7 +21,8 @@ def project(c, t):
     album,release = c.execute("""SELECT r.album_id,r.id FROM catalog x JOIN releases r
         ON x.release_id=r.id WHERE x.track_id=?""",(t['id'],)).fetchone()
     name = key(t['artist'])
-    c.execute('INSERT OR IGNORE INTO artist_names VALUES(?,?)',(name,identity('artist',name)))
+    reserved=c.execute('SELECT value FROM settings WHERE key=?',('artist-key:'+name,)).fetchone()
+    c.execute('INSERT OR IGNORE INTO artist_names VALUES(?,?)',(name,reserved[0] if reserved else identity('artist',name)))
     artist = c.execute('SELECT artist_id FROM artist_names WHERE name=?',(name,)).fetchone()[0]
     c.execute('INSERT OR REPLACE INTO identities VALUES(?,?,?,?)',(t['id'],artist,album,release))
 
@@ -57,6 +58,53 @@ class Genre(BaseModel):
     target: str = Field(min_length=1,max_length=100)
 
 
+def retain_group(c, ids, changes):
+    """Keep the original group when a whole selection is renamed to an unused name."""
+    if not {'artist','album','album_artist'}.intersection(changes):
+        return
+    selected=set(ids)
+    if 'artist' in changes:
+        rows=c.execute("""SELECT i.track_id,i.artist_id,t.artist,s.original
+            FROM identities i JOIN tracks t ON t.id=i.track_id JOIN sources s ON s.track_id=t.id
+            WHERE i.artist_id=(SELECT artist_id FROM identities WHERE track_id=?)""",(ids[0],)).fetchall()
+        if rows and {r[0] for r in rows}==selected:
+            names={key(changes['artist'] or json.loads(r[3])['artist']) for r in rows}
+            if len(names)==1 and '' not in names:
+                name=names.pop()
+                old=key(rows[0][2])
+                if old and not c.execute('SELECT 1 FROM artist_names WHERE name=?',(name,)).fetchone():
+                    c.execute('UPDATE artist_names SET name=? WHERE name=?',(name,old))
+                    c.execute("INSERT OR REPLACE INTO settings VALUES(?,?)",('artist-key:'+old,identity('vacated',old,rows[0][1])))
+    if not {'album','album_artist'}.intersection(changes):
+        return
+    rows=c.execute("""SELECT x.track_id,a.id,a.artist,a.title,s.original,x.compilation
+        FROM catalog x JOIN releases r ON r.id=x.release_id JOIN albums a ON a.id=r.album_id
+        LEFT JOIN sources s ON s.track_id=x.track_id
+        WHERE a.id=(SELECT album_id FROM identities WHERE track_id=?)""",(ids[0],)).fetchall()
+    if not rows or {r[0] for r in rows}!=selected or any(r[5] or not r[4] for r in rows):
+        return
+    _,album,artist,title,_,_=rows[0]
+    def target(field,current):
+        if field not in changes:
+            return current
+        values={changes[field] or json.loads(r[4])[field] for r in rows}
+        return values.pop().strip() if len(values)==1 else ''
+    new_artist=target('album_artist',artist)
+    new_title=target('album',title)
+    if not all((artist,title,new_artist,new_title)):
+        return
+    old_key=identity('album',key(artist),key(title),'')
+    new_key=identity('album',key(new_artist),key(new_title),'')
+    mapping=c.execute("SELECT value FROM settings WHERE key=?",('album-key:'+new_key,)).fetchone()
+    candidate=mapping[0] if mapping else new_key
+    if candidate!=album and c.execute('SELECT 1 FROM albums WHERE id=?',(candidate,)).fetchone():
+        return
+    if old_key!=new_key:
+        c.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',('album-key:'+old_key,identity('vacated',old_key,album)))
+        c.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',('album-key:'+new_key,album))
+    c.execute('UPDATE albums SET artist=?,title=? WHERE id=?',(new_artist,new_title,album))
+
+
 def router(store):
     api = APIRouter(prefix='/api/v1/manage')
 
@@ -78,6 +126,8 @@ def router(store):
         rows=[]
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE' if body.confirm else 'BEGIN')
+            if body.confirm:
+                retain_group(c,body.ids,changes)
             for track in body.ids:
                 row=c.execute("""SELECT t.*,s.original,x.raw_tags FROM tracks t JOIN sources s ON t.id=s.track_id
                         JOIN catalog x ON t.id=x.track_id WHERE t.id=?""",(track,)).fetchone()

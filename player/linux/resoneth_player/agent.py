@@ -479,7 +479,7 @@ class Agent:
             async def send(message):
                 async with send_lock: await ws.send(json.dumps({**message,"version":VERSION},ensure_ascii=False))
             def state_message(status):
-                return {"type":"state", "build":"linux/0.9.0-alpha.3", "select_local":True, "paused_transfer":True, "state":status,
+                return {"type":"state", "build":"linux/0.9.0-alpha.4", "select_local":True, "paused_transfer":True, "state":status,
                         "gpio_button":bool(self.config.get("gpio_button") is not None
                                            and self.config.get("gpio_button") is not False),
                         "button_guard_pending":not self.button_ready or bool(self.data.get("button_guard"))}
