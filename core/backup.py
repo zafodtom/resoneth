@@ -15,7 +15,7 @@ def copy_db(source, target):
          closing(sqlite3.connect(target)) as dst:
         src.backup(dst,pages=256)
         validate(dst)
-        if dst.execute('PRAGMA user_version').fetchone()[0] not in (1,2,3,4):
+        if dst.execute('PRAGMA user_version').fetchone()[0] not in (1,2,3,4,5):
             raise ValueError('Unsupported schema')
         dst.execute('SELECT id FROM tracks LIMIT 1')
         dst.execute('SELECT id FROM devices LIMIT 1')
