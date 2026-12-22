@@ -13,21 +13,44 @@ from fastapi import HTTPException
 _events = deque(maxlen=250)
 _lock = threading.Lock()
 _counter = 0
+_store = None
+
+
+def configure(store):
+    """Keep a bounded, privacy-safe communication history across Core restarts."""
+    global _store
+    store.execute("""CREATE TABLE IF NOT EXISTS communication_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, service TEXT NOT NULL,
+        operation TEXT NOT NULL, outcome TEXT NOT NULL, status INTEGER, retry REAL NOT NULL,
+        ms INTEGER)""")
+    store.execute("DELETE FROM communication_events WHERE id NOT IN (SELECT id FROM communication_events ORDER BY id DESC LIMIT 1000)")
+    _store = store
 
 
 def note(service, operation, outcome, start=None, status=None, retry=0):
     global _counter
     with _lock:
         _counter += 1
-        _events.appendleft(dict(id=_counter, at=time.time(), service=service, operation=operation,
-                                outcome=outcome, status=status, retry=retry,
-                                ms=round(1000*(time.monotonic()-start)) if start is not None else None))
+        entry=dict(id=_counter, at=time.time(), service=service, operation=operation,
+                   outcome=outcome, status=status, retry=retry,
+                   ms=round(1000*(time.monotonic()-start)) if start is not None else None)
+        _events.appendleft(entry)
+        if _store is not None:
+            _store.execute("INSERT INTO communication_events(at,service,operation,outcome,status,retry,ms) VALUES(?,?,?,?,?,?,?)",
+                           (entry['at'],service,operation,outcome,status,retry,entry['ms']))
+            _store.execute("DELETE FROM communication_events WHERE id NOT IN (SELECT id FROM communication_events ORDER BY id DESC LIMIT 1000)")
 
 
-def events(clear=False):
+def events(clear=False, store=None):
     with _lock:
+        target=store or _store
         if clear:
             _events.clear()
+            if target is not None:
+                target.execute('DELETE FROM communication_events')
+                return []
+        if target is not None:
+            return list(reversed(target.all('SELECT id,at,service,operation,outcome,status,retry,ms FROM communication_events ORDER BY id DESC LIMIT 1000')))
         return list(_events)
 
 
