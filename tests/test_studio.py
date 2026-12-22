@@ -52,7 +52,7 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(snapshot(c),before)
         self.assertEqual(search(s,'title',0,1)['items'][0]['id'],'t')
         self.assertEqual(s.queue('dev')['revision'],42)
-        self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],4)
+        self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],5)
         Store(self.path)
         copies = list(self.root.glob('core.sqlite.v1-*.sqlite'))
         self.assertEqual(len(copies),2)
@@ -64,7 +64,7 @@ class StudioTests(unittest.TestCase):
 
     def test_incompatible_db(self):
         c = self.legacy()
-        c.execute('PRAGMA user_version=5')
+        c.execute('PRAGMA user_version=6')
         with self.assertRaises(RuntimeError):
             Store(self.path)
 
