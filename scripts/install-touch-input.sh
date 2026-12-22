@@ -14,6 +14,7 @@ test -c /dev/uinput
 install -d -m 755 /opt/resoneth-touch-input
 install -m 644 "$ROOT/player/linux/resoneth_touch/input_bridge.py" /opt/resoneth-touch-input/
 install -m 644 "$ROOT/deployment/raspberry-pi/resoneth-touch-input.service" /etc/systemd/system/
+printf '%s\n' i2c-dev uinput > /etc/modules-load.d/resoneth-touch-input.conf
 systemctl daemon-reload
 systemctl enable --now resoneth-touch-input.service
 systemctl restart resoneth-touch-input.service

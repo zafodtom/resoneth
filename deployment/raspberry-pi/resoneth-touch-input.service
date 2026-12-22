@@ -1,10 +1,9 @@
 [Unit]
 Description=Resoneth Sokar opt-in DSI touch bridge
+After=systemd-modules-load.service
 Before=resoneth-kiosk.service
 [Service]
 Type=simple
-ExecStartPre=/usr/sbin/modprobe i2c-dev
-ExecStartPre=/usr/sbin/modprobe uinput
 ExecStart=/usr/bin/python3 -EsB /opt/resoneth-touch-input/input_bridge.py --bus 10
 Restart=on-failure
 RestartSec=5

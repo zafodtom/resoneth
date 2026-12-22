@@ -46,7 +46,8 @@ def sample(read, decoder):
 def run(bus_number):
     from smbus2 import SMBus, i2c_msg
     from evdev import UInput, AbsInfo, ecodes as e
-    if Path(f"/sys/bus/i2c/devices/{bus_number}-0038").exists():
+    if (Path(f"/sys/bus/i2c/devices/{bus_number}-0038").exists()
+            or 'Name="raspberrypi-ts"' in Path('/proc/bus/input/devices').read_text()):
         raise RuntimeError("Kernel owns touch address; disable native touch first")
     axes = [(e.ABS_X, AbsInfo(0, 0, 799, 0, 0, 0)),
             (e.ABS_Y, AbsInfo(0, 0, 479, 0, 0, 0))]
