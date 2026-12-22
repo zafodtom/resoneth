@@ -281,7 +281,7 @@ def batch_router(store,manager=None):
             rows = edition(c,release)
         if not rows:
             raise HTTPException(404,'Vydání nenalezeno.')
-        order = ('MusicBrainz','Discogs','TheAudioDB') if kind=='artist' else ('Discogs','MusicBrainz','TheAudioDB','iTunes')
+        order = provider_order(kind)
         outcomes = manager.search(order,kind,rows[0])
         with lock:
             now = time.monotonic()
@@ -314,6 +314,41 @@ def batch_router(store,manager=None):
         return {'providers':[dict(name=name,enabled=name in manager.adapters,
             configuration='environment' if name in ('Discogs','TheAudioDB') else 'built-in')
             for name in ('MusicBrainz','Discogs','TheAudioDB','iTunes')]}
+
+    default_orders={
+        'artist':['MusicBrainz','Discogs','TheAudioDB'],
+        'album':['Discogs','MusicBrainz','TheAudioDB','iTunes'],
+        'release':['Discogs','MusicBrainz','TheAudioDB','iTunes'],
+    }
+
+    def provider_order(kind):
+        defaults=default_orders[kind]
+        row=store.one('SELECT value FROM settings WHERE key=?',('provider-order:'+kind,))
+        if not row:
+            return defaults
+        try:
+            order=json.loads(row['value'])
+            return order if isinstance(order,list) and len(order)==len(defaults) and set(order)==set(defaults) else defaults
+        except (ValueError,TypeError):
+            return defaults
+
+    @api.get('/providers/order/{kind}')
+    def get_provider_order(kind:str):
+        if kind not in default_orders:
+            raise HTTPException(422,'Neplatný typ entity.')
+        return {'kind':kind,'order':provider_order(kind)}
+
+    @api.put('/providers/order/{kind}')
+    def set_provider_order(kind:str,body:dict):
+        if kind not in default_orders:
+            raise HTTPException(422,'Neplatný typ entity.')
+        order=body.get('order')
+        allowed=default_orders[kind]
+        if not isinstance(order,list) or len(order)!=len(allowed) or any(not isinstance(x,str) for x in order) or set(order)!=set(allowed):
+            raise HTTPException(422,'Pořadí musí obsahovat každého podporovaného poskytovatele právě jednou.')
+        store.execute('INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+                      ('provider-order:'+kind,json.dumps(order)))
+        return {'kind':kind,'order':order}
 
     @api.get('/completeness')
     def provider_completeness():
