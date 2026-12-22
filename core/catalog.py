@@ -45,6 +45,30 @@ CREATE TABLE identities(track_id TEXT PRIMARY KEY REFERENCES tracks(id), artist_
 CREATE TABLE artist_names(name TEXT PRIMARY KEY, artist_id TEXT NOT NULL);
 """
 
+
+V5 = """
+CREATE TABLE external_links(
+ kind TEXT NOT NULL, entity TEXT NOT NULL, provider TEXT NOT NULL,
+ external_id TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('legacy','automatic','manual','rejected')),
+ updated REAL NOT NULL, PRIMARY KEY(kind,entity,provider,external_id));
+CREATE TABLE external_fields(
+ kind TEXT NOT NULL, entity TEXT NOT NULL, provider TEXT NOT NULL,
+ field TEXT NOT NULL, language TEXT NOT NULL DEFAULT 'und',
+ state TEXT NOT NULL CHECK(state IN ('ready','missing','failed','pending','review')),
+ value TEXT, updated REAL NOT NULL, expires REAL,
+ PRIMARY KEY(kind,entity,provider,field,language));
+CREATE TABLE external_jobs(
+ id TEXT PRIMARY KEY, mode TEXT NOT NULL, state TEXT NOT NULL,
+ scope TEXT NOT NULL, checkpoint TEXT NOT NULL DEFAULT '{}',
+ updated REAL NOT NULL);
+CREATE INDEX external_fields_due ON external_fields(state,expires);
+INSERT OR IGNORE INTO external_links(kind,entity,provider,external_id,state,updated)
+ SELECT kind,entity,'MusicBrainz',json_extract(data,'$.mbid'),'legacy',updated
+ FROM articles WHERE source='MusicBrainz' AND json_valid(data)
+ AND typeof(json_extract(data,'$.mbid'))='text'
+ AND length(json_extract(data,'$.mbid'))=36;
+"""
+
 def initial(value):
     first = unicodedata.normalize("NFD", value.lstrip()[:1]).upper()[:1]
     return first if 'A' <= first <= 'Z' else '#'
@@ -103,9 +127,9 @@ def validate(c):
         raise RuntimeError('SQLite consistency check failed')
 
 def migrate(c, path, schema, version):
-    if version == 4:
+    if version == 5:
         return
-    if version in (1,2,3):
+    if version in (1,2,3,4):
         validate(c)
         # Unique, exclusive destination. SQLite backup includes committed WAL data.
         backup = path.with_name(path.name+f'.v{version}-'+uuid.uuid4().hex+'.sqlite')
@@ -119,7 +143,7 @@ def migrate(c, path, schema, version):
     elif c.execute("SELECT 1 FROM sqlite_master WHERE type='table'").fetchone():
         raise RuntimeError('Unversioned nonempty database')
     # executescript implicitly commits any open transaction. Start the entire upgrade here.
-    c.executescript('BEGIN IMMEDIATE;\n'+(schema if version==0 else '')+(V2 if version<2 else '')+(V3 if version<3 else '')+V4)
+    c.executescript('BEGIN IMMEDIATE;\n'+(schema if version==0 else '')+(V2 if version<2 else '')+(V3 if version<3 else '')+(V4 if version<4 else '')+V5)
     if version<2:
         for row in c.execute('SELECT * FROM tracks'):
             index_track(c,dict(row))
@@ -128,5 +152,5 @@ def migrate(c, path, schema, version):
             if sub or key(main)!=alias:
                 c.execute('UPDATE genre_map SET assigned=1 WHERE alias=?',(alias,))
                 c.executemany('INSERT OR IGNORE INTO genre_tree VALUES(?,?)',[(main,''),(main,sub)])
-    c.execute('PRAGMA user_version=4')
+    c.execute('PRAGMA user_version=5')
     validate(c)
