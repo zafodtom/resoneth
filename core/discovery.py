@@ -119,12 +119,26 @@ def edition(c,release):
                                         ' ORDER BY t.disc,t.track,t.id',(release,))]
 
 
-def identify(store,release,automatic):
+def identify(store,release,automatic,manager=None):
     with store.connect() as c:
         rows = edition(c,release)
     if not rows or not rows[0]['album'].strip():
         return 'skipped'
-    hits,unique = p.search('release',rows[0])
+    if manager is None:
+        hits,unique = p.search('release',rows[0])
+    else:
+        outcomes = manager.search(('Discogs','MusicBrainz','TheAudioDB'),'release',rows[0])
+        mb = next((result for name,result in outcomes if name=='MusicBrainz'),None)
+        if mb is None or mb.state not in ('review','missing'):
+            # Other providers' candidates are transient until their retention rules
+            # and confirmation workflow are implemented. Never persist as MBIDs.
+            if any(result.state=='review' for _,result in outcomes):
+                return 'review'
+            raise Temporary('Metadata Manager','Čekání na zdroj',
+                            max(1,min((r.retry for _,r in outcomes if r.retry>0),default=60)))
+        hits = mb.value if mb.state=='review' else []
+        # Preserve conservative confirmation: adapter search does not prove uniqueness.
+        unique = False
     store.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',(REVIEW+release,json.dumps(hits)))
     if not hits or not unique or not automatic:
         return 'review'
@@ -230,7 +244,7 @@ def batch_router(store):
                     if job.get('enrich'):
                         status = external(enrich,store,row['kind'],row['entity'],True)
                     else:
-                        status = external(identify,store,release,job['automatic'])
+                        status = external(identify,store,release,job['automatic'],manager)
                 except Temporary as exc:
                     attempts=job.get('attempts',0)+1
                     delay=max(exc.retry,15*2**min(6,attempts-1))
