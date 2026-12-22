@@ -1,0 +1,32 @@
+# Approved development batch 0.7.0–0.9.0 / Schválený plán
+Owner approval 2026-12-22. This document supersedes conflicting older roadmap priorities, not historical acceptance records.
+Baseline: 0.6.0 commit 9c0792689f76404250cf8c868d33d8ec18502749; dev and main CI passed (Checks 180/181, Windows 16/17). Owner reports release published; publication and actual update notification not independently verified here. See ACCEPTANCE_0.6.md and WINDOWS.md. Do not mark deferred tests passed.
+
+## Workflow
+First read current Trimenor methodology at https://github.com/zafodtom/trimenor and check any previous integration audit. Integrate minimally, consolidate current knowledge, requirements, decisions and handoff; avoid duplicate documents. Then audit actual code and implement the entire approved batch through 0.9.0 in one continuous development session where feasible, not one chat per alpha. Owner intends to use a stronger model. Do not stop merely for routine implementation choices; record them. Escalate material scope/security/data-loss decisions and genuine blockers. Automated tests and CI at logical milestones; preserve dev and stable main. No production deployment or destructive library operations without explicit approval. Do not claim physical acceptance, release publication or CI success without evidence. Intermediate release promotion requires applicable acceptance/approval; continue compatible development on dev if physical testing is unavailable. No paid services, AI or subscriptions in this batch.
+
+## 0.7.0 Library Management
+- LIB-07 stable file identity first: preserve existing track IDs, history, ratings, playlists and queues across moves, renames, tag edits; distinguish duplicates and ambiguous matches; missing files marked unavailable, not deleted.
+- SYS-05 incremental indexing, bounded resource usage, no overwrite of manual edits, safe interrupted jobs.
+- LIB-01 internal metadata editor; preserve original values, provenance and reset.
+- LIB-02 bulk editing with preview and validation.
+- LIB-03 genre/subgenre/aliases, merge and rename.
+- LIB-04 cover management.
+- LIB-05 duplicate detection, no automatic deletion.
+- LIB-06 album/release model and preferred edition.
+- LIB-08 metadata quality checks.
+- Consistent SQLite backups before migrations, restore tests on isolated copies.
+- Prepare future write-back of approved corrected/enriched tags to originals; default music mount remains read-only. Design field selection, preview, backup, format-specific validation, audio payload preservation, identity preservation and explicit NAS write permission. Actual production write-back activation not authorized by this plan; clarify if needed.
+- Prepare stable artist/album/release/track/file entities for 0.8.0. Original metadata, manual overrides and external enrichment separate; manual overrides take precedence. Existing playback contract preserved where possible.
+
+## 0.8.0 Music Encyclopedia
+INFO-01 artist biography, photos, origin, members, activity, discography; INFO-02 album/release history, dates, label, producer, credits; INFO-03 track authors, performers, versions; INFO-04 plain and synchronized LRC lyrics including local/embedded sources; INFO-05 external IDs; INFO-06 manual match confirmation; INFO-07 automatic/manual enrichment; INFO-08 local cache/offline; INFO-09 provenance, timestamp, language; INFO-10 Studio/web player and appropriate player integration; INFO-11 personal notes; INFO-12 discography outside owned library.
+Core alone accesses external providers; prefer Czech, fallback English. External data never overwrites manual edits automatically. Candidate providers MusicBrainz, Discogs, Wikipedia/Wikidata, Cover Art Archive, Wikimedia Commons, Last.fm, LRCLIB; verify current API terms, licensing, attribution, rate limits and caching rights before selecting. No AI, paid services or subscriptions. Respect lyrics copyright; do not assume public API grants redistribution rights.
+
+## 0.9.0 System Management
+SYS-01 central version/update overview and controlled update workflow (not unattended remote overwrite by default); SYS-02 central diagnostics (redact secrets); SYS-03 backup and restore for DB/config/internal metadata/enrichment, consistent snapshots and isolated restore tests; SYS-04 listening statistics by artist/album/genre/device/time. Respect existing NAS backup strategy and component compatibility.
+
+## Deferred backlog
+LIB-09 audio analysis, LIB-10 metadata import/export; PLAY-01–07 intelligent random/repetition/diversity/favorites/smart playlists/recommendations/auto refill; MOB-01–05 Android; WIN-01–07 gapless, queue editor, mini player, automatic install, output details, native DSD/DoP, outage tests; RPI-01–05 touch/ambient/LCD/GPIO/optimization; SYS-06 extended physical tests. Existing defects and acceptance gaps remain tracked. No synchronized multiroom. 
+## Acceptance
+At each version update docs, changelog, version metadata, actual test evidence and remaining risks. Regression tests for migration, identity, queue/history preservation, provider failures and permissions. Do not expose private paths, listening history, tokens or diagnostics in public repo. Alpha numbering is flexible; combine work when safe. Final handoff reports actual commits, CI, releases, deployment instructions and unverified checks.

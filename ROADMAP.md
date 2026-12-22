@@ -1,3 +1,7 @@
+# Current approved roadmap
+
+See [approved batch 0.7.0–0.9.0](docs/PLAN_0.7-0.9.md). Trimenor integration first; 0.7.0 Library Management, 0.8.0 Music Encyclopedia, 0.9.0 System Management. The following historical roadmap is retained for context; conflicting priorities and status statements are superseded by the current plan and acceptance records.
+
 # Roadmap / plán vývoje
 Stav: Stage 1 vývojová akceptace dokončena na Sokaru; čistá automatizovaná instalace odložena; poslech ověřen. Každou etapu ověřit prakticky před přechodem dál. Nepředbíhat odložené funkce.
 

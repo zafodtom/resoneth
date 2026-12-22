@@ -114,3 +114,6 @@ Schváleno: C#/.NET, WPF + WPF UI, malé okno podle Sokar Touch, bez hlasitosti,
 Cache 500 MB, nejvýše aktuální + 10, po ukončení smazat. Offline historie odděleně.
 Technical preview: NAudio + Windows Media Foundation, protocol v1. DSD and gapless remain open.
 See [Windows](docs/WINDOWS.md). No license grant or production deployment.
+
+## 2026-12-22 — approved next batch
+All D-01–D-12 approved with D-03 amendment: read-only by default, prepare future safe tag write-back. See [authoritative batch plan](docs/PLAN_0.7-0.9.md) for scope, precedence, no-AI/no-paid constraint and execution boundaries.
