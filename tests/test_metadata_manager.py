@@ -39,3 +39,22 @@ class ManagerTests(unittest.TestCase):
         m=MetadataManager({'a':lambda *args:Result('review',[1]),'b':lambda *args:Result('ready',2)},
                           {'a':30,'b':30})
         self.assertEqual([r.state for _,r in m.search(['a','b'],'album',{})],['review','ready'])
+
+    def test_cache_expiry_and_bound(self):
+        now=[0]
+        calls=[]
+        def adapter(op,q):
+            calls.append(q)
+            return Result('ready',q)
+        m=MetadataManager({'a':adapter},{'a':60},lambda:now[0],{'a':10},1)
+        self.assertEqual(m.attempt('a','album',{'id':1}).state,'ready')
+        self.assertEqual(m.attempt('a','album',{'id':1}).state,'ready')
+        self.assertEqual(len(calls),1)
+        now[0]=1
+        m.attempt('a','album',{'id':2})
+        now[0]=2
+        m.attempt('a','album',{'id':1})
+        self.assertEqual(len(calls),3)
+        now[0]=12
+        m.attempt('a','album',{'id':1})
+        self.assertEqual(len(calls),4)
