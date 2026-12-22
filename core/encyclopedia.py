@@ -232,8 +232,11 @@ def router(store,music,manager=None):
         local=store.all("""SELECT t.title,t.track,t.disc,t.duration,t.album,t.album_artist,c.year
             FROM tracks t JOIN catalog c ON t.id=c.track_id WHERE c.release_id=?
             ORDER BY t.disc,t.track,t.id""",(entity,)) if kind=='release' else []
+        external_ids=store.all("""SELECT provider,external_id,state FROM external_links
+            WHERE kind=? AND entity=? AND state IN ('manual','automatic') AND provider IN ('Discogs','TheAudioDB')
+            ORDER BY provider""",(kind,entity)) if kind!='track' else []
         return dict(rows=rows,local=local,candidates=json.loads(candidates['value']) if candidates else [],automatic=enabled,credit=json.loads(credit['value']) if credit else None,
-                    lyrics=local_lyrics(music,path) if kind=='track' else None)
+                    external_ids=external_ids,lyrics=local_lyrics(music,path) if kind=='track' else None)
 
     @api.put('/{track}/{kind}')
     def save(track:str,kind:Kind,body:Article):
