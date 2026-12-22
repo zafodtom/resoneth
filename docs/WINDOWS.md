@@ -1,6 +1,6 @@
-# Resoneth Windows Player · 0.6.0-alpha.1 preview
+# Resoneth Windows Player · 0.6.0-rc.1
 
-Vývojová verze pro Windows 10 (19041+) a 11 x64. Bez akceptace na skutečném zařízení.
+Vývojová verze pro Windows 10 (19041+) a 11 x64. Základní praktická akceptace na Hermiodu dokončena v alpha.4.
 Core 0.5.0 a Linux Agent beze změny. Windows má vlastní identitu a frontu.
 
 ## Vyzkoušení / Try it
@@ -16,7 +16,7 @@ Core 0.5.0 a Linux Agent beze změny. Windows má vlastní identitu a frontu.
 Extract all published files, run Resoneth.exe and pair a new player using a Studio code.
 Enter the Core origin and Windows library root. Use read-only SMB and a trusted network.
 Start with Shared and a test queue. Close hides to tray. Exit via the tray to clear audio files.
-Disable sign-in startup before removing the preview. Optional per-user installer via Windows CI. No automatic update yet.
+Disable sign-in startup before removing the preview. Optional per-user installer via Windows CI. Automatic stable-release checks at startup and manually from the tray; installation is user-confirmed via the official release page.
 
 ## Build and verification / sestavení a testy
 
@@ -45,12 +45,12 @@ It does not verify physical playback, the WPF window or Windows media controls.
   Offline continuation requires complete cached files. Controls depend on Core. Test transfers both ways before use.
 - WP-04/05: compact Sokar-style controls, touch endpoint, cover, ratings, seek, shuffle, random replace,
   tray, media buttons and optional sign-in launch. Verify on Windows, including scaling, long titles and DAC removal.
-- WP-07: self-contained test build and unsigned Inno Setup preview. Signed updates and dependency review remain open.
+- WP-07: self-contained test build and unsigned Inno Setup preview. Unsigned installer; signed unattended updates remain deferred.
 - Deferred: Mini Player, queue editor, Studio, Ambient, EQ, synchronized rooms.
 
 Další ověření: FLAC 16/24 bit, WAV, MP3, DSD→PCM s indikací, DoP podle DAC, gapless,
 výpadek Core a SMB zvlášť, přesuny oběma směry, historie bez duplicit, cache po pádu a výkon.
-Žádný z těchto fyzických testů se nepovažuje za úspěšný bez výsledku od vlastníka.
+Výsledky vlastníka: viz ACCEPTANCE_0.6.md.
 
 ## DSD → PCM (experimental / experimentální)
 
@@ -65,3 +65,7 @@ containing both executables before running the .NET tests. This is a decoder tes
 
 CI uploads a portable preview and unsigned Inno Setup installer separately. Close the tray application
 before upgrading or removing it. Uninstall retains user settings and pending history in LocalAppData/Resoneth.
+
+## Aktualizace a diagnostika
+
+Při spuštění a ručně z nabídky oznamovací oblasti se kontroluje poslední stabilní GitHub Release. Nabídka aktualizace vyžaduje novější verzi a asset Resoneth-Setup-x64.exe. Uživatel otevře oficiální stránku, ukončí přehrávač a spustí instalátor ručně. Žádné automatické spuštění nepodepsaného kódu. Vývojové prerelease se nenabízejí. Diagnostika v nabídce zobrazuje stav spojení, zvuk, režim WASAPI, velikost cache a dostupnost knihovny; kopírování je volitelné. Neobsahuje párovací token. Instalátor při stabilním vydání přiložit jako samostatný asset s přesným názvem výše.

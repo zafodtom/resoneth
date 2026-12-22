@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0-rc.1 — Windows Player
+- WPF Windows player, WASAPI shared/exclusive, disk cache, DSD-to-PCM, tray and media controls.
+- Custom smooth seek, readable tooltips and verified settings persistence.
+- Stable GitHub release checks at startup and from tray; user installs manually. Simple copyable diagnostics.
+- Alpha.4 practical audio and UI acceptance recorded in docs/ACCEPTANCE_0.6.md. Gapless and remaining resilience tests deferred; RC acceptance pending. No Core/Linux changes.
+
+
 ## 0.5.0 — 2026-12-22 · Sokar Touch & Ambient
 - Live controls, guarded seek, ratings, reversible shuffle and confirmed random replacement without autoplay. Exclude dislikes from Studio random samples too.
 - Optional Ambient with Core-prepared photos, offline cache, clock and Studio settings. Core and Touch update only, no migration from 0.4.0. Functional acceptance complete; final stability, offline and acoustic checks waived, not verified. See docs/ACCEPTANCE_0.5.md.

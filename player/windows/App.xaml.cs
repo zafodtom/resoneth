@@ -58,6 +58,8 @@ public partial class App : Application
                 throw new InvalidOperationException("Seek template regression");
             if(System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!)==null)
                 throw new InvalidOperationException("Missing executable icon");
+            if(!Updates.Newer("v0.6.0","0.6.0-rc.1") || Updates.Newer("v0.5.0","0.6.0-rc.1") || Updates.Newer("v0.6.0","0.6.0"))
+                throw new InvalidOperationException("Update version comparison");
             var clock=new PlaybackClock();
             clock.Sync("a",10,100,true,0);
             if(clock.Read(.5)!=10.5)throw new InvalidOperationException("Clock interpolation");

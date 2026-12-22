@@ -75,6 +75,8 @@ public partial class PlayerWindow : Window
         menu.Add("Předchozí",null,(_,_)=>Command("previous"));
         menu.Add("Přehrát / pauza",null,(_,_)=>Command("toggle"));
         menu.Add("Další",null,(_,_)=>Command("next"));
+        menu.Add("Diagnostika",null,(_,_)=>Diagnostics());
+        menu.Add("Zkontrolovat aktualizace",null,(_,_)=>CheckUpdates(true));
         menu.Add("Ukončit",null,(_,_)=>Quit());
         tray.MouseClick+=(_,e)=>{if(e.Button==Forms.MouseButtons.Left) Restore();};
         tray.Visible=true;
@@ -97,6 +99,42 @@ public partial class PlayerWindow : Window
         }
         catch(Exception){ controls=null; }
         Refresh();
+        CheckUpdates(false);
+    }
+
+    bool checkingUpdates;
+    async void CheckUpdates(bool manual)
+    {
+        if(checkingUpdates || exiting)return;
+        checkingUpdates=true;
+        try
+        {
+            var url=await Updates.Check(stop.Token);
+            if(exiting)return;
+            if(url!=null)
+            {
+                if(MessageBox.Show("Je dostupná nová stabilní verze Windows Playeru. Otevřít oficiální vydání? Před instalací ukonči přehrávač.","Resoneth",MessageBoxButton.YesNo,MessageBoxImage.Information)==MessageBoxResult.Yes)
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url){UseShellExecute=true});
+            }
+            else if(manual)MessageBox.Show("Novější stabilní instalátor nebyl nalezen.","Resoneth");
+        }
+        catch(Exception){if(manual && !exiting)MessageBox.Show("Kontrola aktualizací se nezdařila.","Resoneth");}
+        finally{checkingUpdates=false;}
+    }
+    void Diagnostics()
+    {
+        string usage;
+        try
+        {
+            var dir=new DirectoryInfo(Path.Combine(Config.Home,"audio"));
+            long bytes=0;int count=0;
+            if(dir.Exists)foreach(var file in dir.EnumerateFiles("*",SearchOption.AllDirectories)){bytes+=file.Length;count++;}
+            usage=$"{count} souborů / {bytes/1000000.0:F1} MB";
+        }
+        catch(Exception){usage="Nelze zjistit";}
+        var report=$"Resoneth {Updates.Current}\nCore: {(link.Connected?"Připojeno":"Odpojeno")}\nZvuk: {link.Output}\nRežim: {(cfg.Exclusive?"Exclusive":"Shared")}\nCache: {usage} / {cfg.Capacity} MB\nPřednačtení: {cfg.Ahead}\nKnihovna dostupná: {(Directory.Exists(cfg.Root)?"Ano":"Ne")}\nStav: {view?["state"]}";
+        if(MessageBox.Show(report+"\n\nZkopírovat diagnostiku?","Resoneth · Diagnostika",MessageBoxButton.YesNo)==MessageBoxResult.Yes)
+            try{Clipboard.SetText(report);}catch(Exception){MessageBox.Show("Schránka není dostupná.");}
     }
 
     void MediaButton(SystemMediaTransportControls sender,SystemMediaTransportControlsButtonPressedEventArgs args)
