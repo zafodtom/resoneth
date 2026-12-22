@@ -185,7 +185,7 @@ def edition(c,release):
                                         ' ORDER BY t.disc,t.track,t.id',(release,))]
 
 
-def identify(store,release,automatic,manager=None):
+def identify(store,release,automatic,manager=None,order=None):
     with store.connect() as c:
         rows = edition(c,release)
     if not rows or not rows[0]['album'].strip():
@@ -193,7 +193,7 @@ def identify(store,release,automatic,manager=None):
     if manager is None or set(manager.adapters) in ({'MusicBrainz'},{'MusicBrainz','iTunes'}):
         hits,unique = p.search('release',rows[0])
     else:
-        outcomes = manager.search(('Discogs','MusicBrainz','iTunes'),'release',rows[0])
+        outcomes = manager.search(order or ('Discogs','MusicBrainz','iTunes'),'release',rows[0])
         mb = next((result for name,result in outcomes if name=='MusicBrainz'),None)
         if mb is None or mb.state not in ('review','missing'):
             # Other providers' candidates are transient until their retention rules
@@ -428,7 +428,7 @@ def batch_router(store,manager=None):
                         if any(x['state']=='ready' for x in results):
                             status='linked'
                     else:
-                        status = external(identify,store,release,job['automatic'],manager)
+                        status = external(identify,store,release,job['automatic'],manager,provider_order('release'))
                 except Temporary as exc:
                     attempts=job.get('attempts',0)+1
                     delay=max(exc.retry,15*2**min(6,attempts-1))
