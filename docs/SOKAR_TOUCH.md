@@ -36,3 +36,6 @@ Next: ST-03 touch layout and local assets.
 
 ## ST-03A — local demo layout
 800x480 Czech dark layout, placeholder cover and sample metadata, seek and transport controls, rating, shuffle and random replacement demonstration. All controls affect only local demo state; no real commands, network requests or playback timer. Explicit DEMO label. CSS/JS served via allowlisted local routes with self-only script/style CSP. Installer stages all three assets. Physical touch target, glyph rendering, long text and layout acceptance pending on Sokar. Next ST-03B: practical layout review and refinements before ST-04 integration.
+
+## ST-03C acceptance
+CI #50932942207 passed. User confirmed the updated demo works on the physical 800x480 display, with a photograph showing the new icons, header, record placeholder and controls without visible clipping. Overall acceptance PASS; individual gesture measurements not recorded. ST-04 may proceed; keep the touch bridge and display configuration unchanged.
