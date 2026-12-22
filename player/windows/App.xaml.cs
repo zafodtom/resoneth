@@ -89,12 +89,19 @@ public partial class Setup : Window
 
     async void Apply(object sender,RoutedEventArgs e)
     {
-        if(!Uri.TryCreate(Host.Text.Trim(),UriKind.Absolute,out var url) || url.Scheme is not ("http" or "https")
-           || url.UserInfo!="" || url.PathAndQuery!="/" || url.Fragment!="" || !Path.IsPathFullyQualified(Root.Text)
-           || Root.Text.StartsWith(@"\\?\") || Root.Text.StartsWith(@"\\.\")
-           || !int.TryParse(Capacity.Text,out int mb) || mb<1 || !int.TryParse(Ahead.Text,out int ahead)
-           || ahead is <0 or >10 || Device.SelectedValue==null)
-        { Error.Text="Zkontroluj adresu, cestu, zvukové zařízení a limity.";return; }
+        var address=Host.Text.Trim();
+        if(!address.Contains("://")) address="http://"+address;
+        if(!Uri.TryCreate(address,UriKind.Absolute,out var url) || url.Scheme is not ("http" or "https")
+           || url.UserInfo!="" || url.PathAndQuery!="/" || url.Fragment!="")
+        { Error.Text="Neplatná adresa Core.";return; }
+        if(!Path.IsPathFullyQualified(Root.Text) || Root.Text.StartsWith(@"\\?\") || Root.Text.StartsWith(@"\\.\"))
+        { Error.Text="Zadej úplnou cestu k hudební knihovně.";return; }
+        if(!int.TryParse(Capacity.Text,out int mb) || mb<1)
+        { Error.Text="Cache musí být kladné celé číslo v MB.";return; }
+        if(!int.TryParse(Ahead.Text,out int ahead) || ahead is <0 or >10)
+        { Error.Text="Počet přednačtených skladeb musí být 0–10.";return; }
+        if(Device.SelectedValue==null)
+        { Error.Text="Vyber zvukové zařízení.";return; }
         Save.IsEnabled=false;
         try
         {
