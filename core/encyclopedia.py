@@ -1,6 +1,5 @@
 """Private articles, local lyrics and opt-in MusicBrainz core data."""
 import json
-import re
 import threading
 import time
 from pathlib import PurePosixPath
@@ -9,7 +8,7 @@ from urllib.parse import urlencode
 from urllib.request import build_opener, Request
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import BackgroundTasks, APIRouter, HTTPException, Response
 from pydantic import Field
 from protocol.messages import media_path
 from .ambient import NoRedirect
@@ -34,7 +33,7 @@ def request(path, **params):
         if time.monotonic()<next_request:
             raise HTTPException(429,'Opakujte za chvíli')
         try:
-            req=Request(url,headers={'User-Agent':'Resoneth/0.8 ( https://github.com/zafodtom/resoneth )'})
+            req=Request(url,headers={'User-Agent':'Resoneth/0.9 ( https://github.com/zafodtom/resoneth )'})
             with build_opener(NoRedirect()).open(req,timeout=6) as res:
                 raw=res.read(1024*1024+1)
                 if len(raw)>1024*1024:
@@ -95,6 +94,10 @@ class Article(Model):
     revision:float=0
 
 
+class Refresh(Model):
+    enabled:bool
+
+
 class Match(Model):
     mbid:UUID
     confirm:float=0
@@ -125,14 +128,39 @@ def router(store,music):
             pass
         raise HTTPException(404)
 
+    def auto_key(kind,entity):
+        return f'info-refresh:{kind}:{entity}'
+
+    def refresh(kind,entity,mbid,stamp):
+        try:
+            data=lookup(kind,mbid)
+        except HTTPException:
+            return
+        store.execute('''UPDATE articles SET data=?,updated=? WHERE kind=? AND entity=?
+            AND source='MusicBrainz' AND updated=? AND EXISTS(SELECT 1 FROM settings WHERE key=?)''',
+            (json.dumps(data),time.time(),kind,entity,stamp,auto_key(kind,entity)))
+
+    @api.put('/{track}/{kind}/refresh')
+    def configure(track:str,kind:Kind,body:Refresh):
+        entity,_=context(track,kind)
+        key=auto_key(kind,entity)
+        if body.enabled:
+            store.execute("INSERT OR REPLACE INTO settings VALUES(?,'1')",(key,))
+        else:
+            store.execute('DELETE FROM settings WHERE key=?',(key,))
+        return {'enabled':body.enabled}
+
     @api.get('/{track}/{kind}')
-    def article(track:str,kind:Kind):
+    def article(track:str,kind:Kind,background:BackgroundTasks):
         entity,path=context(track,kind)
         rows=store.all("""SELECT source,language,updated,data FROM articles WHERE kind=? AND entity=?
             AND source!='pending' ORDER BY source='manual' DESC,language='cs' DESC""",(kind,entity))
+        enabled=bool(store.one('SELECT 1 FROM settings WHERE key=?',(auto_key(kind,entity),)))
         for r in rows:
             r['data']=json.loads(r['data'])
-        return dict(rows=rows,lyrics=local_lyrics(music,path) if kind=='track' else None)
+            if enabled and r['source']=='MusicBrainz' and time.time()-r['updated']>30*86400:
+                background.add_task(refresh,kind,entity,r['data']['mbid'],r['updated'])
+        return dict(rows=rows,automatic=enabled,lyrics=local_lyrics(music,path) if kind=='track' else None)
 
     @api.put('/{track}/{kind}')
     def save(track:str,kind:Kind,body:Article):
@@ -165,6 +193,7 @@ def router(store,music):
                           (kind,entity,body.confirm)).fetchone()
             if not row or json.loads(row[0])['mbid']!=mbid:
                 raise HTTPException(409,'Obnovte náhled')
+            c.execute("DELETE FROM settings WHERE key=?",(auto_key(kind,entity),))
             c.execute("DELETE FROM articles WHERE kind=? AND entity=? AND source='pending'",(kind,entity))
             c.execute("INSERT OR REPLACE INTO articles VALUES(?,?,'MusicBrainz','und',?,?)",
                       (kind,entity,body.confirm,row[0]))

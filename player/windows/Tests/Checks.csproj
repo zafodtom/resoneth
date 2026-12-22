@@ -6,7 +6,7 @@
   <ImplicitUsings>enable</ImplicitUsings>
  </PropertyGroup>
  <ItemGroup>
-  <Compile Include="../Agent.cs;../LibraryCache.cs;../Link.cs"/>
+  <Compile Include="../Agent.cs;../LibraryCache.cs;../Link.cs;../Updates.cs"/>
   <Compile Include="../DsdReader.cs"/>
   <PackageReference Include="NAudio.Core" Version="2.2.1"/>
  </ItemGroup>

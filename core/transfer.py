@@ -67,6 +67,8 @@ def copy_queue(store, source, q, cursor):
             raise HTTPException(409, "Neplatné pořadí zdrojové fronty.")
         context["shuffle_order"] = [mapping[eid] for eid in order]
     window = store.queue(source, cursor, WINDOW)
+    if any(e.get("unavailable") for e in window["items"]):
+        raise HTTPException(409,"Okno fronty obsahuje nedostupný soubor.")
     items = [dict(entry_id=mapping[e["entry_id"]], track_id=e["id"],
                   position=e["position"], path=e["path"]) for e in window["items"]]
     return copied, context, items

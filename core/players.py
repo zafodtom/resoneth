@@ -114,6 +114,8 @@ class Players:
     def snapshot(self,id):
         q=self.store.queue(id,0,0)
         q=self.store.queue(id,q["cursor"],WINDOW)
+        if any(e.get("unavailable") for e in q["items"]):
+            raise HTTPException(409,"Okno fronty obsahuje nedostupný soubor.")
         return {"revision":q["revision"],"cursor":q["cursor"],"total":q["total"],
                 "items":[{"entry_id":e["entry_id"],"track_id":e["id"],"path":e["path"],
                           "position":e["position"]} for e in q["items"]]}

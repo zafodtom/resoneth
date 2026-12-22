@@ -67,7 +67,11 @@ def index_track(c, t):
         artist = 'Various Artists'
     title = t['album'].strip()
     album = identity('album', key(artist), key(title), str(folder) if not artist or not title else '')
-    release = identity('release', album, str(folder))
+    found=c.execute('SELECT id FROM releases WHERE album_id=? AND folder=?',(album,str(folder))).fetchone()
+    release = found[0] if found else identity('release', album, str(folder))
+    if not found and c.execute('SELECT 1 FROM releases WHERE id=?',(release,)).fetchone():
+        # A previous edition moved and its old folder was subsequently reused.
+        release=str(uuid.uuid4())
     soundtrack = bool(re.search(r'\b(ost|soundtrack)\b', title+' '+t['genre'], re.I))
     c.execute("INSERT OR IGNORE INTO albums VALUES(?,?,?)",(album,title,artist))
     c.execute("INSERT OR IGNORE INTO releases VALUES(?,?,?)",(release,album,str(folder)))

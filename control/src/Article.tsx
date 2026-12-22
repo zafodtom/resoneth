@@ -7,7 +7,7 @@ type Kind=keyof typeof kinds;
 const fields={track:["authors","performers","versions","lyrics"],artist:["biography","origin","members","activity","discography"],album:["history","date","credits"],release:["history","date","label","producer","credits"]};
 const labels:Record<string,string>={authors:"Autoři",performers:"Účinkující",versions:"Verze",lyrics:"Text / LRC",biography:"Životopis",origin:"Původ",members:"Členové",activity:"Aktivita",discography:"Diskografie",history:"Historie",date:"Datum",credits:"Spolupracovali",label:"Vydavatel",producer:"Producent",notes:"Osobní poznámky",external:"Externí ID",name:"Název",mbid:"MusicBrainz ID"};
 type Data=Record<string,string>;
-type Result={rows:{language:string;updated:number;source:string;data:Data}[];lyrics?:{text:string;source:string}};
+type Result={automatic:boolean;rows:{language:string;updated:number;source:string;data:Data}[];lyrics?:{text:string;source:string}};
 type Props={track:string;elapsed?:number;edit?:boolean};
 export function Article(props:Props){
   const [kind,select]=useState<Kind>("track"),[open,toggle]=useState(false);
@@ -55,6 +55,9 @@ function Page({track,elapsed,edit,kind}:Props&{kind:Kind}){
         <textarea disabled={busy} style={{width:"100%"}} value={data[k]||""} onChange={e=>draft({...data,[k]:e.target.value})}/></label>)}
       <button disabled={busy} onClick={()=>submit()}>Uložit ruční údaje</button></details>
       <details><summary>Propojit s MusicBrainz</summary><p>Core odešle pouze typ a ID. Potvrzením se obnoví místní kopie externích údajů.</p>
+      {merged.mbid&&<label style={{display:"block"}}><input type="checkbox" checked={result.automatic} disabled={busy}
+        onChange={async e=>{const enabled=e.target.checked;wait(true);try{await api(url+"/refresh","PUT",{enabled});set({...result,automatic:enabled});}catch(e){say(String(e));}finally{wait(false);}}}/>
+        Při otevření automaticky obnovit potvrzené údaje starší než 30 dní</label>}
       <input placeholder="MusicBrainz UUID" disabled={busy} value={mbid} onChange={e=>{id(e.target.value.trim());preview(undefined);}}/>
       {choice&&Object.entries(choice.data).map(([k,v])=><p key={k}>{labels[k]} · {v}</p>)}
       <button disabled={busy||!mbid} onClick={()=>submit(true)}>{choice?"Potvrdit shodu":"Načíst náhled"}</button></details></>}

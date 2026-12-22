@@ -46,4 +46,7 @@ def fingerprint(file, check):
                 raise ValueError('Incomplete payload')
             digest.update(chunk)
             start += len(chunk)
-        return file.suffix.lower()+':'+digest.hexdigest()
+        kind=file.suffix.lower()
+        if (kind=='.flac' and not header.startswith(b'fLaC')) or (kind=='.dsf' and not header.startswith(b'DSD ')):
+            kind='opaque'+kind
+        return kind+':'+digest.hexdigest()

@@ -69,7 +69,7 @@ def studio_router(store):
     def album_tip():
         return store.one("""WITH chosen AS (SELECT r.album_id FROM catalog c JOIN releases r ON r.id=c.release_id
             WHERE c.track_id NOT IN (SELECT track_id FROM unavailable) GROUP BY r.album_id ORDER BY random() LIMIT 1)
-            SELECT a.id,a.title name,a.artist,min(r.id) default_release,
+            SELECT a.id,a.title name,a.artist,coalesce(min(r.id) FILTER (WHERE r.id=(SELECT release_id FROM choices WHERE album_id=a.id)),min(r.id)) default_release,
             coalesce(min(t.id) FILTER (WHERE t.artwork IS NOT NULL),min(t.id)) cover
             FROM chosen JOIN albums a ON a.id=chosen.album_id JOIN releases r ON r.album_id=a.id
             JOIN catalog c ON c.release_id=r.id JOIN tracks t ON t.id=c.track_id

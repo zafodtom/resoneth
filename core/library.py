@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 from .db import uid
 import json
-from collections import Counter
+from collections import Counter, defaultdict
 from .identity import fingerprint
 from .management import project, FIELDS as EDITABLE
 from protocol.messages import media_path, relative_path
@@ -60,6 +60,29 @@ def read_tags(file, relative):
         codec=file.suffix[1:].upper(),dr=tag("DYNAMIC RANGE",default=None),
         album_dr=tag("ALBUM DYNAMIC RANGE",default=None))
 
+def retain_editions(c, known, moved):
+    # Reuse an edition UUID only for an exact, complete membership match.
+    if not moved:
+        return
+    old=defaultdict(set)
+    for t in known.values():
+        old[t['release_id']].add(t['id'])
+    for release in {known[p]['release_id'] for p in moved}:
+        if not release:
+            continue
+        row=c.execute('SELECT release_id FROM catalog WHERE track_id=?',(next(iter(old[release])),)).fetchone()
+        if not row or row[0]==release:
+            continue
+        new=row[0]
+        if new in old or old[release]!={r[0] for r in c.execute('SELECT track_id FROM catalog WHERE release_id=?',(new,))}:
+            continue
+        target=c.execute('SELECT folder,album_id FROM releases WHERE id=?',(new,)).fetchone()
+        if c.execute('UPDATE releases SET folder=? WHERE id=? AND album_id=?',(target[0],release,target[1])).rowcount:
+            c.execute('UPDATE catalog SET release_id=? WHERE release_id=?',(release,new))
+            c.execute('UPDATE identities SET release_id=? WHERE release_id=?',(release,new))
+            c.execute('UPDATE choices SET release_id=? WHERE release_id=?',(release,new))
+
+
 def scan(store, root, job_id, read=read_tags, full=False):
     root = Path(root)
     scanned=changed=errors=0
@@ -97,7 +120,7 @@ def scan(store, root, job_id, read=read_tags, full=False):
     try:
         if not root.is_dir():
             raise OSError("Music root is unavailable")
-        known={r["path"]:r for r in store.all("SELECT id,path,size,mtime_ns,digest,artwork FROM tracks LEFT JOIN sources ON id=track_id")}
+        known={r["path"]:r for r in store.all("SELECT id,path,size,mtime_ns,digest,artwork,release_id FROM tracks LEFT JOIN sources s ON id=s.track_id LEFT JOIN catalog x ON id=x.track_id")}
         files=[]
         # Enumerate before matching so duplicates never depend on traversal order.
         for directory, dirs, names in os.walk(root,followlinks=False,onerror=walk_error):
@@ -114,6 +137,7 @@ def scan(store, root, job_id, read=read_tags, full=False):
                 files.append(file)
         store.execute("UPDATE jobs SET total=? WHERE id=?",(len(files),job_id))
         pending=[]
+        needs_matching=bool(known.keys()-{str(f.relative_to(root)) for f in files})
         old=Counter(t['digest'] for t in known.values())
         current=Counter()
         for file in files:
@@ -130,24 +154,33 @@ def scan(store, root, job_id, read=read_tags, full=False):
                     current[existing['digest']]+=1
                     scanned+=1
                 else:
-                    digest=fingerprint(file,check_cancel)
+                    digest=fingerprint(file,check_cancel) if needs_matching else None
                     current[digest]+=1
                     pending.append((file,rel,stat,digest,artwork))
             except (ValueError,OSError):
                 errors+=1
                 scanned+=1
             if (len(pending)+scanned)%100==0:
-                store.execute("UPDATE jobs SET scanned=? WHERE id=?",(scanned,job_id))
+                store.execute("UPDATE jobs SET scanned=?,message=? WHERE id=?",(scanned,
+                    f"Ověřuji otisky · {len(pending)}" if needs_matching else "",job_id))
         missing={t['digest']:t for p,t in known.items() if p not in seen}
         moved=set()
         complete=not errors
         for file,rel,stat,digest,artwork in pending:
             check_cancel()
-            if len(batch)>=100:
+            if len(batch)>=50:
                 flush()
             scanned+=1
             try:
+                if not needs_matching:
+                    digest=fingerprint(file,check_cancel)
                 existing=known.get(rel)
+                if (existing and existing['digest'] and existing['digest']!=digest
+                        and existing['digest'].startswith(('.flac:', '.mp3:', '.dsf:'))):
+                    # Do not silently attach a different recording to the same history.
+                    store.execute("INSERT OR IGNORE INTO unavailable VALUES(?,?)",(existing['id'],time.time()))
+                    errors+=1
+                    continue
                 if not existing and complete and digest and old[digest]==current[digest]==1:
                     existing=missing.get(digest)
                 data=read(file,rel)
@@ -160,6 +193,8 @@ def scan(store, root, job_id, read=read_tags, full=False):
                     artwork=artwork,size=stat.st_size,mtime_ns=stat.st_mtime_ns)
                 batch.append(data)
                 changed+=1
+            except (Cancelled,sqlite3.Error):
+                raise
             except (OSError,ValueError,TypeError,KeyError,AttributeError):
                 errors+=1
             except Exception:
@@ -178,6 +213,7 @@ def scan(store, root, job_id, read=read_tags, full=False):
                 if known and not moved and not seen.intersection(known):
                     state="partial"
                 else:
+                    retain_editions(c,known,moved)
                     c.executemany("INSERT OR IGNORE INTO unavailable VALUES(?,?)",
                         ((known[p]["id"],time.time()) for p in known.keys()-seen-moved))
                     c.executemany("DELETE FROM unavailable WHERE track_id=?",

@@ -118,7 +118,7 @@ class Store:
             q = dict(c.execute("SELECT * FROM queues WHERE device_id=?", (device_id,)).fetchone())
             q["total"] = c.execute("SELECT count(*) FROM queue_entries WHERE device_id=?", (device_id,)).fetchone()[0]
             q["items"] = [dict(r) for r in c.execute("""
-                SELECT e.id AS entry_id,e.position,t.* FROM queue_entries e
+                SELECT e.id AS entry_id,e.position,t.*,EXISTS(SELECT 1 FROM unavailable WHERE track_id=t.id) AS unavailable FROM queue_entries e
                 JOIN tracks t ON e.track_id=t.id WHERE e.device_id=? AND e.position>=?
                 ORDER BY e.position LIMIT ?""",(device_id,offset,limit))]
             q["context"] = json.loads(q["context"])

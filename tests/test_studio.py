@@ -530,3 +530,41 @@ class StudioTests(unittest.TestCase):
         with sqlite3.connect(backup) as old:
             self.assertEqual(old.execute('PRAGMA user_version').fetchone()[0],3)
             self.assertEqual(old.execute('SELECT track_id FROM history').fetchone()[0],'t')
+
+    def test_move_edition_and_replaced_payload(self):
+        client=self.app()
+        directory=self.music/'old'
+        directory.mkdir()
+        for i in range(2):
+            (directory/f'{i}.flac').write_bytes(b'fLaC\x80\0\0\1A'+bytes([i]))
+        self.index()
+        row=self.store.one('SELECT * FROM identities')
+        path='/api/v1/info/'+row['track_id']+'/release'
+        self.assertEqual(client.put(path,json={'data':{'notes':'Keep'}}).status_code,200)
+        directory.rename(self.music/'new')
+        self.assertEqual(self.index(),'completed')
+        self.assertEqual(self.store.one('SELECT id,folder FROM releases'),dict(id=row['release_id'],folder='new'))
+        self.assertEqual(client.get(path).json()['rows'][0]['data']['notes'],'Keep')
+        self.assertEqual(self.index(full=True),'completed')
+        (self.music/'new/0.flac').write_bytes(b'other')
+        self.assertEqual(self.index(),'partial')
+        self.assertEqual(self.store.one('SELECT count(*) n FROM unavailable')['n'],1)
+        self.assertEqual(search(self.store,'',0,10)['total'],1)
+
+    def test_auto_refresh_confirmed_only(self):
+        client=self.app()
+        (self.music/'a.flac').write_bytes(b'frames')
+        self.index()
+        row=self.store.one('SELECT * FROM identities')
+        url='/api/v1/info/'+row['track_id']+'/artist'
+        mbid=uid()
+        import json
+        self.store.execute("INSERT INTO articles VALUES('artist',?,'MusicBrainz','und',1,?)",
+                           (row['artist_id'],json.dumps({'mbid':mbid,'name':'A'})))
+        with patch('core.encyclopedia.lookup',return_value={'name':'Updated','mbid':mbid}) as fetch:
+            client.get(url)
+            fetch.assert_not_called()
+            self.assertEqual(client.put(url+'/refresh',json={'enabled':True}).status_code,200)
+            self.assertEqual(client.get(url).json()['rows'][0]['data']['name'],'A')
+            self.assertEqual(client.get(url).json()['rows'][0]['data']['name'],'Updated')
+            fetch.assert_called_once_with('artist',mbid)

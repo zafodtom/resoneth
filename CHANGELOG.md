@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.9.0-alpha.2 · Audit
+- Preserve edition identity on complete unambiguous directory moves. Protect native payload replacements. Opt-in refresh of confirmed MusicBrainz facts after 30 days. Include version helper in Windows test build.
+
 ## 0.9.0-alpha.1 · System Management
 - System overview, component build reporting, manual release check, statistics and private snapshot/isolated restore CLI.
 
