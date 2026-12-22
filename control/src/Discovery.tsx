@@ -5,7 +5,7 @@ import {Article} from "./Article";
 type Job={planned?:number;retry_at?:number;attempts?:number;unmatched?:number;enrich?:boolean;automatic?:boolean;state:string;active:boolean;linked:number;review:number;skipped:number;error?:string;
   total:number;items:{hits:number;id:string;track:string;title:string;artist:string}[]};
 
-type SourceResult={provider:string;state:string;retry:number;candidates:{name:string;detail?:string;year?:string;external_id?:string;mbid?:string;score?:number|null;coverage?:number;matches:string[];conflicts:string[]}[]};
+type SourceResult={provider:string;state:string;retry:number;candidates:{name:string;detail?:string;year?:string;external_id?:string;mbid?:string;score?:number|null;coverage?:number;matches:string[];conflicts:string[];confidence?:string;hard_conflicts?:string[]}[]};
 type Provider={name:string;enabled:boolean;configuration:string};
 type Completeness={provider:string;total:number;ready:number;missing:number;failed:number};
 type Probe={provider:string;state:string;retry:number};
@@ -30,7 +30,7 @@ function ProviderCandidates({release,onConfirmed}:{release:string;onConfirmed:()
     {error&&<p role="alert">{error}</p>}
     {sources.map(s=><div key={s.provider}><strong>{s.provider}</strong> · {({review:"K revizi",missing:"Bez shody",waiting:"Čekání",temporary:"Nedostupné",auth:"Chyba autentizace",disabled:"Vypnuto",invalid:"Neplatná odpověď"} as Record<string,string>)[s.state]||s.state}
       {s.retry>0&&<> · {Math.ceil(s.retry)} s</>}
-      <ul>{s.candidates.map((c,i)=><li key={c.external_id||c.mbid||i}>{c.name} {c.year} {c.detail} {c.score!=null&&<> · Shoda {c.score}% (pokrytí {c.coverage}%)</>}{(c.matches?.length||0)>0&&<> · Sedí: {c.matches.join(', ')}</>}{(c.conflicts?.length||0)>0&&<> · Rozpor: {c.conflicts.join(', ')}</>} {c.external_id&&<button disabled={busy} onClick={async()=>{setBusy(true);setError("");try{await api("/discovery/confirm/"+[release,kind,s.provider,c.external_id!].map(encodeURIComponent).join("/"),"POST");setSources([]);setError("Identifikátor potvrzen.");onConfirmed();}catch(e){setError(String(e));}finally{setBusy(false);}}}>Potvrdit ID</button>}</li>)}</ul>
+      <ul>{s.candidates.map((c,i)=><li key={c.external_id||c.mbid||i}>{c.name} {c.year} {c.detail} {c.score!=null&&<> · Shoda {c.score}% (pokrytí {c.coverage}%)</>}{c.confidence&&<> · {({strong:"Silná shoda",review:"K ruční kontrole",insufficient:"Nedostatek údajů",conflict:"Zásadní rozpor",weak:"Slabá shoda"} as Record<string,string>)[c.confidence]||c.confidence}</>}{c.hard_conflicts?.length?<> · Zásadní rozpory: {c.hard_conflicts.join(', ')}</>:null}{(c.matches?.length||0)>0&&<> · Sedí: {c.matches.join(', ')}</>}{(c.conflicts?.length||0)>0&&<> · Rozpor: {c.conflicts.join(', ')}</>} {c.external_id&&<button disabled={busy} onClick={async()=>{if(c.confidence==="conflict"&&!window.confirm("Kandidát obsahuje zásadní rozpory. Přesto potvrdit ID?"))return;setBusy(true);setError("");try{await api("/discovery/confirm/"+[release,kind,s.provider,c.external_id!].map(encodeURIComponent).join("/"),"POST");setSources([]);setError("Identifikátor potvrzen.");onConfirmed();}catch(e){setError(String(e));}finally{setBusy(false);}}}>Potvrdit ID</button>}</li>)}</ul>
     </div>)}
   </section>;
 }
