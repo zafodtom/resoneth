@@ -63,3 +63,7 @@ Výběr dávky zahrnuje i entity s potvrzeným Discogs/TheAudioDB ID bez MusicBr
 
 ### EXT-06/07/08 – obsah potvrzených externích vazeb (průběžný stav)
 Studio a detail Encyklopedie načítají údaje na vyžádání z potvrzených ID Discogs a TheAudioDB. Náhled je označen poskytovatelem a přímým odkazem. Odpovědi jsou omezené na textová metadata a zůstávají pouze v běhu požadavku a otevřené stránce; neukládají se do článků, evidence úplnosti ani souborů. Obrázky poskytovatelů se nezobrazují. Core sdílí jeden správce požadavků pro kandidáty, ověření vazeb a náhledy, aby se uplatnila společná sazba a jistič. Checks #246 passed on the code tip before this documentation-only update. The overall EXT-01–09 scope remains incomplete.
+
+
+### EXT-07/08 – stav nastavení poskytovatelů
+Studio nově zobrazuje stav aktivace MusicBrainz, Discogs a TheAudioDB a nabízí individuální test připojení. Testy používají pevné dotazy, ne údaje z knihovny, a vrací pouze stav a čekání; tokeny zůstávají v soukromé konfiguraci Core. To dokončuje pouze bezpečný základ nastavení. Změny priorit a přihlašovacích údajů přímo ve Studiu, detailní evidence úplnosti a úplná provozní diagnostika zůstávají otevřené.
