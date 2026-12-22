@@ -97,7 +97,8 @@ def verify_alternatives(store,manager,kind,entity,mode='incremental'):
     return results
 
 
-# Persist only availability evidence, never restricted third-party text or media.
+# Only Discogs CC0 factual fields may be cached, for at most six hours.
+CACHEABLE_DISCOGS = frozenset(('name','date','credits','label','listing'))
 DETAIL_FIELDS = {
     'artist': ('name','biography','origin','activity','genre','style','members','realname'),
     'album': ('name','date','credits','label','history','genre','style','genres','styles','listing','track_count'),
@@ -133,6 +134,13 @@ def inspect_alternative_fields(store,manager,kind,entity,mode='incremental'):
             if status=='ready':
                 for field in DETAIL_FIELDS[kind]:
                     record_field(c,kind,entity,provider,field,'ready' if result.value.get(field) else 'missing')
+                    value=result.value.get(field)
+                    if provider=='Discogs' and kind!='artist' and field in CACHEABLE_DISCOGS and isinstance(value,str) and value.strip():
+                        c.execute("UPDATE external_fields SET value=?,expires=? WHERE kind=? AND entity=? AND provider=? AND field=? AND language='und'",(value[:12000],time.time()+21600,kind,entity,provider,field))
+                    else:
+                        c.execute("UPDATE external_fields SET value=NULL WHERE kind=? AND entity=? AND provider=? AND field=? AND language='und'",(kind,entity,provider,field))
+                if provider=='Discogs':
+                    c.execute("UPDATE external_fields SET expires=? WHERE kind=? AND entity=? AND provider=? AND field='detail'",(time.time()+21600,kind,entity,provider))
         results.append(dict(provider=provider,state=status))
     return results
 

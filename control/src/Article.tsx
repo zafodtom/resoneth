@@ -9,7 +9,7 @@ const labels:Record<string,string>={matched:"Propojení",authors:"Autoři",perfo
 type Data=Record<string,string>;
 type Hit={mbid:string;name:string;detail:string;credit?:string;year?:string;count?:number;alternative?:boolean};
 type ExternalSource={provider:string;external_id:string;state:string;url?:string;retry?:number;data?:Record<string,string>};
-type Result={external_ids?:{provider:string;external_id:string;state:string}[];local?:{disc:number;track:number;title:string;year:string;album:string;album_artist:string}[];candidates:Hit[];credit?:{source:string;author?:string;license:string;link?:string;updated:number};automatic:boolean;rows:{language:string;updated:number;source:string;data:Data}[];lyrics?:{text:string;source:string}};
+type Result={cached_fields?:{provider:string;field:string;value:string;updated:number;expires:number}[];external_ids?:{provider:string;external_id:string;state:string}[];local?:{disc:number;track:number;title:string;year:string;album:string;album_artist:string}[];candidates:Hit[];credit?:{source:string;author?:string;license:string;link?:string;updated:number};automatic:boolean;rows:{language:string;updated:number;source:string;data:Data}[];lyrics?:{text:string;source:string}};
 type Props={track:string;elapsed?:number;edit?:boolean;initialKind?:Kind;direct?:boolean;onMatched?:()=>void;reload?:number};
 export function Article(props:Props){
   const [kind,select]=useState<Kind>(props.initialKind||"track"),[open,toggle]=useState(false);
@@ -81,6 +81,7 @@ function Page({track,elapsed,edit,kind,onMatched,reload}:Props&{kind:Kind}){
       ["members","discography"].includes(k)?<details key={k}><summary>{labels[k]}</summary><p style={{whiteSpace:"pre-line"}}>{v}</p></details>:
       <section key={k}><b>{labels[k]||k}</b><p style={{whiteSpace:"pre-wrap"}}>{v.slice(0,420)}</p>
       {v.length>420&&<details><summary>Číst dál</summary><p style={{whiteSpace:"pre-wrap"}}>{v.slice(420)}</p></details>}</section>)}
+    {result?.cached_fields?.filter(f=>!merged[f.field]&&f.expires>Date.now()/1000).map(f=><section key={f.provider+f.field}><b>{labels[f.field]||f.field}</b><p style={{whiteSpace:"pre-wrap"}}>{f.value}</p><p className="muted">Discogs · {new Date(f.updated*1000).toLocaleString("cs")} · <a href={"https://www.discogs.com/"+(kind==="album"?"master":"release")+"/"+(result.external_ids?.find(x=>x.provider==="Discogs")?.external_id||"")} target="_blank" rel="noreferrer">Data provided by Discogs</a></p></section>)}
     {result&&kind!=="track"&&!!result.external_ids?.length&&<section>
       <b>Potvrzená externí ID</b>
       <p className="muted">{result.external_ids.map(x=>x.provider+" · "+x.external_id).join(" · ")}</p>

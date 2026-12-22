@@ -236,7 +236,8 @@ def router(store,music,manager=None):
         external_ids=store.all("""SELECT provider,external_id,state FROM external_links
             WHERE kind=? AND entity=? AND state IN ('manual','automatic') AND provider IN ('Discogs','TheAudioDB','iTunes')
             ORDER BY provider""",(kind,entity)) if kind!='track' else []
-        return dict(rows=rows,local=local,candidates=json.loads(candidates['value']) if candidates else [],automatic=enabled,credit=json.loads(credit['value']) if credit else None,
+        cached_fields=store.all("SELECT provider,field,value,updated,expires FROM external_fields WHERE kind=? AND entity=? AND provider='Discogs' AND state='ready' AND value IS NOT NULL AND expires>? ORDER BY field",(kind,entity,time.time()))
+        return dict(cached_fields=cached_fields,rows=rows,local=local,candidates=json.loads(candidates['value']) if candidates else [],automatic=enabled,credit=json.loads(credit['value']) if credit else None,
                     external_ids=external_ids,lyrics=local_lyrics(music,path) if kind=='track' else None)
 
     @api.put('/{track}/{kind}')

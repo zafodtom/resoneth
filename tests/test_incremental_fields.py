@@ -44,7 +44,7 @@ class IncrementalFields(unittest.TestCase):
                 self.assertEqual([x['provider'] for x in verify_alternatives(store,manager,'album','a','incremental')],['iTunes'])
 
 
-    def test_detail_evidence_does_not_store_provider_text(self):
+    def test_detail_evidence_caches_only_allowed_facts(self):
         from core.discovery import inspect_alternative_fields
         from core.metadata_manager import Result
         from unittest.mock import Mock
@@ -60,6 +60,7 @@ class IncrementalFields(unittest.TestCase):
             states={r['field']:r['state'] for r in rows}
             self.assertEqual(states['label'],'ready')
             self.assertEqual(states['history'],'missing')
-            self.assertNotIn('External title',str(store.all('SELECT * FROM external_fields')))
+            self.assertEqual(store.one("SELECT value FROM external_fields WHERE field='name'")['value'],'External title')
+            self.assertIsNone(store.one("SELECT value FROM external_fields WHERE field='history'")['value'])
             self.assertEqual(inspect_alternative_fields(store,manager,'album','a'),[])
             self.assertEqual(manager.attempt.call_count,1)
