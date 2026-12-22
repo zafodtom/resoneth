@@ -6,6 +6,8 @@ services:
     restart: unless-stopped
     user: "${RESONETH_UID:-1000}:${RESONETH_GID:-1000}"
     environment:
+      RESONETH_DISCOGS_TOKEN: "${RESONETH_DISCOGS_TOKEN:-}"
+      RESONETH_AUDIODB_ENABLED: "${RESONETH_AUDIODB_ENABLED:-0}"
       RESONETH_DB: /data/resoneth.sqlite
       RESONETH_MUSIC: /music
       RESONETH_ALLOWED_HOSTS: "${RESONETH_ALLOWED_HOSTS:-}"
