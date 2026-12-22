@@ -1,5 +1,7 @@
 """Nonblocking provider selection; adapters own transport and response validation."""
 from dataclasses import dataclass
+from collections import OrderedDict
+import json
 from threading import Lock
 from time import monotonic
 
@@ -12,7 +14,7 @@ class Result:
 class MetadataManager:
     delays = (15, 30, 120, 300, 900)
 
-    def __init__(self, adapters, rates, clock=monotonic):
+    def __init__(self, adapters, rates, clock=monotonic, cache_ttl=None, cache_size=128):
         self.adapters = dict(adapters)
         self.rates = dict(rates)
         if any(self.rates.get(name, 0) <= 0 for name in self.adapters):
@@ -24,10 +26,19 @@ class MetadataManager:
         self.cooldown = {}
         self.active = set()
         self.disabled = set()
+        self.cache = OrderedDict()
+        self.cache_ttl = dict(cache_ttl or {})
+        self.cache_size = max(0, min(1024, cache_size))
 
     def attempt(self, name, operation, query):
         with self.lock:
             now = self.clock()
+            key = (name, operation, json.dumps(query, sort_keys=True))
+            cached = self.cache.get(key)
+            if cached and cached[0] > now:
+                self.cache.move_to_end(key)
+                return cached[1]
+            self.cache.pop(key, None)
             if name in self.disabled:
                 return Result('disabled')
             wait = max(self.next.get(name, 0), self.cooldown.get(name, 0)) - now
@@ -59,6 +70,11 @@ class MetadataManager:
             else:
                 self.failures.pop(name, None)
                 self.cooldown.pop(name, None)
+                ttl = self.cache_ttl.get(name, 0)
+                if ttl > 0 and self.cache_size and result.state in ('ready', 'missing'):
+                    self.cache[key] = (self.clock() + ttl, result)
+                    while len(self.cache) > self.cache_size:
+                        self.cache.popitem(last=False)
         return result
 
     def search(self, order, operation, query):
