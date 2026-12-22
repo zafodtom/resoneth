@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0-rc.1 · Sokar Touch (dev)
+- Live controls, guarded seek, ratings, reversible shuffle and confirmed random replacement without autoplay. Exclude dislikes from Studio random samples too.
+- Optional Ambient with Core-prepared photos, offline cache, clock and Studio settings. Core and Touch update only, no migration from 0.4.0. Physical acceptance pending.
+
 ## 0.4.0 — 2026-12-21
 - Independent Osiris and Sokar playback, shared library and history.
 - Osiris 20×4 LCD, large idle clock, opt-in GPIO Play/Pause.

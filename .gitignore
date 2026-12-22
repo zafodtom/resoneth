@@ -21,3 +21,4 @@ build/
 *.key
 config.local.*
 *.zip
+player/linux/resoneth_touch/connection.json

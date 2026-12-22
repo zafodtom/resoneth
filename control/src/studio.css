@@ -151,3 +151,9 @@
 .s-album-tip .s-tip-title{flex:1;min-width:0;text-align:left;display:grid;gap:4px;background:transparent;border:0;padding:6px;overflow-wrap:anywhere}
 .s-tip-title small{color:var(--muted)}
 .s-album-tip .s-add{flex:none}
+.ambient-options,.ambient-options fieldset{display:grid;min-width:0;gap:12px;border:0;margin:0;padding:0}
+.ambient-options label{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.ambient-options label.check{justify-content:flex-start;flex-wrap:nowrap}
+.ambient-options input[type=number]{width:105px}
+.ambient-options img{max-width:100%;border-radius:8px}
+.ambient-options a{color:var(--gold);overflow-wrap:anywhere}

@@ -39,3 +39,39 @@ Next: ST-03 touch layout and local assets.
 
 ## ST-03C acceptance
 CI #50932942207 passed. User confirmed the updated demo works on the physical 800x480 display, with a photograph showing the new icons, header, record placeholder and controls without visible clipping. Overall acceptance PASS; individual gesture measurements not recorded. ST-04 may proceed; keep the touch bridge and display configuration unchanged.
+
+## 0.5.0-rc.1 · ST-04–07 · aktuální postup / current procedure
+
+Tato část nahrazuje starší instrukce pro demonstraci. Na NAS nejdříve zastav Core, zazálohuj celé datové úložiště včetně SQLite mimo projekt, zachovej místní .env a mapování svazků, vyměň zdroje, znovu sestav kontejner a spusť ho. Ověř v /api/v1/health verzi 0.5.0-rc.1, touch 1, schema 3 a protocol 1. Vyčkej na připojení přehrávačů. Neprováděj novou indexaci ani párování.
+
+On the previously accepted Sokar only, extract the same CI-passing commit. Run:
+
+```bash
+systemctl show mpd resoneth-player resoneth-touch-input -p Id -p MainPID -p NRestarts
+sudo bash scripts/install-touch.sh --sokar
+bash scripts/check-touch.sh
+systemctl show mpd resoneth-player resoneth-touch-input -p Id -p MainPID -p NRestarts
+```
+
+The installer stages the code and tests the paired player's new endpoint before stopping the display. If synchronization fails, check Core version, network and Agent, then retry installation. Only the Core origin and paired UUID are exported, no token or music root. Reinstall Touch after re-pairing or a server address change. Leave the accepted input bridge, KMS, backlight, Player Agent, MPD and DAC untouched. No reboot required. For rollback reinstall the previous accepted Touch sources (04ab6c5) before restoring Core 0.4.0, keeping local config and data. Avoid downgrading during transfer recovery. Restoring a data backup discards newer changes.
+
+### ST-04 · stav a příkazy / live controls
+
+- Local 127.0.0.1:8765 only. GET /state reads the paired Core view every 1.5 s, with local elapsed interpolation. /healthz is process health only. POST /command checks Host, Origin, custom header, JSON and length. No caller-supplied upstream or player. No shell, Agent credentials, MPD access or Internet on Touch. Core remains trusted-LAN only, like Control. No public port forwarding.
+- Core GET/POST /api/v1/players/{key}/touch. One master queue cursor, count and metadata snapshot, 400px JPEG covers. Before commands the Core player lock and live snapshot guard revision, entry and transport state. Reuses web playback and queue operations. A natural transition after the guard is still possible. An uncertain reply can follow an applied command, especially after queue persistence and before MPD sync. Refresh only, never automatic retry.
+- Offline or synchronizing disables actions, marks last known state, retries reads and leaves audio alone. After cold start without Core there is no previous track. No offline MPD writes. Shuffle reorders the existing queue. Replacement requires explicit confirmation, chooses up to 100 distinct available tracks excluding dislikes and waits for Play. No eligible tracks leaves the queue intact.
+
+### ST-05–07 · Ambient
+
+Ve Studiu otevři Zařízení → Touch · Ambient, vyber Sokar, zapni spořič a ulož. Výchozí nečinnost 120 sekund, střídání po 60 minutách, při přehrávání zůstává ovládání. Volitelně lze spořič zapnout i při přehrávání. Změny se načítají každých 30 sekund. První klepnutí pouze probudí displej. Hodiny používají čas a časové pásmo Sokaru.
+
+Opt-in only. Core uses Wikimedia Commons search on predefined nature, space and technology subjects, rotating in equal order after successful downloads. Results are not manually reviewed. Only public-domain, CC0 and selected CC BY / BY-SA metadata are accepted. Author, title, source and license in Studio, cropped image with credit on Touch. Keep original credit and license when reusing; check the linked source. No AI or API key. Allow HTTPS to commons.wikimedia.org, upload.wikimedia.org and thumb.wikimedia.org. No arbitrary URL input or redirects. Bounded thumbnail, JPEG 800x480, previous 60 page IDs excluded. One latest image per enabled display under the Core data directory and one local copy in /var/cache/resoneth-touch. No photo library mount. After failure, keep the last slide or clock only, retry after five minutes. Disabling hides the slide on next refresh, Core retains its last record. No download until enabled and polled.
+
+### ST-08 · praktická akceptace čeká / hardware acceptance pending
+
+1. Po instalaci ověř služby a nezměněná PID zvuku a vstupu. Porovnej skladbu, obal, pořadí a celkovou délku fronty s webem.
+2. Play, pauza, posun, další, předchozí, stop a znovu Play. Ověř zvuk a reakci na změny z webu. Osiris zůstává nezávislý.
+3. Vyzkoušej oba palce, opakovaným klepnutím vrať původní hodnocení. Zapni a vypni promíchání.
+4. Zruš potvrzení náhodné fronty. Skutečnou náhradu vyzkoušej jen po uložení původní fronty jako playlistu. Ověř počet, žádné automatické přehrání a následné Play.
+5. Zapni Ambient, nastav krátkou nečinnost a zkontroluj fotografii, čas, datum, probuzení bez příkazu. Vrať běžné intervaly.
+6. Při plánovaném výpadku Core ověř nedostupnost akcí a návrat bez opakování příkazu. Při nejbližším restartu zkontroluj obnovení bez autoplay. Poslech a dlouhodobá stabilita vyžadují skutečné zařízení.

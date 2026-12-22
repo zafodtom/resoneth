@@ -7,10 +7,12 @@ import random
 import sqlite3
 import time
 from pathlib import Path
+from PIL import Image, ImageOps
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from .db import Store, uid
+from . import touch, ambient
 from .library import scan, search
 from .models import Pair, QueueChange, Transport, Transfer, Preference, AnalyticsSetting, ActionEvent
 from .players import Players
@@ -18,7 +20,7 @@ from .transfer import handoff
 from .studio import studio_router, full_scan
 from protocol.messages import media_path, MAX_QUEUE, VERSION
 
-APP_VERSION="0.4.0"
+APP_VERSION="0.5.0-rc.1"
 def studio_selection(store,body):
     """Expand a Studio shortcut using one read snapshot, retaining playlist duplicates."""
     if body.operation not in ('append','insert','replace') or body.start or body.mode!='sequential' or (not body.value and body.scope!='random_sample'):
@@ -26,7 +28,7 @@ def studio_selection(store,body):
     with store.connect() as c:
         c.execute('BEGIN')
         if body.scope=='random_sample':
-            return [r[0] for r in c.execute('SELECT id FROM tracks WHERE id NOT IN (SELECT track_id FROM unavailable) ORDER BY random() LIMIT 100')]
+            return [r[0] for r in c.execute('SELECT id FROM tracks WHERE id NOT IN (SELECT track_id FROM unavailable) AND id NOT IN (SELECT track_id FROM preferences WHERE value=-1) ORDER BY random() LIMIT 100')]
         if body.scope=='playlist':
             row=c.execute('SELECT revision FROM playlists WHERE id=?',(body.value,)).fetchone()
             if not row or body.playlist_revision!=row[0]:
@@ -110,6 +112,8 @@ def create_app(db_path=None,music_root=None,web_root=None):
         if not d: raise HTTPException(404,"Unknown player")
         return d
 
+    ambient.register(app,store,device)
+
     def queue_response(id,offset=0,limit=100):
         return store.queue(id,offset,limit)
 
@@ -120,7 +124,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
             schema=c.execute("PRAGMA user_version").fetchone()[0]
         if not os.access(store.path,os.W_OK) or not os.access(store.path.parent,os.W_OK|os.X_OK):
             raise HTTPException(503,"Databáze Core není zapisovatelná")
-        return {"status":"ok","version":APP_VERSION,"protocol":VERSION,"schema":schema}
+        return {"status":"ok","version":APP_VERSION,"protocol":VERSION,"schema":schema,"touch":1}
 
     @app.get("/api/v1/library")
     def library(q:str=Query("",max_length=200),offset:int=Query(0,ge=0),limit:int=Query(40,ge=1,le=200),
@@ -191,6 +195,28 @@ def create_app(db_path=None,music_root=None,web_root=None):
             pass
         raise HTTPException(404,"No artwork")
 
+    @app.get("/api/v1/tracks/{id}/touch-cover")
+    def touch_cover(id:str):
+        # Bound decoded memory on the Pi even for very large embedded covers.
+        original=artwork(id)
+        try:
+            if isinstance(original,FileResponse):
+                with open(original.path,"rb") as f:
+                    data=f.read(16*1024*1024+1)
+            else:
+                data=original.body
+            if len(data)>16*1024*1024:
+                raise ValueError()
+            with Image.open(io.BytesIO(data),formats=["JPEG","PNG","WEBP"]) as img:
+                if img.width*img.height>24_000_000:
+                    raise ValueError()
+                img.thumbnail((400,400))
+                out=io.BytesIO()
+                ImageOps.exif_transpose(img).convert("RGB").save(out,"JPEG",quality=88)
+                return Response(out.getvalue(),media_type="image/jpeg")
+        except (OSError,ValueError,Image.DecompressionBombError):
+            raise HTTPException(404,"No thumbnail")
+
     @app.put("/api/v1/tracks/{id}/preference")
     def preference(id:str,body:Preference):
         if not store.one("SELECT id FROM tracks WHERE id=?",(id,)):
@@ -251,10 +277,37 @@ def create_app(db_path=None,music_root=None,web_root=None):
     def queue(key:str,offset:int=Query(0,ge=0),limit:int=Query(50,ge=1,le=200)):
         return queue_response(device(key)["id"],offset,limit)
 
+    @app.get("/api/v1/players/{key}/touch")
+    def touch_state(key:str):
+        id=device(key)["id"]
+        return touch.view(store,id,players.status(id))
+
+    @app.post("/api/v1/players/{key}/touch")
+    async def touch_command(key:str,body:touch.TouchAction):
+        id=device(key)["id"]
+        ratings={"like":1,"dislike":-1,"neutral":0}
+        if body.action in ratings:
+            async with players.control(id) as (conn,):
+                current=await touch.guard(store,conn,body)
+                preference(current["track"]["id"],Preference(value=ratings[body.action]))
+        elif body.action=="random":
+            await apply_queue(id,QueueChange(revision=body.revision,scope="random_sample",
+                                             operation="replace",start=False),body)
+        elif body.action in ("shuffle","sequential"):
+            mode="random" if body.action=="shuffle" else "sequential"
+            await apply_queue(id,QueueChange(revision=body.revision,operation="mode",mode=mode),body)
+        else:
+            await apply_transport(id,Transport(action=body.action,position=body.position),body)
+        return {"ok":True}
+
     @app.post("/api/v1/players/{key}/queue")
     async def change_queue(key:str,body:QueueChange):
-        id=device(key)["id"]
+        return await apply_queue(device(key)["id"],body)
+
+    async def apply_queue(id,body,expected=None):
         async with players.control(id) as (conn,):
+            if expected:
+                await touch.guard(store,conn,expected)
             q=store.queue(id,0,0)
             if q["revision"]!=body.revision:
                 raise HTTPException(409,"Queue changed; reload")
@@ -372,9 +425,13 @@ def create_app(db_path=None,music_root=None,web_root=None):
 
     @app.post("/api/v1/players/{key}/transport")
     async def transport(key:str,body:Transport):
+        return await apply_transport(device(key)["id"],body)
+
+    async def apply_transport(id,body,expected=None):
         started=time.monotonic()
-        id=device(key)["id"]
         async with players.control(id, allow_stop=body.action=="stop") as (conn,):
+            if expected:
+                await touch.guard(store,conn,expected)
             if body.action=="stop":
                 if players.recovery(id):
                     # Silence is always allowed, but do not change the reserved revision.
@@ -395,6 +452,8 @@ def create_app(db_path=None,music_root=None,web_root=None):
                         actual=await conn.request("snapshot")
                 else:
                     actual=await conn.request("snapshot")
+                    if expected and actual.get("entry_id")!=expected.entry_id:
+                        raise HTTPException(409,"Player changed")
                     if actual.get("revision")!=q["revision"]:
                         raise HTTPException(409,"Queue is not synchronized")
                     q=store.queue(id,0,0)
@@ -420,7 +479,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
                                 raise HTTPException(503,"Selection outcome uncertain; refresh status")
                             store.set_cursor(id,q["revision"],target["id"])
                             print(f"UI-009 core action={body.action} path=local total_ms={(time.monotonic()-started)*1000:.1f}",flush=True)
-                            return now_playing(key)
+                            return now_playing(id)
                 # Select makes a new revision to permit moving backwards or outside the local window.
                 context=dict(q["context"]);context.pop("stopped_reset",None)
                 store.revise_cursor(id,q["revision"],row["position"],context)
@@ -430,7 +489,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
                 result=await conn.request("play")
                 ended=time.monotonic()
                 print(f"UI-009 core action={body.action} lock_ms={(locked-started)*1000:.1f} resolve_ms={(resolved-locked)*1000:.1f} revision_ms={(revised-resolved)*1000:.1f} sync_ms={(synced-revised)*1000:.1f} play_ms={(ended-synced)*1000:.1f} total_ms={(ended-started)*1000:.1f}",flush=True)
-                return now_playing(key)
+                return now_playing(id)
             if body.action=="seek" and body.position is None:
                 raise HTTPException(422,"Position required")
             if body.action=="play":

@@ -223,7 +223,7 @@ def main(root):
                     break
                 time.sleep(.05)
             assert server.started
-            browser = pw.chromium.launch(executable_path=shutil.which('google-chrome'))
+            browser = pw.chromium.launch(executable_path=shutil.which('google-chrome') or shutil.which('chromium'))
             page = browser.new_page()
             errors = []
             page.on('pageerror',lambda error:errors.append(str(error)))
@@ -237,6 +237,14 @@ def main(root):
             app.state.store.execute("INSERT INTO queue_entries VALUES('save-b','save-fixture',1,'1')")
             app.state.store.execute("INSERT INTO queue_entries VALUES('save-c','save-fixture',2,'2')")
             page.goto(f'http://127.0.0.1:{sock.getsockname()[1]}/studio?player=save-fixture')
+            page.locator('aside').get_by_text('Zařízení',exact=True).click()
+            page.get_by_label('Nečinnost (sekundy)').fill('90')
+            page.get_by_role('button',name='Uložit pro Save fixture').click()
+            page.get_by_text('Uloženo. Displej načte změnu',exact=False).wait_for()
+            page.reload()
+            page.locator('aside').get_by_text('Zařízení',exact=True).click()
+            page.locator('.ambient-options input[type=number]').first.wait_for()
+            assert page.get_by_label('Nečinnost (sekundy)').input_value()=='90'
             page.locator('aside').get_by_text('Playlisty',exact=True).click()
             page.get_by_role('link',name='Přehrávač',exact=True).click()
             page.get_by_role('button',name='Uložit frontu jako playlist',exact=True).click()
@@ -295,6 +303,8 @@ def main(root):
                                   entry_id="save-a",state="stop"),sent
             assert len(sent)==2,sent
             assert not errors,errors
+            from touch_browser import check_touch
+            check_touch(browser)
             browser.close()
         finally:
             server.should_exit = True

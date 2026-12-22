@@ -1,0 +1,74 @@
+"""Exercise the kiosk at native resolution. Network endpoints simulated in this UI test."""
+import shutil
+import threading
+from playwright.sync_api import sync_playwright, expect
+from player.linux.resoneth_touch.__main__ import make_server
+
+
+def check_touch(browser):
+    with make_server(0) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        page = browser.new_page(viewport={"width":800, "height":480}, has_touch=True)
+        page.set_default_timeout(5000)
+        commands, errors = [], []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        track = dict(title="Číslo jedna " * 15, artist="Žluťoučký " * 20, album="Album", genre="Rock",
+                     id="test", preference=0, codec="FLAC", bits=24, sample_rate=96000, channels=2)
+        state = dict(ready=True, online=True, state="pause", entry_id="current", revision=8,
+                     cursor=10, total=100, elapsed=45, duration=120, track=track, mode="sequential")
+
+        def command(route):
+            data = route.request.post_data_json
+            commands.append(data)
+            if data["action"] == "play":
+                state["state"] = "play"
+            if data["action"] == "seek":
+                state["elapsed"] = data["position"]
+            route.fulfill(json={"ok":True})
+
+        try:
+            page.route("**/state", lambda r: r.fulfill(json=state))
+            page.route("**/command", command)
+            page.route("**/ambient", lambda r: r.fulfill(json=dict(
+                options=dict(enabled=True,idle=120,while_playing=True),photo=None)))
+            page.clock.install()
+            page.goto(f"http://127.0.0.1:{server.server_port}")
+            expect(page.locator("#connection")).to_have_text("Fronta · 11 / 100")
+            assert page.evaluate("""() => [...document.querySelectorAll('main button,#status,#seek')].every(e=>{
+              const r=e.getBoundingClientRect();return r.left>=0&&r.right<=800&&r.top>=0&&r.bottom<=480
+            }) && document.querySelector('#status').getBoundingClientRect().bottom <=
+            document.querySelector('.track').getBoundingClientRect().bottom+1""")
+            page.locator('[data-action="play"]').tap()
+            expect(page.locator("#status")).to_have_text("Přehrává se")
+            page.locator("#seek").tap(position={"x":300,"y":20})
+            expect(page.locator("#elapsed")).not_to_have_text("0:45")
+            expect(page.locator("#seek")).to_be_enabled()
+            page.locator('[data-action="random"]').tap()
+            page.locator("#cancel").tap()
+            assert [c["action"] for c in commands] == ["play","seek"], commands
+            page.locator('[data-action="random"]').tap()
+            page.locator("#replace").tap()
+            expect(page.locator("#feedback")).to_contain_text("nahrazena")
+            assert commands[-1]["confirm"] is True
+            page.clock.fast_forward(125000)
+            expect(page.locator("#ambient")).to_be_visible()
+            page.touchscreen.tap(268,342)
+            expect(page.locator("#ambient")).to_be_hidden()
+            state.update(ready=False, online=False)
+            expect(page.locator("#connection")).to_have_text("Přehrávač offline")
+            expect(page.locator("#seek")).to_be_disabled()
+            state.update(ready=True, online=True)
+            expect(page.locator("#seek")).to_be_enabled()
+            assert len(commands)==3 and not errors, (commands,errors)
+        finally:
+            page.close()
+            server.shutdown()
+            thread.join()
+
+
+if __name__=="__main__":
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=shutil.which("google-chrome") or shutil.which("chromium"))
+        check_touch(browser)
+        browser.close()

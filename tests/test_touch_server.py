@@ -43,10 +43,10 @@ class TouchServerTest(unittest.TestCase):
     def test_no_arbitrary_files_or_writes(self):
         for path in ("/../config.json", "/%2e%2e/config.json", "/assets/", "/config.json"):
             self.assertEqual(self.request(path)[0], 404)
-        self.assertEqual(self.request("/", "POST")[0], 501)
+        self.assertEqual(self.request("/", "POST")[0], 404)
         self.assertEqual(self.request("/", headers={"Host": "external.example"})[0], 403)
 
-    def test_demo_assets(self):
+    def test_live_assets(self):
         for path, mime in (("/touch.css", "text/css"), ("/touch.js", "text/javascript")):
             status, headers, body = self.request(path)
             self.assertEqual(status, 200)
@@ -56,5 +56,5 @@ class TouchServerTest(unittest.TestCase):
         body = self.request("/")[2]
         for action in (b"play", b"stop", b"prev", b"next", b"shuffle", b"like", b"dislike", b"random"):
             self.assertIn(b'data-action="' + action + b'"', body)
-        self.assertIn(b"DEMO", body)
+        self.assertNotIn(b"DEMO", body)
         self.assertEqual(self.request("/assets/touch.js")[0], 404)

@@ -1,18 +1,214 @@
 "use strict";
-// Demonstration only: no network requests or real player commands.
-const seek=document.getElementById("seek"), elapsed=document.getElementById("elapsed"), statusLabel=document.getElementById("status"), feedback=document.getElementById("feedback"), play=document.querySelector('[data-action="play"]');
-let playing=false;
-function setPlaying(value){playing=value;play.querySelectorAll("svg").forEach((icon,i)=>icon.toggleAttribute("hidden",i!==(value?1:0)));play.setAttribute("aria-label",value?"Pozastavit":"Přehrát");statusLabel.textContent=(value?"Přehrává se":"Pozastaveno")+" · ukázka";}
-function showTime(){const n=Number(seek.value);elapsed.textContent=Math.floor(n/60)+":"+String(n%60).padStart(2,"0");}
-seek.addEventListener("input",showTime);
-document.querySelectorAll("button[data-action]").forEach(button=>button.addEventListener("click",()=>{
- const action=button.dataset.action;
- if(action==="play")setPlaying(!playing);
- else if(action==="stop"){setPlaying(false);statusLabel.textContent="Zastaveno · ukázka";seek.value=0;showTime();}
- else if(action==="prev"||action==="next"){seek.value=0;showTime();}
- else if(action==="shuffle"||action==="like"||action==="dislike"){
- const active=button.getAttribute("aria-pressed")!=="true";button.setAttribute("aria-pressed",String(active));
- if(active&&action!=="shuffle")document.querySelector('[data-action="'+(action==="like"?"dislike":"like")+'"]').setAttribute("aria-pressed","false");
- }
- feedback.textContent=action==="random"?"DEMO: fronta nebyla změněna":"DEMO: "+button.getAttribute("aria-label");
-}));
+const $ = id => document.getElementById(id);
+const buttons = [...document.querySelectorAll("[data-action]")];
+const seek = $("seek"), dialog = $("confirm"), art = $("art");
+const play = document.querySelector('[data-action="play"]');
+const seconds = n => Math.floor(n / 60) + ":" + String(Math.floor(n % 60)).padStart(2, "0");
+const label = {play: "Přehrává se", pause: "Pozastaveno", stop: "Zastaveno"};
+let current, ready = false, busy = false, drag, pending, timer, generation = 0;
+let coverId, stamp = 0, messageTimer;
+
+function feedback(text, warn = false) {
+  clearTimeout(messageTimer);
+  $("feedback").textContent = text;
+  $("feedback").classList.toggle("warn", warn);
+  if (!busy) messageTimer = setTimeout(() => { $("feedback").textContent = ""; }, 4500);
+}
+
+function controls() {
+  const active = ready && !busy;
+  for (const button of buttons) {
+    const action = button.dataset.action;
+    button.disabled = !active || (action !== "random" && !current.track)
+      || (action === "prev" && current.cursor === 0)
+      || (action === "next" && current.cursor + 1 >= current.total)
+      || (action === "stop" && current.state === "stop")
+      || (action === "shuffle" && current.total < 2);
+  }
+  seek.disabled = !active || !current.track || current.state === "stop" || current.duration <= 1;
+}
+
+function progress() {
+  if (drag || !current) return;
+  const delta = ready && current.state === "play" ? (performance.now() - stamp) / 1000 : 0;
+  const elapsed = current.state === "stop" ? 0 : current.elapsed + delta;
+  seek.max = Math.max(0, Math.ceil(current.duration) - 1);
+  seek.value = Math.floor(elapsed);
+  $("elapsed").textContent = seconds(Math.min(current.duration || elapsed, elapsed));
+}
+
+function same(a, b) {
+  return a && b && a.entry_id === b.entry_id && a.revision === b.revision && a.state === b.state;
+}
+
+function render(state, reason) {
+  ready = Boolean(state?.ready);
+  if (pending && (!ready || !same(pending, state))) dialog.close();
+  if (!ready || !same(drag, state)) drag = null;
+  $("connection").classList.toggle("warn", !ready);
+  if (!ready) {
+    $("connection").textContent = reason || (state?.online ? "Čekám na synchronizaci" : "Přehrávač offline");
+    if (current) { current = {...current, elapsed: Number(seek.value)}; stamp = performance.now(); }
+    $("status").textContent = current ? "Poslední známý stav" : "Čekám na připojení";
+    controls();
+    return;
+  }
+  if (!same(current, state) || current.elapsed !== state.elapsed) stamp = performance.now();
+  current = state;
+  const t = state.track;
+  $("connection").textContent = t ? "Fronta · " + (state.cursor + 1) + " / " + state.total : "Připojeno";
+  $("track").textContent = t ? t.title : "Prázdná fronta";
+  for (const key of ["artist", "album", "genre"]) $(key).textContent = t?.[key] || "";
+  $("format").textContent = t ? [t.codec, t.bits && t.bits + " bit",
+    t.sample_rate && (t.sample_rate / 1000).toLocaleString("cs-CZ") + " kHz",
+    t.channels && t.channels + " kan."].filter(Boolean).join(" · ") : "";
+  $("status").textContent = t ? label[state.state] : "Vyber skladby v Resoneth nebo použij náhodný výběr.";
+  if (coverId !== t?.id) {
+    coverId = t?.id;
+    art.hidden = true;
+    if (coverId) art.src = "/cover/" + encodeURIComponent(coverId);
+    else art.removeAttribute("src");
+  }
+  const playing = state.state === "play";
+  play.querySelectorAll("svg").forEach((icon, i) => icon.toggleAttribute("hidden", i !== Number(playing)));
+  play.setAttribute("aria-label", playing ? "Pozastavit" : "Přehrát");
+  for (const b of buttons) {
+    const key = b.dataset.action;
+    if (key === "shuffle") b.setAttribute("aria-pressed", String(state.mode === "random"));
+    if (key === "like" || key === "dislike")
+      b.setAttribute("aria-pressed", String(t?.preference === (key === "like" ? 1 : -1)));
+  }
+  $("duration").textContent = seconds(state.duration);
+  progress();
+  controls();
+}
+
+art.onload = () => { art.hidden = false; };
+art.onerror = () => { art.hidden = true; };
+
+async function request(path, options, timeout) {
+  const controller = new AbortController();
+  const limit = setTimeout(() => controller.abort(), timeout);
+  try {
+    const response = await fetch(path, {...options, signal: controller.signal, cache: "no-store"});
+    if (!response.ok) throw response.status;
+    return await response.json();
+  } finally { clearTimeout(limit); }
+}
+
+async function poll() {
+  const id = ++generation;
+  try {
+    const result = await request("/state", {}, 4500);
+    if (id === generation) render(result);
+  } catch (error) {
+    if (id === generation) render(null, error === 404 ? "Aktualizuj Core" : "Core offline");
+  } finally {
+    if (id === generation) timer = setTimeout(poll, ready ? 1500 : 3000);
+  }
+}
+
+async function send(action, expected, extra = {}) {
+  if (busy || !ready || !same(expected, current)) return;
+  busy = true;
+  generation++;
+  clearTimeout(timer);
+  controls();
+  feedback("Odesílám…");
+  const {revision, entry_id, state} = expected;
+  let error;
+  try {
+    await request("/command", {method:"POST", headers:{"Content-Type":"application/json","X-Resoneth":"1"},
+      body: JSON.stringify({action, revision, entry_id, state, ...extra})}, 35000);
+  } catch (e) { error = e; }
+  await poll();
+  busy = false;
+  controls();
+  if (error) feedback(error === 409 ? "Stav se změnil. Zkontroluj frontu." :
+    error === 422 ? "Akci nelze provést." : "Výsledek nejistý. Ověř stav.", true);
+  else feedback(action === "random" ? "Fronta nahrazena. Spusť Play." : "");
+}
+
+for (const b of buttons) b.addEventListener("click", () => {
+  if (!ready || busy || b.disabled) return;
+  let action = b.dataset.action;
+  if (action === "random") {
+    pending = current;
+    dialog.showModal();
+    return;
+  }
+  if (action === "prev") action = "previous";
+  if (action === "play" && current.state === "play") action = "pause";
+  if (b.getAttribute("aria-pressed") === "true") action = action === "shuffle" ? "sequential" : "neutral";
+  send(action, current);
+});
+dialog.onclose = () => { pending = null; };
+$("cancel").onclick = () => dialog.close();
+$("replace").onclick = () => {
+  const expected = pending;
+  dialog.close();
+  send("random", expected, {confirm:true});
+};
+
+seek.onpointerdown = () => { drag = current; };
+seek.oninput = () => { $("elapsed").textContent = seconds(Number(seek.value)); };
+seek.onchange = () => {
+  const expected = drag;
+  drag = null;
+  if (expected) send("seek", expected, {position:Number(seek.value)});
+};
+seek.onpointercancel = () => { drag = null; progress(); };
+seek.onpointerup = () => setTimeout(() => { drag = null; }, 150);
+setInterval(progress, 500);
+controls();
+poll();
+
+// The wake gesture lands on a full-screen button, never on a transport control.
+const ambient = $("ambient"), photo = $("photo");
+let idleSince = performance.now(), options, slide;
+function wake() {
+  idleSince = performance.now();
+  ambient.hidden = true;
+}
+document.addEventListener("pointerdown", () => { idleSince = performance.now(); }, true);
+ambient.onclick = wake;
+function clock() {
+  const now = new Date();
+  $("clock").textContent = now.toLocaleTimeString("cs-CZ", {hour:"2-digit",minute:"2-digit",hour12:false});
+  $("date").textContent = now.toLocaleDateString("cs-CZ", {weekday:"long",day:"numeric",month:"long",year:"numeric"});
+}
+function checkIdle() {
+  if (!options?.enabled || busy || drag || dialog.open || (!options.while_playing && ready && current.state === "play")) {
+    wake();
+    return;
+  }
+  if (ambient.hidden && performance.now() - idleSince >= options.idle * 1000) {
+    clock();
+    ambient.hidden = false;
+  }
+  if (!ambient.hidden) clock();
+}
+async function slides() {
+  try {
+    const data = await request("/ambient", {}, 12000);
+    options = data.options;
+    const item = data.photo;
+    if (item?.id !== slide || (item && photo.hidden)) {
+      slide = item?.id;
+      photo.hidden = true;
+      $("caption").textContent = $("credit").textContent = "";
+      if (item) {
+        photo.onload = () => {
+          photo.hidden = false;
+          $("caption").textContent = item.category + " · " + item.title;
+          $("credit").textContent = [item.author, item.license, "Wikimedia Commons · ořez"].filter(Boolean).join(" · ");
+        };
+        photo.src = "/photo/" + slide;
+      } else photo.removeAttribute("src");
+    }
+    checkIdle();
+  } catch { /* Keep the last good local slide during outages. */ }
+  finally { setTimeout(slides, options?.enabled && !slide ? 15000 : 30000); }
+}
+setInterval(checkIdle, 1000);
+slides();

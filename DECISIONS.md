@@ -101,3 +101,7 @@ GPIO17 active-high, 50 ms kernel debounce, unchanged bias, opt-in Agent module, 
 Přesun zachová celou frontu a duplicity, nový cíl vyžaduje souhlas s nahrazením neprázdné fronty.
 Zdroj po předání ponechá vlastní frontu. SQLite v3, dočasná rezervace v settings, bez automatického Play při obnově.
 [Handoff](docs/OS09_TRANSFER.md) uses revision-bound consent, a staged MPD window, GPIO guards and an atomic destination commit. Paused destination capability required for silent paused handoff.
+
+## 0.5.0-rc.1 · Sokar Touch
+Volitelná místní služba je vázaná na UUID přehrávače. Příkazy ověřuje Core, při výpadku se neopakují. Náhodná náhrada bez autoplay. Spořič a externí přístup k fotografiím vyžadují zapnutí ve Studiu.
+Core owns the queue and prepares attributed images. No Agent, audio or touch input changes. See [Touch](docs/SOKAR_TOUCH.md).
