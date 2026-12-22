@@ -63,7 +63,7 @@ def enrichment_entities(mode,providers):
 
 def field_due(store,kind,entity,provider,field):
     row=store.one("SELECT state,expires FROM external_fields WHERE kind=? AND entity=? AND provider=? AND field=? AND language='und'",(kind,entity,provider,field))
-    return not row or row['expires'] is None or row['expires']<=time.time() or row['state']=='failed'
+    return not row or row['expires'] is None or row['expires']<=time.time()
 
 
 def record_field(c,kind,entity,provider,field,state):
@@ -121,7 +121,7 @@ def inspect_alternative_fields(store,manager,kind,entity,mode='incremental'):
             continue
         if mode!='refresh':
             previous=store.one("SELECT state FROM external_fields WHERE kind=? AND entity=? AND provider=? AND field='detail' AND language='und'",(kind,entity,provider))
-            if mode=='retry' and (not previous or previous['state'] not in ('failed','missing')):
+            if mode=='retry' and (not previous or previous['state'] not in ('failed','missing','pending')):
                 continue
             if mode=='expired' and not previous:
                 continue
@@ -139,6 +139,9 @@ def inspect_alternative_fields(store,manager,kind,entity,mode='incremental'):
             results.append(dict(provider=provider,state='pending'))
             continue
         if result.state=='disabled':
+            with store.connect() as c:
+                record_field(c,kind,entity,provider,'detail','failed')
+                c.execute("UPDATE external_fields SET expires=? WHERE kind=? AND entity=? AND provider=? AND field='detail'",(time.time()+86400,kind,entity,provider))
             continue
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
@@ -148,8 +151,8 @@ def inspect_alternative_fields(store,manager,kind,entity,mode='incremental'):
             if status=='ready' and not isinstance(result.value,dict):
                 status='failed'
             record_field(c,kind,entity,provider,'detail',status)
-            if status=='failed' and result.retry:
-                c.execute("UPDATE external_fields SET expires=? WHERE kind=? AND entity=? AND provider=? AND field='detail'",(time.time()+result.retry,kind,entity,provider))
+            if status=='failed':
+                c.execute("UPDATE external_fields SET expires=? WHERE kind=? AND entity=? AND provider=? AND field='detail'",(time.time()+max(60,result.retry),kind,entity,provider))
             if status=='ready':
                 for field in DETAIL_FIELDS[kind]:
                     record_field(c,kind,entity,provider,field,'ready' if result.value.get(field) else 'missing')
@@ -162,6 +165,21 @@ def inspect_alternative_fields(store,manager,kind,entity,mode='incremental'):
                     c.execute("UPDATE external_fields SET expires=? WHERE kind=? AND entity=? AND provider=? AND field='detail'",(time.time()+21600,kind,entity,provider))
         results.append(dict(provider=provider,state=status))
     return results
+
+
+def retry_deferred_details(store,manager,limit=20):
+    """Retry due durable work only; bounded pass, no tight retry loop."""
+    rows=store.all("""SELECT DISTINCT f.kind,f.entity FROM external_fields f
+        JOIN external_links l ON l.kind=f.kind AND l.entity=f.entity AND l.provider=f.provider
+        WHERE f.field='detail' AND f.state IN ('pending','failed') AND f.expires<=?
+        AND l.state IN ('manual','automatic') AND l.provider IN ('Discogs','TheAudioDB','iTunes')
+        ORDER BY f.expires LIMIT ?""",(time.time(),limit))
+    for row in rows:
+        try:
+            inspect_alternative_fields(store,manager,row['kind'],row['entity'],'retry')
+        except (HTTPException,OSError,ValueError):
+            continue
+    return len(rows)
 
 
 def enrich_wikidata(store,kind,entity,mode='incremental'):

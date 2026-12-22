@@ -32,3 +32,17 @@ class IndependentProviders(unittest.TestCase):
             manager.attempt('Discogs','detail',{})
             inspect_alternative_fields(store,manager,'album','a')
             self.assertEqual(store.one("SELECT state FROM external_fields WHERE field='detail'")['state'],'pending')
+
+    def test_due_retry_survives_reopen(self):
+        import tempfile
+        from pathlib import Path
+        from core.db import Store
+        from core.discovery import retry_deferred_details
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'core.sqlite'
+            store=Store(path)
+            store.execute("INSERT INTO external_links VALUES('album','a','Discogs','1','manual',1)")
+            store.execute("INSERT INTO external_fields(kind,entity,provider,field,state,updated,expires) VALUES('album','a','Discogs','detail','pending',1,1)")
+            manager=MetadataManager({'Discogs':lambda op,q:Result('ready',{'name':'Album'})},{'Discogs':30})
+            self.assertEqual(retry_deferred_details(Store(path),manager),1)
+            self.assertEqual(retry_deferred_details(Store(path),manager),0)

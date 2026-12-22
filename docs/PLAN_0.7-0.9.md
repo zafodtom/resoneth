@@ -123,3 +123,6 @@ MetadataManager poskytuje omezené paralelní volání nezávislých poskytovate
 
 #### EXT-03/06/08 – paralelní detail a čekající evidence
 Obohacování alternativních potvrzených identit používá paralelní manager. Čekání se ukládá do external_fields jako pending s termínem dalšího pokusu, dočasná chyba respektuje retry. Další inkrementální dávka nebo režim opakování může položku znovu zpracovat; automatický plánovač opakování po dokončení dávky zatím chybí. Studio zobrazuje živé stavy a zbývající čekání. Test persistence doplněn, CI čeká.
+
+#### EXT – třetí série pěti pokračování
+Odhad implementace: EXT-01 55%, EXT-02 62%, EXT-03 65%, EXT-04 70%, EXT-05 60%, EXT-06 68%, EXT-07 68%, EXT-08 62%, EXT-09 56%. Průměr 62,9% (předchozí série 58,3%, 56,1%; výchozí 55,6%). Nejde o akceptaci. CI 888a8bd: 148 Python a 6 JS testů, build a Windows PASS, browser FAIL na touch seek. Nová změna čeká v testu na HTTP odpověď bez oslabení kontroly. Minutový plánovač obnovuje splatné detailní požadavky po restartu, max. 20 entit na průchod; neřeší všechny poskytovatele ani konečný limit počtu pokusů. Nové CI neověřeno. Bez nasazení.

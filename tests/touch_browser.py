@@ -53,7 +53,8 @@ def check_touch(browser):
             page.mouse.move(box["x"] + box["width"] * .8, box["y"] + 20)
             page.clock.run_for(2000)
             assert len(commands) == count
-            page.mouse.up()
+            with page.expect_response(lambda r: r.url.endswith('/command') and r.request.method=='POST'):
+                page.mouse.up()
             expect(page.locator("#seek")).to_be_enabled()
             assert len(commands) == count + 1 and abs(commands[-1]["position"] - 95) <= 1
             # Cancel must not send a command.

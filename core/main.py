@@ -73,7 +73,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
     app.include_router(management_router(store))
     from .encyclopedia import router as info_router
     app.include_router(info_router(store,music,metadata_manager))
-    from .discovery import batch_router, purge_expired_external_values
+    from .discovery import batch_router, purge_expired_external_values, retry_deferred_details
     purge_expired_external_values(store)
 
     async def expire_external_cache():
@@ -81,6 +81,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
             await asyncio.sleep(60)
             try:
                 await asyncio.to_thread(purge_expired_external_values,store)
+                await asyncio.to_thread(retry_deferred_details,store,metadata_manager)
             except sqlite3.Error:
                 continue
 
