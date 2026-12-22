@@ -270,6 +270,25 @@ def batch_router(store):
             candidates=result.value if result.state=='review' else []) for name,result in outcomes]},
             headers={'Cache-Control':'no-store'})
 
+    @api.post('/verify-links/{release}/{kind}')
+    def verify_links(release:str,kind:str):
+        if kind not in ('artist','album','release'):
+            raise HTTPException(422,'Neplatný typ entity.')
+        with store.connect() as c:
+            rows=edition(c,release)
+        if not rows:
+            raise HTTPException(404,'Vydání nenalezeno.')
+        entity=rows[0][kind+'_id']
+        links=store.all("SELECT provider,external_id FROM external_links WHERE kind=? AND entity=? AND state IN ('manual','automatic') AND provider IN ('Discogs','TheAudioDB')",(kind,entity))
+        results=[]
+        for link in links:
+            provider=link['provider']
+            if provider not in manager.adapters:
+                continue
+            result=manager.attempt(provider,'verify',dict(kind=kind,external_id=link['external_id']))
+            results.append(dict(provider=provider,state=result.state,retry=result.retry))
+        return {'sources':results}
+
     def state():
         row = store.one('SELECT value FROM settings WHERE key=?',(JOB,))
         return json.loads(row['value']) if row else {'state':'idle'}

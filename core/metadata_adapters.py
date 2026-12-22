@@ -58,6 +58,14 @@ def discogs(token):
     def search(kind, row):
         if not token:
             return Result('auth')
+        if kind=='verify':
+            entity=row['kind']; key=str(row['external_id'])
+            if entity not in ('artist','album','release') or not key.isascii() or not key.isdigit():
+                return Result('invalid')
+            endpoint={'artist':'artists','album':'masters','release':'releases'}[entity]
+            data=request_json('Discogs','https://api.discogs.com/'+endpoint+'/'+key,{}, {'Authorization':'Discogs token='+token})
+            if isinstance(data,Result): return data
+            return Result('ready') if str(data.get('id'))==key else Result('invalid')
         if kind not in ('artist','album','release'):
             return Result('missing')
         params = {'type':{'artist':'artist','album':'master','release':'release'}[kind], 'per_page':10}
@@ -79,6 +87,15 @@ def discogs(token):
     return search
 
 def audiodb(kind,row):
+    if kind=='verify':
+        entity=row['kind']; key=str(row['external_id'])
+        if entity not in ('artist','album') or not key.isascii() or not key.isdigit():
+            return Result('invalid')
+        endpoint='artist.php' if entity=='artist' else 'album.php'
+        data=request_json('TheAudioDB','https://www.theaudiodb.com/api/v1/json/123/'+endpoint,{'i' if entity=='artist' else 'm':key})
+        if isinstance(data,Result): return data
+        items=data.get('artists' if entity=='artist' else 'album') or []
+        return Result('ready') if any(str(x.get('idArtist' if entity=='artist' else 'idAlbum'))==key for x in items) else Result('missing')
     if kind not in ('artist','album'):
         return Result('missing')
     endpoint = 'search.php' if kind=='artist' else 'searchalbum.php'
