@@ -687,6 +687,35 @@ class StudioTests(unittest.TestCase):
             time.sleep(.015)
         self.fail('Worker did not stop')
 
+    def test_compare_reject_restore_and_automatic_review(self):
+        client,_,remote=self.discovery_fixture()
+        release=self.store.one('SELECT release_id FROM identities')['release_id']
+        root='/api/v1/discovery/'
+        key=release+'/release/MusicBrainz/'+remote['id']
+        endpoint=root+'compare/'+release+'/MusicBrainz/'+remote['id']
+        self.assertEqual(client.post(endpoint,json={}).status_code,409)
+        with patch('core.providers.search',return_value=([{'name':'Record','mbid':remote['id']}],True)), patch(
+                'core.metadata_adapters.request_json',return_value={'results':[]}):
+            hits=client.get(root+'candidates/'+release+'/release')
+        self.assertIn(remote['id'],hits.text)
+        client.app.state.metadata_manager.next.clear()
+        with patch('core.providers.request',return_value=remote):
+            result=client.post(endpoint,json={})
+        self.assertEqual(result.json()['candidate']['confidence'],'strong',result.text)
+        self.assertEqual(client.post(root+'reject/'+key,json={}).status_code,200)
+        self.assertEqual(client.post(endpoint,json={}).status_code,409)
+        with patch('core.providers.request',return_value={'count':1,'releases':[remote]}):
+            self.assertEqual(self.batch(client,'start')['linked'],0)
+        self.assertEqual(client.post(root+'restore-rejected/'+release+'/release',json={}).json()['restored'],1)
+        with patch('core.providers.request',side_effect=[{'count':1,'releases':[remote]},remote]):
+            self.assertEqual(self.batch(client,'start')['linked'],1)
+        self.assertEqual(self.store.one("SELECT state FROM external_links WHERE kind='release' AND provider='MusicBrainz'")['state'],'automatic')
+        with patch('core.providers.request',return_value=dict(remote,title='Other')):
+            report=self.batch(client,'recheck')
+        self.assertEqual(report['flagged_total'],1,report)
+        self.assertEqual(self.store.one('SELECT count(*) n FROM articles')['n'],5)
+        self.assertEqual(client.post(root+'enrich?scope=invalid',json={}).status_code,422)
+
     def test_discovery_batch_resume_and_enrich(self):
         c,url,remote=self.discovery_fixture()
         with patch('core.providers.request',side_effect=TimeoutError):

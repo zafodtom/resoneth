@@ -10,18 +10,19 @@ from . import providers as p
 from .communication import Temporary, note
 from .metadata_adapters import configured_manager
 from .matching import score_candidate
+from .edition_evidence import local_record, brainz_record
 
 JOB = 'info-batch'
 REVIEW = 'info-review:'
 FIELDS = """SELECT t.id,t.title,t.artist,t.album,t.album_artist,t.duration,t.disc,t.track,
-    i.release_id,i.artist_id,i.album_id,c.year,c.compilation,c.soundtrack
+    i.release_id,i.artist_id,i.album_id,c.year,c.compilation,c.soundtrack,c.raw_tags
     FROM tracks t JOIN identities i ON i.track_id=t.id JOIN catalog c ON c.track_id=t.id """
 AVAILABLE = " AND t.id NOT IN (SELECT track_id FROM unavailable)"
 
 
-def external(call,*args):
+def external(call,*args,**kwargs):
     try:
-        return call(*args)
+        return call(*args,**kwargs)
     except HTTPError as exc:
         if exc.code==404:
             raise HTTPException(404,'Zdroj nemá odpovídající záznam.') from None
@@ -49,16 +50,22 @@ def enrichment_filter(mode):
     return {'missing':missing,'incremental':'('+missing+' OR '+expired+')','retry':failed,'expired':expired,'refresh':'1'}[mode]
 
 
-def enrichment_entities(mode,providers):
+def enrichment_entities(mode,providers,scope='all'):
     # Include alternative-only identities; do not require a MusicBrainz article.
     names=','.join("'"+name+"'" for name in ('Discogs','TheAudioDB','iTunes') if name in providers) or "''"
     alternatives="""SELECT l.kind,l.entity FROM external_links l WHERE l.state IN ('manual','automatic') AND l.provider IN ("""+names+""") AND l.kind IN ('artist','album','release')"""
     due="1" if mode=='refresh' else """NOT EXISTS(SELECT 1 FROM external_fields f WHERE f.kind=l.kind AND f.entity=l.entity AND f.provider=l.provider AND f.field='detail' AND f.expires>CAST(strftime('%s','now') AS REAL))"""
     if mode in ('retry','expired'):
-        due+=" AND EXISTS(SELECT 1 FROM external_fields f WHERE f.kind=l.kind AND f.entity=l.entity AND f.provider=l.provider AND f.field='detail'"+(" AND f.state IN ('failed','missing')" if mode=='retry' else "")+")"
+        due+=" AND EXISTS(SELECT 1 FROM external_fields f WHERE f.kind=l.kind AND f.entity=l.entity AND f.provider=l.provider AND f.field='detail'"+(" AND f.state IN ('failed','missing','pending')" if mode=='retry' else "")+")"
     wiki="SELECT l.kind,l.entity FROM external_links l WHERE l.provider='Wikidata' AND l.state='manual' AND l.kind IN ('artist','album')"
     wiki_due=due.replace("f.provider=l.provider AND f.field='detail'","f.provider='Wikipedia' AND f.field='independent_article'")
-    return "SELECT kind,entity FROM articles a WHERE source='MusicBrainz' AND kind IN ('artist','release','album') AND ("+enrichment_filter(mode)+") UNION "+alternatives+" AND ("+due+") UNION "+wiki+" AND ("+wiki_due+")"
+    sql = "SELECT kind,entity FROM articles a WHERE source='MusicBrainz' AND kind IN ('artist','release','album') AND ("+enrichment_filter(mode)+") UNION "+alternatives+" AND ("+due+") UNION "+wiki+" AND ("+wiki_due+")"
+
+    if scope=='all':
+        return sql
+    if scope not in ('album','release','artist'):
+        raise ValueError('scope')
+    return "SELECT kind,entity FROM ("+sql+") WHERE kind='"+scope+"'"
 
 
 def field_due(store,kind,entity,provider,field):
@@ -68,7 +75,8 @@ def field_due(store,kind,entity,provider,field):
 
 def record_field(c,kind,entity,provider,field,state):
     now=time.time()
-    ttl=30*86400 if state=='missing' else 180*86400 if state=='ready' else 0
+    days=90 if field=='discography' else 365 if field=='history' or kind=='release' else 180
+    ttl=30*86400 if state=='missing' else days*86400 if state=='ready' else 0
     c.execute("""INSERT INTO external_fields(kind,entity,provider,field,language,state,updated,expires)
         VALUES(?,?,?,?,'und',?,?,?) ON CONFLICT(kind,entity,provider,field,language)
         DO UPDATE SET state=excluded.state,updated=excluded.updated,expires=excluded.expires""",
@@ -112,12 +120,13 @@ def purge_expired_external_values(store):
     store.execute("UPDATE external_fields SET value=NULL WHERE value IS NOT NULL AND (expires IS NULL OR expires<=? OR NOT EXISTS(SELECT 1 FROM external_links l WHERE l.kind=external_fields.kind AND l.entity=external_fields.entity AND l.provider=external_fields.provider AND l.state IN ('manual','automatic')))",(time.time(),))
 
 
-def inspect_alternative_fields(store,manager,kind,entity,mode='incremental'):
+def inspect_alternative_fields(store,manager,kind,entity,mode='incremental',only_provider=None):
+    started=time.time()
     results=[]
     pending=[]
     for link in store.all("SELECT provider,external_id FROM external_links WHERE kind=? AND entity=? AND state IN ('manual','automatic') AND provider IN ('Discogs','TheAudioDB','iTunes')",(kind,entity)):
         provider=link['provider']
-        if provider not in manager.adapters:
+        if provider not in manager.adapters or (only_provider and provider!=only_provider):
             continue
         if mode!='refresh':
             previous=store.one("SELECT state FROM external_fields WHERE kind=? AND entity=? AND provider=? AND field='detail' AND language='und'",(kind,entity,provider))
@@ -127,29 +136,28 @@ def inspect_alternative_fields(store,manager,kind,entity,mode='incremental'):
                 continue
             if not field_due(store,kind,entity,provider,'detail'):
                 continue
-        if mode=='retry' and store.one("SELECT 1 FROM settings WHERE key=?",('external-exhausted:'+kind+':'+entity+':'+provider+':'+link['external_id'],)):
+        if mode!='refresh' and store.one("SELECT 1 FROM settings WHERE key=?",('external-exhausted:'+kind+':'+entity+':'+provider+':'+link['external_id'],)):
             continue
         pending.append(link)
     requests=[(link['provider'],'detail',dict(kind=kind,external_id=link['external_id'])) for link in pending]
     # Keep compatibility with simple test adapters.
-    outcomes=manager.independent(requests) if callable(getattr(type(manager),'independent',None)) else [(name,manager.attempt(name,op,query)) for name,op,query in requests]
+    outcomes=manager.independent(requests,background=True) if callable(getattr(type(manager),'independent',None)) else [(name,manager.attempt(name,op,query)) for name,op,query in requests]
     for link,(provider,result) in zip(pending,outcomes):
         retry_key='external-attempts:'+kind+':'+entity+':'+provider+':'+link['external_id']
         exhausted_key=retry_key.replace('external-attempts:','external-exhausted:',1)
-        if result.state=='waiting':
-            with store.connect() as c:
-                record_field(c,kind,entity,provider,'detail','pending')
-                c.execute("UPDATE external_fields SET expires=? WHERE kind=? AND entity=? AND provider=? AND field='detail'",(time.time()+max(1,result.retry),kind,entity,provider))
-            results.append(dict(provider=provider,state='pending'))
-            continue
-        if result.state=='disabled':
-            with store.connect() as c:
-                record_field(c,kind,entity,provider,'detail','failed')
-                c.execute("UPDATE external_fields SET expires=? WHERE kind=? AND entity=? AND provider=? AND field='detail'",(time.time()+86400,kind,entity,provider))
-            continue
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
             if not c.execute("SELECT 1 FROM external_links WHERE kind=? AND entity=? AND provider=? AND external_id=? AND state IN ('manual','automatic')",(kind,entity,provider,link['external_id'])).fetchone():
+                continue
+            if c.execute("SELECT 1 FROM external_fields WHERE kind=? AND entity=? AND provider=? AND field='detail' AND updated>?",(kind,entity,provider,started)).fetchone():
+                continue
+            if result.state in ('waiting','disabled'):
+                waiting=result.state=='waiting'
+                state='pending' if waiting else 'failed'
+                record_field(c,kind,entity,provider,'detail',state)
+                delay=max(1,result.retry) if waiting else 86400
+                c.execute("UPDATE external_fields SET expires=? WHERE kind=? AND entity=? AND provider=? AND field='detail'",(time.time()+delay,kind,entity,provider))
+                results.append(dict(provider=provider,state=state))
                 continue
             status=result.state if result.state in ('ready','missing') else 'failed'
             if status=='ready' and not isinstance(result.value,dict):
@@ -164,6 +172,8 @@ def inspect_alternative_fields(store,manager,kind,entity,mode='incremental'):
                 c.execute("UPDATE external_fields SET expires=? WHERE kind=? AND entity=? AND provider=? AND field='detail'",(time.time()+max(60,result.retry),kind,entity,provider))
             if status in ('ready','missing'):
                 c.execute("DELETE FROM settings WHERE key IN (?,?)",(retry_key,exhausted_key))
+            if status=='missing':
+                c.execute("DELETE FROM external_fields WHERE kind=? AND entity=? AND provider=? AND field NOT IN ('detail','verification')",(kind,entity,provider))
             if status=='ready':
                 for field in DETAIL_FIELDS[kind]:
                     record_field(c,kind,entity,provider,field,'ready' if result.value.get(field) else 'missing')
@@ -180,18 +190,25 @@ def inspect_alternative_fields(store,manager,kind,entity,mode='incremental'):
 
 def retry_deferred_details(store,manager,limit=20):
     """Retry due durable work only; bounded pass, no tight retry loop."""
-    rows=store.all("""SELECT DISTINCT f.kind,f.entity FROM external_fields f
-        JOIN external_links l ON l.kind=f.kind AND l.entity=f.entity AND l.provider=f.provider
-        WHERE f.field='detail' AND f.state IN ('pending','failed') AND f.expires<=?
-        AND l.state IN ('manual','automatic') AND l.provider IN ('Discogs','TheAudioDB','iTunes')
-        AND NOT EXISTS(SELECT 1 FROM settings s WHERE s.key='external-exhausted:'||l.kind||':'||l.entity||':'||l.provider||':'||l.external_id)
-        ORDER BY f.expires LIMIT ?""",(time.time(),limit))
-    for row in rows:
-        try:
-            inspect_alternative_fields(store,manager,row['kind'],row['entity'],'retry')
-        except (HTTPException,OSError,ValueError):
-            continue
-    return len(rows)
+    from concurrent.futures import ThreadPoolExecutor
+    providers=sorted(set(manager.adapters).intersection(('Discogs','TheAudioDB','iTunes')))
+    if not providers or limit<=0:
+        return 0
+    def drain(provider):
+        rows=store.all("""SELECT DISTINCT f.kind,f.entity FROM external_fields f
+            JOIN external_links l ON l.kind=f.kind AND l.entity=f.entity AND l.provider=f.provider
+            WHERE f.field='detail' AND f.state IN ('pending','failed') AND f.expires<=?
+            AND l.state IN ('manual','automatic') AND l.provider=?
+            AND NOT EXISTS(SELECT 1 FROM settings s WHERE s.key='external-exhausted:'||l.kind||':'||l.entity||':'||l.provider||':'||l.external_id)
+            ORDER BY f.expires LIMIT ?""",(time.time(),provider,limit))
+        for row in rows:
+            try:
+                inspect_alternative_fields(store,manager,row['kind'],row['entity'],'retry',provider)
+            except (HTTPException,OSError,ValueError):
+                continue
+        return {(r['kind'],r['entity']) for r in rows}
+    with ThreadPoolExecutor(max_workers=len(providers)) as pool:
+        return len(set().union(*pool.map(drain,providers)))
 
 
 def enrich_wikidata(store,kind,entity,mode='incremental'):
@@ -302,7 +319,9 @@ def exact_release(rows,remote):
                 or not row['duration'] or not track.get('length')
                 or abs(row['duration']-track['length']/1000)>2):
             return False
-    return True
+    local=local_record(rows)
+    candidate=brainz_record(remote)
+    return score_candidate('release',local,candidate)['confidence']=='strong'
 
 
 def edition(c,release):
@@ -318,7 +337,7 @@ def identify(store,release,automatic,manager=None,order=None):
     if manager is None or set(manager.adapters) in ({'MusicBrainz'},{'MusicBrainz','iTunes'}):
         hits,unique = p.search('release',rows[0])
     else:
-        outcomes = manager.search(order or ('Discogs','MusicBrainz','iTunes'),'release',rows[0])
+        outcomes = manager.search(order or ('Discogs','MusicBrainz','iTunes'),'release',rows[0],background=True)
         mb = next((result for name,result in outcomes if name=='MusicBrainz'),None)
         if mb is None or mb.state not in ('review','missing'):
             # Other providers' candidates are transient until their retention rules
@@ -334,8 +353,10 @@ def identify(store,release,automatic,manager=None,order=None):
             return 'review'
         # Preserve conservative confirmation: adapter search does not prove uniqueness.
         unique = len(hits)==1 and hits[0].get('unique') is True
+    rejected={x['external_id'] for x in store.all("SELECT external_id FROM external_links WHERE kind='release' AND entity=? AND provider='MusicBrainz' AND state='rejected'",(release,))}
+    hits=[h for h in hits if h.get('mbid') not in rejected]
     store.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',(REVIEW+release,json.dumps(hits)))
-    if not hits or not unique or not automatic:
+    if len(hits)!=1 or not unique or not automatic:
         return 'review'
     mbid = hits[0]['mbid']
     remote = p.request('release/'+mbid,inc='recordings+artist-credits+release-groups+labels')
@@ -354,6 +375,8 @@ def identify(store,release,automatic,manager=None,order=None):
         if len(rows)!=count or edition(c,release)!=rows:
             return 'review'
         for kind,entity,key,name in links:
+            if c.execute("SELECT 1 FROM external_links WHERE kind=? AND entity=? AND provider='MusicBrainz' AND external_id=? AND state='rejected'",(kind,entity,key)).fetchone():
+                return 'review'
             old = c.execute("""SELECT source,data FROM articles WHERE kind=? AND entity=?
                 AND source IN ('MusicBrainz','pending')""",(kind,entity)).fetchall()
             if any(r['source']=='pending' or json.loads(r['data'])['mbid']!=key for r in old):
@@ -363,10 +386,43 @@ def identify(store,release,automatic,manager=None,order=None):
             if kind=='release':
                 data.update(date=remote.get('date'),credits=artist['name'],
                             label=', '.join(x['label']['name'] for x in remote.get('label-info',[]) if x.get('label')))
-            c.execute("INSERT OR IGNORE INTO articles VALUES(?,?,'MusicBrainz','und',?,?)",
-                      (kind,entity,time.time(),json.dumps(data)))
+            inserted=c.execute("INSERT OR IGNORE INTO articles VALUES(?,?,'MusicBrainz','und',?,?)",
+                               (kind,entity,time.time(),json.dumps(data)))
+            if inserted.rowcount:
+                c.execute("INSERT OR REPLACE INTO external_links VALUES(?,?,'MusicBrainz',?,'automatic',?)",
+                          (kind,entity,data['mbid'],time.time()))
         c.execute('DELETE FROM settings WHERE key=?',(REVIEW+release,))
     return 'linked'
+
+
+AUTO_RELEASES = """ FROM articles a JOIN releases r ON r.id=a.entity
+    WHERE a.kind='release' AND a.source='MusicBrainz'
+    AND (json_extract(a.data,'$.matched')='Automaticky podle vydání'
+         OR EXISTS(SELECT 1 FROM external_links l WHERE l.kind='release' AND l.entity=r.id
+                   AND l.provider='MusicBrainz' AND l.state='automatic' AND l.external_id=json_extract(a.data,'$.mbid')))"""
+
+
+def recheck(store, release):
+    """Report changed automatic links without replacing identities."""
+    with store.connect() as c:
+        rows=edition(c,release)
+        current=c.execute("SELECT a.data"+AUTO_RELEASES+" AND r.id=?",(release,)).fetchone()
+    if not current or not rows:
+        return 'skipped'
+    mbid=str(UUID(json.loads(current[0])['mbid']))
+    try:
+        remote=external(p.request,'release/'+mbid,inc='recordings+artist-credits+release-groups+labels')
+    except HTTPException as exc:
+        if exc.status_code!=404:
+            raise
+        remote={}
+    good=remote.get('id')==mbid and exact_release(rows,remote)
+    with store.connect() as c:
+        c.execute('BEGIN IMMEDIATE')
+        if not c.execute("SELECT 1"+AUTO_RELEASES+" AND r.id=? AND a.data=?",(release,current[0])).fetchone() or edition(c,release)!=rows:
+            return 'skipped'
+        record_field(c,'release',release,'MusicBrainz','automatic_check','ready' if good else 'review')
+    return 'linked' if good else 'review'
 
 
 def wait_for_retry(interrupted,delay):
@@ -399,7 +455,7 @@ def batch_router(store,manager=None):
                 entity = rows[0][kind+'_id']
                 old = c.execute("SELECT external_id,state FROM external_links WHERE kind=? AND entity=? AND provider=?",
                                 (kind,entity,provider)).fetchall()
-                if any(x['external_id']!=external_id and x['state']!='rejected' for x in old):
+                if any((x['external_id']==external_id if x['state']=='rejected' else x['external_id']!=external_id) for x in old):
                     raise HTTPException(409,'Existující propojení zůstává zachováno.')
                 c.execute("""INSERT INTO external_links VALUES(?,?,?,?,?,?)
                     ON CONFLICT(kind,entity,provider,external_id) DO UPDATE SET state='manual',updated=excluded.updated""",
@@ -417,28 +473,93 @@ def batch_router(store,manager=None):
         if not rows:
             raise HTTPException(404,'Vydání nenalezeno.')
         order = provider_order(kind)
-        local=dict(rows[0],track_count=len(rows),track_titles=[row['title'] for row in rows],duration=sum(float(row['duration']) for row in rows) if all(row['duration'] and row['duration']>0 for row in rows) else None)
+        local=local_record(rows)
+        rejected={(r['provider'],r['external_id']) for r in store.all(
+            "SELECT provider,external_id FROM external_links WHERE kind=? AND entity=? AND state='rejected'",
+            (kind,rows[0][kind+'_id']))}
         outcomes = manager.search(order,kind,local)
         with lock:
             now = time.monotonic()
             for key in list(previews):
                 if previews[key][0]<now or key[:2]==(release,kind):
                     previews.pop(key,None)
+            sources=[]
             for name,result in outcomes:
-                if name in ('Discogs','TheAudioDB','iTunes') and result.state=='review':
+                hits=[]
+                if result.state=='review':
                     for hit in result.value:
-                        previews[(release,kind,name,hit['external_id'])]=(now+300,rows)
-            while len(previews)>500:
-                previews.pop(next(iter(previews)))
-        sources=[]
-        for name,result in outcomes:
-            hits=[]
-            if result.state=='review':
-                hits=[dict(hit,**score_candidate(kind,local,hit)) for hit in result.value if isinstance(hit,dict)]
+                        if not isinstance(hit,dict):
+                            continue
+                        key=str(hit.get('external_id') or hit.get('mbid') or '')
+                        if not key or (name,key) in rejected:
+                            continue
+                        previews[(release,kind,name,key)]=(now+300,rows)
+                        hits.append(dict(hit,**score_candidate(kind,local,hit)))
                 priority={'strong':4,'review':3,'insufficient':2,'weak':1,'conflict':0}
                 hits.sort(key=lambda hit:(priority.get(hit.get('confidence'),0),hit.get('score') or 0,hit.get('coverage') or 0),reverse=True)
-            sources.append(dict(provider=name,state=result.state,retry=result.retry,candidates=hits))
+                sources.append(dict(provider=name,state=result.state,retry=result.retry,candidates=hits))
+            while len(previews)>500:
+                previews.pop(next(iter(previews)))
         return JSONResponse({'sources':sources},headers={'Cache-Control':'no-store'})
+
+    def snapshot(key):
+        with lock:
+            item=previews.get(key)
+            if not item or item[0]<time.monotonic():
+                raise HTTPException(409,'Obnovte výsledky hledání.')
+            return item
+
+    @api.post('/compare/{release}/{provider}/{external_id}')
+    def compare(release:str,provider:str,external_id:str):
+        from fastapi.responses import JSONResponse
+        key=(release,'release',provider,external_id)
+        before=snapshot(key)
+        if provider not in ('MusicBrainz','Discogs','iTunes') or provider not in manager.adapters:
+            raise HTTPException(422,'Nepodporovaný zdroj.')
+        result=manager.attempt(provider,'compare',dict(kind='release',external_id=external_id))
+        with store.connect() as c:
+            rows=edition(c,release)
+        if snapshot(key) is not before or before[1]!=rows:
+            raise HTTPException(409,'Vydání se změnilo. Obnovte hledání.')
+        payload=dict(state=result.state,retry=result.retry)
+        if result.state=='ready' and isinstance(result.value,dict):
+            hit={k:v for k,v in result.value.items() if k in
+                 ('name','credit','year','release_type','catalog_number','count','duration','tracks','seconds') and v}
+            payload['candidate']=dict(hit,**score_candidate('release',local_record(rows),hit))
+        return JSONResponse(payload,headers={'Cache-Control':'no-store'})
+
+    @api.post('/reject/{release}/{kind}/{provider}/{external_id}')
+    def reject(release:str,kind:str,provider:str,external_id:str):
+        key=(release,kind,provider,external_id)
+        before=snapshot(key)
+        with lock, store.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            rows=edition(c,release)
+            if previews.get(key) is not before or rows!=before[1]:
+                raise HTTPException(409,'Obnovte hledání.')
+            entity=rows[0][kind+'_id']
+            if provider=='MusicBrainz':
+                old=c.execute("SELECT data FROM articles WHERE kind=? AND entity=? AND source='MusicBrainz'",(kind,entity)).fetchone()
+                if old and json.loads(old[0]).get('mbid')==external_id:
+                    raise HTTPException(409,'Identita je již potvrzena.')
+            if not c.execute("INSERT OR IGNORE INTO external_links VALUES(?,?,?,?,'rejected',?)",
+                             (kind,entity,provider,external_id,time.time())).rowcount:
+                raise HTTPException(409,'Identita je již evidována.')
+            previews.pop(key,None)
+        return {'ok':True}
+
+    @api.post('/restore-rejected/{release}/{kind}')
+    def restore_rejected(release:str,kind:str):
+        if kind not in default_orders:
+            raise HTTPException(422,'Neplatný typ entity.')
+        with lock, store.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            rows=edition(c,release)
+            if not rows:
+                raise HTTPException(404,'Vydání nenalezeno.')
+            count=c.execute("DELETE FROM external_links WHERE kind=? AND entity=? AND state='rejected'",
+                            (kind,rows[0][kind+'_id'])).rowcount
+        return {'restored':count}
 
     @api.post('/verify-links/{release}/{kind}')
     def verify_links(release:str,kind:str):
@@ -542,8 +663,8 @@ def batch_router(store,manager=None):
                 VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET mode=excluded.mode,
                 state=excluded.state,scope=excluded.scope,checkpoint=excluded.checkpoint,
                 updated=excluded.updated""",
-                (JOB,'enrich' if job.get('enrich') else 'identify',job['state'],
-                 json.dumps({'automatic':job.get('automatic',False)}),payload,time.time()))
+                (JOB,'recheck' if job.get('recheck') else 'enrich' if job.get('enrich') else 'identify',job['state'],
+                 json.dumps({'automatic':job.get('automatic',False),'scope':job.get('scope','all'),'mode':job.get('mode','missing')}),payload,time.time()))
 
     def worker():
         nonlocal running
@@ -552,8 +673,10 @@ def batch_router(store,manager=None):
                 job = state()
                 if job['state']!='running':
                     return
-                if job.get('enrich'):
-                    row = store.one("SELECT kind,entity,kind||':'||entity id FROM ("+enrichment_entities(job.get('mode','missing'),manager.adapters)+") WHERE (kind,entity)>(?,?) ORDER BY kind,entity LIMIT 1",tuple(job['cursor'].partition(':')[::2]))
+                if job.get('recheck'):
+                    row=store.one("SELECT r.id"+AUTO_RELEASES+" AND r.id>? ORDER BY r.id LIMIT 1",(job['cursor'],))
+                elif job.get('enrich'):
+                    row = store.one("SELECT kind,entity,kind||':'||entity id FROM ("+enrichment_entities(job.get('mode','missing'),manager.adapters,job.get('scope','all'))+") WHERE (kind,entity)>(?,?) ORDER BY kind,entity LIMIT 1",tuple(job['cursor'].partition(':')[::2]))
                 else:
                     row = store.one("""SELECT r.id FROM releases r WHERE r.id>?
                         AND NOT EXISTS(SELECT 1 FROM articles WHERE kind='release' AND entity=r.id
@@ -564,7 +687,9 @@ def batch_router(store,manager=None):
                     return
                 release = row['id']
                 try:
-                    if job.get('enrich'):
+                    if job.get('recheck'):
+                        status=external(recheck,store,release)
+                    elif job.get('enrich'):
                         mode=job.get('mode','missing')
                         results=inspect_alternative_fields(store,manager,row['kind'],row['entity'],mode)
                         if store.one("SELECT 1 FROM external_links WHERE kind=? AND entity=? AND provider='Wikidata' AND state='manual'",(row['kind'],row['entity'])):
@@ -574,8 +699,10 @@ def batch_router(store,manager=None):
                             except HTTPException:
                                 status='skipped'
                         elif store.one("SELECT 1 FROM articles WHERE kind=? AND entity=? AND source='MusicBrainz'",(row['kind'],row['entity'])):
-                            external(enrich,store,row['kind'],row['entity'],True,mode)
-                            status='linked'
+                            try:
+                                status=external(enrich,store,row['kind'],row['entity'],True,mode)
+                            except HTTPException:
+                                status='skipped'
                         else:
                             status='skipped'
                         if any(x['state']=='ready' for x in results):
@@ -602,11 +729,11 @@ def batch_router(store,manager=None):
                             save(dict(job,state='paused',error=str(exc.detail)))
                         return
                     status = 'skipped' if job.get('enrich') else 'review'
-                if status=='review':
+                if status=='review' and not job.get('recheck'):
                     store.execute("INSERT OR IGNORE INTO settings VALUES(?,'[]')",(REVIEW+release,))
                 with lock:
                     job[status]+=1
-                    if status=='review':
+                    if status=='review' and not job.get('recheck'):
                         entry=store.one('SELECT value FROM settings WHERE key=?',(REVIEW+release,))
                         if entry and entry['value']=='[]':
                             job['unmatched']=job.get('unmatched',0)+1
@@ -632,7 +759,11 @@ def batch_router(store,manager=None):
         items = store.all("""SELECT a.artist,a.title,r.id,json_array_length(s.value) hits,(SELECT track_id FROM catalog
             WHERE release_id=r.id LIMIT 1) track"""+sql+' ORDER BY a.artist,a.title,r.id LIMIT 10 OFFSET ?',
                           (max(0,offset),))
-        return dict(job,active=active,items=items,total=store.one('SELECT count(*) n'+sql)['n'])
+        flagged=store.all("""SELECT a.artist,a.title,r.id,min(c.track_id) track FROM external_fields f
+            JOIN releases r ON r.id=f.entity JOIN albums a ON a.id=r.album_id JOIN catalog c ON c.release_id=r.id
+            WHERE f.kind='release' AND f.provider='MusicBrainz' AND f.field='automatic_check' AND f.state='review'
+            GROUP BY r.id ORDER BY a.artist,a.title,r.id LIMIT 10 OFFSET ?""",(max(0,offset),))
+        return dict(job,flagged=flagged,flagged_total=store.one("SELECT count(*) n FROM external_fields f JOIN releases r ON r.id=f.entity WHERE f.kind='release' AND f.provider='MusicBrainz' AND f.field='automatic_check' AND f.state='review'")['n'],active=active,items=items,total=store.one('SELECT count(*) n'+sql)['n'])
 
     @api.post('/defer/{release}')
     def defer(release:str):
@@ -640,7 +771,7 @@ def batch_router(store,manager=None):
         return {'ok':True}
 
     @api.post('/{action}')
-    def change(action:str,mode:str='missing'):
+    def change(action:str,mode:str='missing',scope:str='all'):
         nonlocal running
         with lock:
             job = state()
@@ -650,12 +781,16 @@ def batch_router(store,manager=None):
                 return {'ok':True}
             if running:
                 raise HTTPException(409,'Úloha ještě běží.')
-            if action in ('start','suggest','enrich'):
+            if action in ('start','suggest','enrich','recheck'):
                 if mode not in ('missing','incremental','retry','expired','refresh'):
                     raise HTTPException(422,'Neplatný režim aktualizace.')
-                job = dict(cursor='',mode=mode,enrich=action=='enrich',automatic=action=='start',linked=0,review=0,skipped=0)
-                if action=='enrich':
-                    job['planned']=store.one("SELECT count(*) n FROM ("+enrichment_entities(job['mode'],manager.adapters)+")")['n']
+                if scope not in ('artist','album','release','all') or (action!='enrich' and scope!='all'):
+                    raise HTTPException(422,'Neplatný rozsah.')
+                job = dict(cursor='',mode=mode,scope=scope,recheck=action=='recheck',enrich=action=='enrich',automatic=action=='start',linked=0,review=0,skipped=0)
+                if action=='recheck':
+                    job['planned']=store.one('SELECT count(*) n'+AUTO_RELEASES)['n']
+                elif action=='enrich':
+                    job['planned']=store.one("SELECT count(*) n FROM ("+enrichment_entities(job['mode'],manager.adapters,job.get('scope','all'))+")")['n']
                 else:
                     job['planned']=store.one("""SELECT count(*) n FROM releases r WHERE NOT EXISTS(
                         SELECT 1 FROM articles WHERE kind='release' AND entity=r.id AND source='MusicBrainz')""")['n']

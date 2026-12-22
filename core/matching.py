@@ -1,5 +1,6 @@
 """Conservative, explainable candidate comparison. Missing data is not a mismatch."""
 import re
+from .edition_evidence import positive
 import unicodedata
 from difflib import SequenceMatcher
 
@@ -11,7 +12,7 @@ WEIGHTS={'interpret':20,'název':20,'tracklist':25,'počet skladeb':10,
 def _text(value):
     value=unicodedata.normalize('NFKD',str(value or '').casefold())
     value=''.join(ch for ch in value if not unicodedata.combining(ch))
-    return ' '.join(re.findall(r'[a-z0-9]+',value))
+    return ' '.join(re.findall(r'[^\W_]+',value))
 
 
 def _similarity(left,right):
@@ -26,9 +27,14 @@ def _similarity(left,right):
 def _list_similarity(left,right):
     if not isinstance(left,(list,tuple)) or not isinstance(right,(list,tuple)) or not left or not right:
         return None
-    a=' | '.join(_text(x) for x in left)
-    b=' | '.join(_text(x) for x in right)
-    return SequenceMatcher(None,a,b).ratio()
+    if any(not isinstance(t,str) or not _text(t) for t in (*left,*right)):
+        return None
+    return sum(_similarity(a,b) for a,b in zip(left,right))/max(len(left),len(right))
+
+
+def catalog(value):
+    text=_text(value).replace(' ','')
+    return '' if text in ('none','unknown','na') else text
 
 
 def score_candidate(kind,local,hit):
@@ -44,25 +50,25 @@ def score_candidate(kind,local,hit):
             expected=int(local.get('track_count') or 0)
             actual=int(hit.get('count') or 0)
             count_score=(1.0 if expected==actual else 0.0) if expected>0 and actual>0 else None
-        except (TypeError,ValueError):
+        except (TypeError,ValueError,OverflowError):
             count_score=None
         values.append(('počet skladeb',WEIGHTS['počet skladeb'],count_score))
         try:
-            expected=float(local.get('duration') or 0)
-            actual=float(hit.get('duration') or 0)
+            expected=positive(local.get('duration')) or 0
+            actual=positive(hit.get('duration')) or 0
             duration_score=max(0.0,1.0-abs(expected-actual)/max(expected,actual)) if expected>0 and actual>0 else None
-        except (TypeError,ValueError):
+        except (TypeError,ValueError,OverflowError):
             duration_score=None
         values.append(('délka',WEIGHTS['délka'],duration_score))
         local_year=str(local.get('year') or '')[:4]
         remote_year=str(hit.get('year') or '')[:4]
         year_score=None
-        if local_year.isdigit() and remote_year.isdigit():
+        if all(re.fullmatch('[1-9][0-9]{3}',y) for y in (local_year,remote_year)):
             delta=abs(int(local_year)-int(remote_year))
             year_score=1.0 if delta==0 else .7 if delta==1 else 0.0
         values.append(('rok',WEIGHTS['rok'],year_score))
         values.append(('typ vydání',WEIGHTS['typ vydání'],_similarity(local.get('release_type'),hit.get('release_type'))))
-        values.append(('katalogové ID',WEIGHTS['katalogové ID'],_similarity(local.get('catalog_number'),hit.get('catalog_number'))))
+        values.append(('katalogové ID',WEIGHTS['katalogové ID'],(float(a==b) if (a:=catalog(local.get('catalog_number'))) and (b:=catalog(hit.get('catalog_number'))) else None)))
     available=[(name,weight,value) for name,weight,value in values if value is not None]
     coverage=sum(weight for _,weight,_ in available) if kind!='artist' else 100 if available else 0
     if not available:
@@ -74,12 +80,20 @@ def score_candidate(kind,local,hit):
     hard_conflicts=[name for name,_,value in available
                     if (name in ('interpret','název','tracklist') and value<.65)
                     or (kind=='release' and name in ('počet skladeb','katalogové ID') and value<.84)]
+    if kind=='release':
+        pairs=zip(local.get('seconds') or [],hit.get('seconds') or [])
+        if any(positive(x) and positive(y) and abs(float(x)-float(y))>2 for x,y in pairs):
+            hard_conflicts.append('délka skladby')
+        if 'typ vydání' in conflicts:
+            hard_conflicts.append('typ vydání')
+        if 'tracklist' in matches and any(_similarity(a,b)<.65 for a,b in zip(local['track_titles'],hit['tracks'])):
+            hard_conflicts.append('pořadí nebo název skladby')
     # Similarity alone is not proof of an edition. Never auto-link here.
     if hard_conflicts:
         confidence='conflict'
     elif kind=='release' and (coverage<75 or not {'tracklist','počet skladeb'}.issubset(matches)):
         confidence='insufficient'
-    elif score>=95 and coverage>=75:
+    elif score>=95 and coverage>=75 and not conflicts and (kind!='release' or all(v==1 for n,_,v in available if n in ('rok','tracklist','typ vydání'))):
         confidence='strong'
     elif score>=75:
         confidence='review'

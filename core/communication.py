@@ -2,6 +2,8 @@
 from collections import deque
 from datetime import timezone
 from email.utils import parsedate_to_datetime
+import json
+import re
 import socket
 import sqlite3
 import ssl
@@ -27,22 +29,37 @@ def configure(store):
         id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, service TEXT NOT NULL,
         operation TEXT NOT NULL, outcome TEXT NOT NULL, status INTEGER, retry REAL NOT NULL,
         ms INTEGER)""")
+    if not any(r['name']=='meta' for r in store.all('PRAGMA table_info(communication_events)')):
+        store.execute("ALTER TABLE communication_events ADD COLUMN meta TEXT NOT NULL DEFAULT '{}'")
     store.execute("DELETE FROM communication_events WHERE id NOT IN (SELECT id FROM communication_events ORDER BY id DESC LIMIT 1000)")
     _store = store
 
 
-def note(service, operation, outcome, start=None, status=None, retry=0):
+def safe_metadata(headers,agent):
+    fields={}
+    if headers is not None:
+        for name in ('Retry-After','X-Discogs-Ratelimit','X-Discogs-Ratelimit-Used','X-Discogs-Ratelimit-Remaining'):
+            value=str(headers.get(name,'')).strip()
+            if re.fullmatch('[0-9]{1,10}',value):
+                fields[name]=int(value)
+    product=(agent or '').partition(' ')[0]
+    if re.fullmatch(r'Resoneth/[0-9.]{1,16}',product):
+        fields['User-Agent']=product
+    return fields
+
+
+def note(service, operation, outcome, start=None, status=None, retry=0, headers=None, agent=None):
     global _counter
     with _lock:
         _counter += 1
-        entry=dict(id=_counter, at=time.time(), service=service, operation=operation,
+        entry=dict(meta=safe_metadata(headers,agent),id=_counter, at=time.time(), service=service, operation=operation,
                    outcome=outcome, status=status, retry=retry,
                    ms=round(1000*(time.monotonic()-start)) if start is not None else None)
         _events.appendleft(entry)
         if _store is not None:
             try:
-                _store.execute("INSERT INTO communication_events(at,service,operation,outcome,status,retry,ms) VALUES(?,?,?,?,?,?,?)",
-                               (entry['at'],service,operation,outcome,status,retry,entry['ms']))
+                _store.execute("INSERT INTO communication_events(at,service,operation,outcome,status,retry,ms,meta) VALUES(?,?,?,?,?,?,?,?)",
+                               (entry['at'],service,operation,outcome,status,retry,entry['ms'],json.dumps(entry['meta'])))
                 _store.execute("DELETE FROM communication_events WHERE id NOT IN (SELECT id FROM communication_events ORDER BY id DESC LIMIT 1000)")
             except (OSError,sqlite3.Error):
                 pass
@@ -57,7 +74,10 @@ def events(clear=False, store=None):
                 target.execute('DELETE FROM communication_events')
                 return []
         if target is not None:
-            return target.all('SELECT id,at,service,operation,outcome,status,retry,ms FROM communication_events ORDER BY id DESC LIMIT 250')
+            rows=target.all('SELECT id,at,service,operation,outcome,status,retry,ms,meta FROM communication_events ORDER BY id DESC LIMIT 250')
+            for row in rows:
+                row['meta']=json.loads(row['meta'])
+            return rows
         return list(_events)
 
 

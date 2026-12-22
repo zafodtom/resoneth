@@ -2,9 +2,20 @@
 
 **0.9.0-alpha.7 · Core a web na dev** · [Schválený rozsah / scope](PLAN_0.7-0.9.md). Schéma 5 a protokol 1. Akceptace na NAS čeká na uživatele.
 
-## Alpha.7 · automatická předakceptace / automated pre-acceptance
+## Alpha.7 · porovnání vydání / edition review
 
-- Přesná špička dev `804379e5fb5aa41fca4d2e8836b30dce300273ea` · [Checks #246 PASS](https://github.com/zafodtom/resoneth/actions/runs/51150212947). CI provedlo 128 Python testů, 6 Node testů, TypeScript/Vite build a Studio browser smoke test.
+Lokálně prošlo 83 testů Pythonu ve 13 modulech včetně porovnání, odmítnutí, obnovy, automatické kontroly, souběhu, databázové zálohy a redakce hlaviček. Lokální výběr vynechal test_foundation a nezahrnuje sestavení webu. Výsledek CI patří ke konkrétnímu SHA v Actions.
+
+1. Na izolované kopii schématu 5 ověřit počty vazeb, historii a fronty před změnou a po ní. Ověřit obnovení zálohy bez dočasných hodnot Discogs.
+2. Po nové indexaci porovnat dvě vydání s odlišným katalogovým číslem a pořadím stop. Odmítnout jedno ID, znovu načíst, ověřit vyřazení a vrátit odmítnuté pro danou entitu.
+3. Prověřit automatické vazby a ručně zkontrolovat sporné výsledky. Spustit obohacení jen pro alba, pozastavit a pokračovat po restartu. Zkontrolovat, že vlastní články zůstaly zachované.
+4. Při souběhu služeb ověřit odezvu přehrávání, čekání po HTTP 429 a export bez adres, názvů skladeb a tajných údajů. Dosud neověřeno s živými službami a velkou knihovnou.
+
+Rollback · Stop Core, keep a separate copy of the current data and restore the pre-update snapshot to an isolated directory. Validate the copy with the previous Core build before switching back. Never overwrite the running database. Changes since the snapshot require separate reconciliation.
+
+## Alpha.7 · předchozí výsledky / historical checks
+
+- Dřívější commit dev `804379e5fb5aa41fca4d2e8836b30dce300273ea` · [Checks #246 PASS](https://github.com/zafodtom/resoneth/actions/runs/51150212947). CI provedlo 128 Python testů, 6 Node testů, TypeScript/Vite build a Studio browser smoke test.
 - Zahrnutá regrese ověřuje načtení detailů z potvrzených ID Discogs/TheAudioDB, přímé zdroje, vynechání obrázků poskytovatelů a nulové zápisy do článků i evidence polí.
 - [Windows Player #54 PASS](https://github.com/zafodtom/resoneth/actions/runs/51150205285) proběhl během sjednocení verze Core. V posledním commitu se změnila pouze analytická verze webu.
 - Živá API, práva ke konkrétním záznamům, NAS a fyzické přehrávače ověřeny nebyly. Jde o vývojový build pro další akceptaci, nikoli vydání nebo potvrzení úplného rozsahu EXT-01–09.

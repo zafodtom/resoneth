@@ -1,9 +1,12 @@
 # Changelog
 
 ## 0.9.0-alpha.7 · development
+- Studio porovnává skladby, časy, formát a katalogové číslo. Umožňuje odmítnout a obnovit kandidáty, zvolit rozsah obohacení a zkontrolovat změněná automatická propojení.
+- Search configured providers concurrently. Reserve a short retry window for manual requests, retry due details independently per provider and strip transient Discogs values from SQLite snapshots.
+- Show event counts, retry countdowns, numeric quota headers and the client product in diagnostics. Keep authorization, URLs and response contents out of the export.
 - Confirmed Discogs, TheAudioDB and iTunes IDs can load bounded text details on demand in Encyclopedia and Studio, with provider attribution and direct source links. iTunes album/digital-edition candidates can be reviewed and manually confirmed.
-- Provider payloads stay transient and never replace manual articles or saved enrichment. Core shares request limiting and outage protection across discovery and on-demand details.
-- Studio shows provider configuration and offers connection tests with fixed non-library queries. API tests return status only; credentials remain in private Core environment configuration. Provider priority editing is still open.
+- Raw provider payloads stay transient and never replace manual articles or saved enrichment. Core shares request limiting and outage protection across discovery and on-demand details.
+- Studio shows provider configuration and offers connection tests with fixed non-library queries. API tests return status only; credentials remain in private Core environment configuration.
 - Integration coverage verifies iTunes provider checks without secret disclosure, candidate confirmation, confirmed-ID display, attribution, omitted artwork and non-persistence.
 - Communication diagnostics persist a bounded privacy-safe history across Core restarts; Studio shows the latest 250 entries and can clear the persisted log.
 - Studio can set separate candidate-provider priorities for artists, albums and releases. The setting affects manual lookup order only; MusicBrainz automatic confirmation rules stay unchanged.

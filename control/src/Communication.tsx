@@ -2,7 +2,7 @@ import {useCallback,useState} from "react";
 import {api} from "./api";
 import {usePolling} from "./ui";
 
-type Entry={id:number;at:number;service:string;operation:string;status:number|null;outcome:string;ms:number|null;retry:number};
+type Entry={meta?:Record<string,string|number>;id:number;at:number;service:string;operation:string;status:number|null;outcome:string;ms:number|null;retry:number};
 const time=(at:number)=>new Date(at*1000).toLocaleTimeString("cs-CZ");
 export function Copy({data}:{data:unknown}){
   const [notice,set]=useState("");
@@ -28,14 +28,18 @@ export function Communication(){
   const [frozen,freeze]=useState<Entry[]|null>(null),[msg,say]=useState("");
   const {value,error,accept}=usePolling(useCallback(()=>api<Entry[]>("/system/communication"),[]),3000,[],revision);
   const rows=frozen??value;
-  const services=Array.from(new Set(["MusicBrainz","Wikidata","Wikipedia","Commons","Cover Art Archive","LRCLIB","GitHub","Core",...rows.map(e=>e.service)]));
+  const services=Array.from(new Set(["MusicBrainz","Discogs","TheAudioDB","iTunes","Wikidata","Wikipedia","Commons","Cover Art Archive","LRCLIB","GitHub","Core",...rows.map(e=>e.service)]));
   const failed=(e:Entry)=>!["OK","Přesměrování"].includes(e.outcome);
   const visible=rows.filter(e=>(!service||e.service===service)&&(!errors||failed(e)));
   return <>
     <p className="muted">Posledních 250 událostí; Core uchovává nejvýše 1 000 záznamů i po restartu. Obnova po 3 s. Bez názvů skladeb, adres a obsahu odpovědí. Kontrola sama neposílá žádné dotazy poskytovatelům.</p>
     <div className="service-grid">{services.map(s=>{
       const last=rows.find(e=>e.service===s),ok=rows.find(e=>e.service===s&&e.outcome==="OK"),bad=rows.find(e=>e.service===s&&failed(e));
+      const group=rows.filter(e=>e.service===s);
+      const remaining=last?Math.max(0,Math.ceil(last.at+last.retry-Date.now()/1000)):0;
       return <button key={s} aria-pressed={service===s} onClick={()=>choose(service===s?"":s)}><b>{s}</b>
+        <small>{group.length} událostí · {group.filter(failed).length} potíží</small>
+        {remaining>0&&<small>Další pokus nejdříve za {remaining} s</small>}
         <small>{last?last.outcome:"Bez záznamů"}</small>
         {ok&&<small>Úspěch · {time(ok.at)}</small>}{bad&&<small className="warning">{time(bad.at)} · {bad.status} {bad.outcome}</small>}</button>;
     })}</div>
@@ -47,10 +51,10 @@ export function Communication(){
         try{await api("/system/communication","DELETE");accept([]);freeze(null);refresh(n=>n+1);}catch(e){say(String(e));}}}>Vymazat protokol</button>
     </div>
     {(error||msg)&&<p role="alert">{error||msg}</p>}
-    <div className="data-wrap"><table className="data-grid"><thead><tr>{["Čas","Služba","Operace","HTTP","Výsledek","Odezva","Čekání do"].map(t=><th key={t}>{t}</th>)}</tr></thead>
+    <div className="data-wrap"><table className="data-grid"><thead><tr>{["Čas","Služba","Operace","HTTP","Výsledek","Odezva","Čekání do","Hlavičky"].map(t=><th key={t}>{t}</th>)}</tr></thead>
       <tbody>{visible.map(e=><tr key={e.id}><td>{time(e.at)}</td><td>{e.service}</td><td>{e.operation}</td>
         <td>{e.status??"—"}</td><td className={failed(e)?"warning":""}>{e.outcome}</td><td>{e.ms===null?"—":e.ms+" ms"}</td>
-        <td>{e.retry?time(e.at+e.retry):"—"}</td></tr>)}</tbody></table>
+        <td>{e.retry?time(e.at+e.retry):"—"}</td><td>{Object.entries(e.meta??{}).map(([k,v])=><div key={k}>{k} · {v}</div>)}</td></tr>)}</tbody></table>
       {!visible.length&&<p>Žádné odpovídající události.</p>}</div>
   </>;
 }

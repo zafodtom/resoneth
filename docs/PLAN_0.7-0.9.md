@@ -129,3 +129,12 @@ Odhad implementace: EXT-01 55%, EXT-02 62%, EXT-03 65%, EXT-04 70%, EXT-05 60%, 
 
 #### EXT-03/06/08 – omezení opakování
 Trvalá evidence skutečných neúspěšných detailních pokusů podle entity, poskytovatele a potvrzeného ID; po šesti chybách automatický plánovač položku vynechá. Studio zobrazuje čekající, chybné a vyčerpané požadavky a umožňuje ruční reset. Čekání na rate limit se nepočítá jako selhání. Test persistence doplněn. CI a praktická akceptace dosud neověřeny; ostatní typy externích operací ještě nepoužívají tento mechanismus.
+
+#### EXT · porovnání vydání a nezávislé opakování / edition comparison and retries
+
+Vývoj na dev po 313115e. Odhad implementace před CI podle jednotlivých oblastí EXT-01 až EXT-09 je 55, 85, 81, 83, 92, 84, 80, 87 a 82 %. Prostý průměr je 81 %. Praktická akceptace zůstává otevřená.
+
+- Porovnání pracuje s krátkodobým náhledem a kontrolou změny místní knihovny. Pro nový údaj o nosiči a katalogovém čísle je potřeba nová indexace. Automatické propojení vyžaduje jediné přesné vydání MusicBrainz a silnou shodu. Ostatní zdroje vyžadují ruční potvrzení.
+- Každá aktivní alternativní služba má samostatný průchod až 20 splatnými detaily. Opakování ručního požadavku má třísekundové okno po čekání v manageru. Nepřerušuje rozpracovaný požadavek.
+- New checks cover incomplete remote track lists, ordering, individual durations, Unicode, rejection, restoration, changed automatic identities, concurrent retries and sanitized diagnostics. The backup excludes temporary Discogs field values. Credentials remain in the Core environment.
+- Remaining work includes review of provider permissions and live quotas, legacy direct calls outside the shared scheduler, real reference albums and multi-service load and restart acceptance. No deployment, stable merge or release.

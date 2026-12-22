@@ -15,7 +15,8 @@ class Result:
 class MetadataManager:
     delays = (15, 30, 120, 300, 900)
 
-    def __init__(self, adapters, rates, clock=monotonic, cache_ttl=None, cache_size=128):
+    def __init__(self, adapters, rates, clock=monotonic, cache_ttl=None, cache_size=128, parallel_search=False):
+        self.parallel_search = parallel_search
         self.adapters = dict(adapters)
         self.rates = dict(rates)
         if any(self.rates.get(name, 0) <= 0 for name in self.adapters):
@@ -23,6 +24,7 @@ class MetadataManager:
         self.clock = clock
         self.lock = Lock()
         self.next = {}
+        self.manual_until = {}
         self.failures = {}
         self.cooldown = {}
         self.active = set()
@@ -31,7 +33,7 @@ class MetadataManager:
         self.cache_ttl = dict(cache_ttl or {})
         self.cache_size = max(0, min(1024, cache_size))
 
-    def attempt(self, name, operation, query):
+    def attempt(self, name, operation, query, background=False):
         with self.lock:
             now = self.clock()
             key = (name, operation, json.dumps(query, sort_keys=True))
@@ -43,8 +45,14 @@ class MetadataManager:
             if name in self.disabled:
                 return Result('disabled')
             wait = max(self.next.get(name, 0), self.cooldown.get(name, 0)) - now
+            if background:
+                wait=max(wait,self.manual_until.get(name,0)-now)
             if wait > 0 or name in self.active:
+                if not background:
+                    # Reserve one short retry window without bypassing upstream limits.
+                    self.manual_until[name]=now+max(1,wait)+3
                 return Result('waiting', retry=max(1, wait))
+            self.manual_until.pop(name,None)
             self.active.add(name)
             self.next[name] = now + 60 / self.rates[name]
         try:
@@ -54,6 +62,8 @@ class MetadataManager:
                 result = Result('invalid')
         except (OSError, ValueError):
             result = Result('temporary')
+        except (TypeError, KeyError, AttributeError, IndexError, OverflowError):
+            result = Result('invalid')
         except BaseException:
             with self.lock:
                 self.active.discard(name)
@@ -78,13 +88,13 @@ class MetadataManager:
                         self.cache.popitem(last=False)
         return result
 
-    def independent(self, requests):
+    def independent(self, requests, background=False):
         """One bounded concurrent request per provider; preserve input order."""
         requests=list(requests)
         if not requests:
             return []
         with ThreadPoolExecutor(max_workers=min(4,len(requests))) as pool:
-            futures=[pool.submit(self.attempt,name,operation,query)
+            futures=[pool.submit(self.attempt,name,operation,query,background)
                      for name,operation,query in requests]
             return [(name,future.result()) for (name,_,_),future in zip(requests,futures)]
 
@@ -96,13 +106,15 @@ class MetadataManager:
                          retry=max(0,self.next.get(name,0)-now,self.cooldown.get(name,0)-now))
                     for name in self.adapters]
 
-    def search(self, order, operation, query):
+    def search(self, order, operation, query, background=False):
         """Return first validated match and outcomes; preserve review candidates."""
+        if operation in ('artist','album','release') and self.parallel_search:
+            return self.independent(((n,operation,query) for n in dict.fromkeys(order) if n in self.adapters),background)
         outcomes = []
         for name in dict.fromkeys(order):
             if name not in self.adapters:
                 continue
-            result = self.attempt(name, operation, query)
+            result = self.attempt(name, operation, query, background)
             outcomes.append((name, result))
             if result.state == 'ready':
                 break

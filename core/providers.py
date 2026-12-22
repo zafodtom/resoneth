@@ -47,7 +47,7 @@ def reserve(service,operation):
                 raise Temporary(service,'Čekání v Core',retry)
             delay=_next.get(service,0)-now
             if delay<=0:
-                _next[service]=now+(1.6 if service=='MusicBrainz' else 1.15)
+                _next[service]=now+(2.0 if service=='MusicBrainz' else 1.15)
                 return
         time.sleep(delay)
 
@@ -73,7 +73,7 @@ def fetch(url, limit=1024*1024, archive=False):
                 raw=response.read(limit+1)
                 if len(raw)>limit:
                     raise ValueError()
-                note(service,op,'OK',start,response.status)
+                note(service,op,'OK',start,response.status,headers=getattr(response,'headers',None),agent=UA)
                 return raw
         except (OSError,ValueError,HTTPProtocolError) as exc:
             status=getattr(exc,'code',None)
@@ -89,7 +89,7 @@ def fetch(url, limit=1024*1024, archive=False):
             elif not isinstance(exc,ValueError):
                 retry=10
             reason=error_name(exc)
-            note(service,op,reason,start,status,retry)
+            note(service,op,reason,start,status,retry,headers=getattr(exc,'headers',None),agent=UA)
             if retry:
                 with _gate:
                     _cooldown[service]=max(_cooldown.get(service,0),time.monotonic()+retry)

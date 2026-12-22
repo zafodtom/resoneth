@@ -130,13 +130,17 @@ def router(store,music,manager=None):
             raise HTTPException(409,'Nejdříve doplňte metadata')
         return row['id' if kind=='track' else kind+'_id'],row['path']
 
+    def allowed(kind,entity,hits):
+        rejected={x['external_id'] for x in store.all("SELECT external_id FROM external_links WHERE kind=? AND entity=? AND provider='MusicBrainz' AND state='rejected'",(kind,entity))}
+        return [h for h in hits if h.get('mbid') not in rejected]
+
     @api.post('/{track}/{kind}/search')
     def find(track:str,kind:Kind):
         context(track,kind)
         row=store.one('SELECT title,artist,album,album_artist FROM tracks WHERE id=?',(track.removeprefix('credit-'),))
         if track.startswith('credit-'):
             row['artist']=row['album_artist']
-        return external(search,kind,row)[0]
+        return allowed(kind,context(track,kind)[0],external(search,kind,row)[0])
 
     @api.post('/{track}/{kind}/wikidata-search')
     def find_wikidata(track:str,kind:Literal['artist','album']):
@@ -259,7 +263,7 @@ def router(store,music,manager=None):
             ORDER BY provider""",(kind,entity)) if kind!='track' else []
         purge_expired_external_values(store)
         cached_fields=store.all("SELECT provider,field,value,updated,expires FROM external_fields WHERE kind=? AND entity=? AND provider='Discogs' AND state='ready' AND value IS NOT NULL AND expires>? ORDER BY field",(kind,entity,time.time()))
-        return dict(cached_fields=cached_fields,rows=rows,local=local,candidates=json.loads(candidates['value']) if candidates else [],automatic=enabled,credit=json.loads(credit['value']) if credit else None,
+        return dict(cached_fields=cached_fields,rows=rows,local=local,candidates=allowed(kind,entity,json.loads(candidates['value'])) if candidates else [],automatic=enabled,credit=json.loads(credit['value']) if credit else None,
                     external_ids=external_ids,lyrics=local_lyrics(music,path) if kind=='track' else None)
 
     @api.put('/{track}/{kind}')
@@ -300,6 +304,11 @@ def router(store,music,manager=None):
                           (kind,entity,body.confirm)).fetchone()
             if not row or json.loads(row[0])['mbid']!=mbid:
                 raise HTTPException(409,'Obnovte náhled')
+            if c.execute("SELECT 1 FROM external_links WHERE kind=? AND entity=? AND provider='MusicBrainz' AND external_id=? AND state='rejected'",(kind,entity,mbid)).fetchone():
+                raise HTTPException(409,'Nejprve obnovte odmítnuté kandidáty.')
+            c.execute("DELETE FROM external_fields WHERE kind=? AND entity=? AND provider='MusicBrainz' AND field='automatic_check'",(kind,entity))
+            c.execute("DELETE FROM external_links WHERE kind=? AND entity=? AND provider='MusicBrainz' AND state!='rejected'",(kind,entity))
+            c.execute("INSERT INTO external_links VALUES(?,?,'MusicBrainz',?,'manual',?)",(kind,entity,mbid,time.time()))
             previous=c.execute("SELECT data FROM articles WHERE kind=? AND entity=? AND source='MusicBrainz'",(kind,entity)).fetchone()
             if previous and json.loads(previous[0])['mbid']!=mbid:
                 clear_extra(c,kind,entity)

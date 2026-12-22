@@ -3,7 +3,8 @@ from urllib.error import HTTPError
 from fastapi import HTTPException
 from .communication import Temporary
 from .metadata_manager import Result
-from . import providers
+from . import providers, edition_evidence as evidence
+from uuid import UUID
 
 def musicbrainz(operation, query):
     if operation=='test':
@@ -11,6 +12,12 @@ def musicbrainz(operation, query):
         if isinstance(data,Result): return data
         return Result('ready') if isinstance(data.get('artists'),list) else Result('invalid')
     try:
+        if operation=='compare':
+            key=str(UUID(query['external_id']))
+            data=providers.request('release/'+key,inc='recordings+artist-credits+labels')
+            if data.get('id')!=key:
+                return Result('invalid')
+            return Result('ready',evidence.brainz_record(data))
         hits, unique = providers.search(operation, query)
         return Result('review', [dict(hit, unique=unique) for hit in hits]) if hits else Result('missing')
     except Temporary as exc:
@@ -45,14 +52,14 @@ def request_json(service, url, params, headers=None, operation='Hledání'):
             data = json.loads(raw)
             if not isinstance(data,dict):
                 raise ValueError('Invalid response')
-            note(service,operation,'OK',start,response.status)
+            note(service,operation,'OK',start,response.status,headers=getattr(response,'headers',None),agent=providers.UA)
             return data
     except HTTPError as exc:
         status = exc.code
         retry = delay_for(exc.headers.get('Retry-After')) if status in (429,503) else 0
         exc.close()
         state = 'auth' if status in (401,403) else 'missing' if status==404 else 'temporary' if status>=500 or status==429 else 'invalid'
-        note(service,operation,state,start,status,retry)
+        note(service,operation,state,start,status,retry,headers=getattr(exc,'headers',None),agent=providers.UA)
         return Result(state,retry=retry)
     except (OSError,ValueError):
         note(service,operation,'Neplatná nebo nedostupná odpověď',start)
@@ -66,14 +73,16 @@ def discogs(token):
             data=request_json('Discogs','https://api.discogs.com/oauth/identity',{}, {'Authorization':'Discogs token='+token},operation='Test připojení')
             if isinstance(data,Result): return data
             return Result('ready') if data.get('id') else Result('invalid')
-        if kind=='detail':
+        if kind in ('detail','compare'):
             entity=row['kind']; key=str(row['external_id'])
             if entity not in ('artist','album','release') or not key.isascii() or not key.isdigit():
                 return Result('invalid')
             endpoint={'artist':'artists','album':'masters','release':'releases'}[entity]
-            data=request_json('Discogs','https://api.discogs.com/'+endpoint+'/'+key,{}, {'Authorization':'Discogs token='+token},operation='Načtení potvrzeného ID' if kind=='detail' else 'Ověření ID')
+            data=request_json('Discogs','https://api.discogs.com/'+endpoint+'/'+key,{}, {'Authorization':'Discogs token='+token},operation='Načtení potvrzeného ID' if kind=='detail' else 'Porovnání skladeb')
             if isinstance(data,Result): return data
             if str(data.get('id'))!=key: return Result('invalid')
+            if kind=='compare':
+                return Result('ready',evidence.discogs_record(data))
             values={}
             def add(name,value,limit=6000):
                 if isinstance(value,(str,int,float)) and str(value).strip(): values[name]=str(value).strip()[:limit]
@@ -88,7 +97,7 @@ def discogs(token):
                 add('label',', '.join(str(x.get('name','')).strip() for x in data.get('labels',[]) if x.get('name')))
                 add('genres',', '.join(str(x) for x in data.get('genres',[]) if x))
                 add('styles',', '.join(str(x) for x in data.get('styles',[]) if x))
-                add('listing','\\n'.join(str(i+1)+'. '+str(x.get('title','')).strip()
+                add('listing','\n'.join(str(i+1)+'. '+str(x.get('title','')).strip()
                     for i,x in enumerate(data.get('tracklist',[])[:100]) if x.get('title')),12000)
             return Result('ready',values)
         if kind=='verify':
@@ -194,9 +203,9 @@ def itunes(operation,row):
         data=request_json('iTunes',base+'/search',dict(term='Coldplay',media='music',entity='album',country='CZ',limit=1),operation='Test připojení')
         if isinstance(data,Result): return data
         return Result('ready') if isinstance(data.get('results'),list) else Result('invalid')
-    if operation not in ('artist','album','release','verify','detail'):
+    if operation not in ('artist','album','release','verify','detail','compare'):
         return Result('missing')
-    if operation in ('verify','detail'):
+    if operation in ('verify','detail','compare'):
         entity=row.get('kind')
         key=str(row.get('external_id',''))
         if entity not in ('artist','album','release') or not key.isascii() or not key.isdigit():
@@ -207,7 +216,7 @@ def itunes(operation,row):
             params.update(entity='song',limit=100)
         else:
             params.update(entity='album',limit=25)
-        data=request_json('iTunes',base+'/lookup',params,operation='Ověření ID' if operation=='verify' else 'Načtení potvrzeného ID')
+        data=request_json('iTunes',base+'/lookup',params,operation='Ověření ID' if operation=='verify' else 'Porovnání skladeb' if operation=='compare' else 'Načtení potvrzeného ID')
         if isinstance(data,Result): return data
         items=data.get('results')
         if not isinstance(items,list): return Result('invalid')
@@ -217,6 +226,8 @@ def itunes(operation,row):
             match=next((x for x in items if str(x.get('collectionId'))==key and x.get('wrapperType')=='collection'),None)
         if not isinstance(match,dict): return Result('missing')
         if operation=='verify': return Result('ready')
+        if operation=='compare':
+            return Result('ready',evidence.apple_record(match,items))
         values={}
         def add(name,value,limit=6000):
             if isinstance(value,(str,int,float)) and str(value).strip(): values[name]=str(value).strip()[:limit]
@@ -231,7 +242,7 @@ def itunes(operation,row):
             add('track_count',match.get('trackCount'))
             tracks=[x for x in items if x.get('wrapperType')=='track' and x.get('collectionId')==match.get('collectionId')]
             if tracks:
-                add('listing','\\n'.join(str(x.get('discNumber') or 1)+'.'+str(x.get('trackNumber') or i+1)+' '+str(x.get('trackName','')).strip()
+                add('listing','\n'.join(str(x.get('discNumber') or 1)+'.'+str(x.get('trackNumber') or i+1)+' '+str(x.get('trackName','')).strip()
                     for i,x in enumerate(tracks) if x.get('trackName')),12000)
         return Result('ready',values)
     is_artist=operation=='artist'
@@ -270,4 +281,4 @@ def configured_manager():
         adapters['TheAudioDB'] = audiodb
     rates={name:30 for name in adapters}
     rates['iTunes']=20
-    return MetadataManager(adapters,rates)
+    return MetadataManager(adapters,rates,parallel_search=True)
