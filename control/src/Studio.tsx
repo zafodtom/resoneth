@@ -1,3 +1,4 @@
+import {Workspace} from "./Workspace";
 import {Discovery} from "./Discovery";
 import {Communication} from "./Communication";
 import {System} from "./System";
@@ -14,7 +15,7 @@ import {Icon} from "./Icon";
 import {createPortal} from "react-dom";
 import "./studio.css";
 
-const sections = {home:"Přehled",artists:"Interpreti",albums:"Alba",releases:"Vydání",tracks:"Skladby",
+const sections = {home:"Přehled",workspace:"Editor knihovny",artists:"Interpreti",albums:"Alba",releases:"Vydání",tracks:"Skladby",
   genres:"Žánry",selection:"Výběr hudby",history:"Historie",playlists:"Playlisty",jobs:"Indexace",devices:"Zařízení",discovery:"Encyklopedie",manage:"Kontrola knihovny",duplicates:"Duplicity",system:"Systém",communication:"Komunikace",statistics:"Statistiky poslechu"};
 type Section=keyof typeof sections;
 type Overview={tracks:number;artists:number;albums:number;releases:number;seconds:number;dr:number;problems:number;
@@ -175,6 +176,9 @@ export default function Studio(props:Props){
     {running&&<button disabled={busy||recent.state!=="running"} onClick={()=>act("library.cancel",()=>api("/studio/jobs/"+recent.id+"/cancel","POST"),"Zastavuji…")}><Icon name="stop"/> Zastavit</button>}
     {recent&&<><b>{states[recent.state]}</b><ScanProgress job={recent}/></>}</div>;
 
+  if(!library&&section==="workspace"&&!entity)return <Workspace overview={info} revision={refresh} update={update}
+    index={error?"Chyba spojení s Core":recent?"Indexace · "+(states[recent.state]||recent.state):"Bez indexace"}
+    leave={dest=>go(initial(dest))}/>;
   return <div className="studio s-shell">
     <aside aria-label={library?"Sekce Knihovny":"Sekce Studia"}>{(Object.keys(sections) as Section[]).filter(k=>library?
       ["artists","albums","releases","tracks","genres","selection","playlists","statistics"].includes(k):k!=="selection").map(k=><React.Fragment key={k}>

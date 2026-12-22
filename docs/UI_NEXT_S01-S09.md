@@ -1,9 +1,9 @@
 # Resoneth – koncepce nové generace rozhraní S01–S09
 
-**Datum rozhodnutí:** 2026-12-22 · **Stav:** schválený směr návrhu, nikoli schválení realizace.  
+**Datum rozhodnutí:** 2026-12-22 · **Stav:** schválený směr návrhu. Dne 2026-12-23 schválena základní kostra S01 a S02.  
 **Rozsah:** webové rozhraní Core, zejména Studio. Žádná rezervovaná verze ani termín.  
 **Zdroj:** projektová diskuse vlastníka o novém Studiu, schválené makety S01 rev. 2 a S02; navazuje na rozhodnutí o Player/Library/Studio a realizovanou první vlnu alpha.6.  
-**Přednost:** [aktivní plán 0.7–0.9](PLAN_0.7-0.9.md) a jeho akceptace zůstávají závazné pro probíhající vývoj. Tento dokument je autoritativní pro **budoucí cílovou koncepci**, ne pro současnou implementaci. Nezahajovat E01–E06 bez samostatného souhlasu.
+**Přednost:** [aktivní plán 0.7–0.9](PLAN_0.7-0.9.md) a jeho akceptace zůstávají závazné pro probíhající vývoj. Tento dokument je autoritativní pro **budoucí cílovou koncepci**, ne pro současnou implementaci. Rozšíření nad základní kostru S01 a S02 vyžaduje samostatný souhlas.
 
 ## 1. Cíl a rozhodnutí
 

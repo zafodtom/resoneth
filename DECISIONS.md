@@ -172,3 +172,9 @@ Approved Core/web split and shared client target with explicit one-off overrides
 Vlastník schválil koncepční směr a vizuální reference S01 rev. 2 a S02; autoritativní [specifikace S01–S09](docs/UI_NEXT_S01-S09.md) obsahuje rozhodnutí, širší globální navigaci, objektový editor, volitelný přenos hodnot, ruční porovnání externích dat, redukci žánrů a pevný Přehled. Pro cílovou budoucí navigaci rozvíjí a nahrazuje odpovídající organizační část staršího koncepčního poznatku Player/Library/Studio výše; realizovaná alpha.6, hybridní cílení a bezpečnostní kontrakty zůstávají platné. Návrhové etapy E01–E06 nejsou schválenou implementací. Aktuální dávka 0.7–0.9/EXT-01–09 se nemění. Žádné datum, verze, nasazení ani release nebyly schváleny.
 
 EN: Approved future UI concept and two visual references recorded; proposed implementation stages require separate approval. No change to active development scope or current contracts.
+
+## 2026-12-23 · Studio S01/S02
+
+Zahájit základní pracovní plochu podle schválených maket, zachovat původní přehled, Player a Knihovnu. Editor používá stávající API katalogu, encyklopedie a správy metadat. U jednotlivých skladeb ukazuje rozdíl přímo ve formuláři a při uložení kontroluje serverový náhled a potvrzovací token. Hromadné změny mají samostatný krok potvrzení.
+
+Scope limited to the Studio foundation. No deployment, identity merges, media writes or wider E01–E06 approval.

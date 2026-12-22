@@ -4,7 +4,7 @@
 
 ## Future UI concept / budoucí koncepce GUI
 
-[Resoneth S01–S09](docs/UI_NEXT_S01-S09.md) – odsouhlasený cílový návrh, makety S01 rev. 2 a S02, koncepční revize. E01–E06 jsou návrh další realizace bez přidělené verze a bez schválení zahájení. Aktivní dávka a akceptace výše mají přednost. / Approved design direction only; no implementation authorization.
+[Resoneth S01–S09](docs/UI_NEXT_S01-S09.md) – odsouhlasený cílový návrh, makety S01 rev. 2 a S02, koncepční revize. Zahájena základní kostra S01 a S02 ve Studiu včetně metadat a externích služeb. Další rozsah E01–E06 zůstává návrhem. / Studio workspace foundation only. Player and Library retained.
 
 ## Historical roadmap / původní plán
 

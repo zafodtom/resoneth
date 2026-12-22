@@ -1,6 +1,8 @@
 # Changelog
 
 ## 0.9.0-alpha.7 · development
+- Studio → Editor knihovny přidává pracovní plochu S01/S02, prohlížení po větvích, diskografii interpreta, základní editaci skladeb a přístup k externím údajům.
+- The new Studio workspace uses existing catalog and revision-checked editing APIs. The original dashboard, Library, Player and media files are unchanged.
 - Studio umožňuje zapnout a vypnout volitelné služby, opakovat ověření po chybě přihlášení a filtrovat úplnost jednotlivých polí podle zdroje.
 - Added a server-side Discogs token file option, parallel confirmed-ID detail loading and a transient artist discography preview with ordered fallback. See [setup and source notes](docs/EXTERNAL_SERVICES.md).
 - Společné řízení požadavků pro vyhledávání, testy služeb a přímé načítání. Studio zobrazuje stav i pro Wikidata, Wikipedii, Commons, Cover Art Archive a LRCLIB.

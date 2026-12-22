@@ -2,6 +2,17 @@
 
 **0.9.0-alpha.7 · Core a web na dev** · [Schválený rozsah / scope](PLAN_0.7-0.9.md). Schéma 5 a protokol 1. Akceptace na NAS čeká na uživatele.
 
+## Alpha.7 · Studio S01/S02 · 2026-12-23
+
+Výchozí 58a4fb5 prošel [Checks #348](https://github.com/zafodtom/resoneth/actions/runs/51192514791) se 169 Python testy a 6 JS testy a [Windows #97](https://github.com/zafodtom/resoneth/actions/runs/51192514725). Pro novou změnu ověřit samostatné CI.
+
+1. Studio → Editor knihovny. Vyberte interpreta, zkontrolujte vlastní diskografii a v Encyklopedii vyzkoušejte externí zdroje u potvrzeného ID. Náhled externích alb nemění knihovnu.
+2. V Metadatech a poznámkách zkontrolujte ruční hodnoty a jazyk. Vraťte se na Diskografii, otevřete album a zvolte Vydání. Výchozí seznam skladeb používá preferované vydání.
+3. Kliknutím na skladbu otevřete inspektor. Upravte žánr a zkontrolujte změnu v Knihovně. Zaškrtnutím více skladeb v jedné stránce otevřete společný editor s náhledem.
+4. Ověřte návrat šipkami, filtr, přechod na další stránku a původní přehled. Zkontrolujte při přehrávání na NAS.
+
+Scope: this initial workspace has one active tree branch, pages of 50 records and page-local bulk selection. The dedicated metadata tab uses the existing manual article model. Full inline grid editing, artist merges, multi-album propagation, undo history and the wider navigation redesign remain outside this increment. Hardware and live providers are untested.
+
 ## Alpha.7 · závěrečná kontrola vývojové dávky / development checks
 
 Výchozí 069cdf4 prošel [Checks #347](https://github.com/zafodtom/resoneth/actions/runs/51191035681) se 165 Python testy a 6 JS testy a [Windows #96](https://github.com/zafodtom/resoneth/actions/runs/51191035683). Nové změny prošly 109 lokálně dostupnými testy. Výsledky Actions se vztahují pouze k příslušnému commitu.

@@ -289,6 +289,42 @@ def main(root):
             detail.get_by_role("button",name="Potvrdit změny").click()
             detail.wait_for(state="hidden")
             assert app.state.store.one("SELECT title FROM tracks WHERE id='987'")['title']=='Manual title'
+            # S01/S02 use the same local catalog, without a paired player.
+            with app.state.store.connect() as db:
+                for source in db.execute("SELECT * FROM tracks WHERE artist='Artist 9' AND id!='987'").fetchall():
+                    row=dict(source)
+                    db.execute("INSERT OR IGNORE INTO sources VALUES(?,NULL,?)",(row['id'],json.dumps({k:row[k] for k in FIELDS})))
+                    project(db,row)
+            page.locator("aside").get_by_text("Editor knihovny",exact=True).click()
+            workspace=page.locator('.ws')
+            center=workspace.locator('.ws-center')
+            center.get_by_role('button',name='Artist 9',exact=True).click()
+            center.get_by_role('button',name='Metadata a poznámky',exact=True).click()
+            center.get_by_label('Osobní poznámky').fill('Artist fixture')
+            center.get_by_role('button',name='Uložit ruční údaje').click()
+            workspace.get_by_text('Uloženo v Core',exact=True).wait_for()
+            center.get_by_role('button',name='Diskografie',exact=True).click()
+            center.get_by_role('button',name='Album 98',exact=True).click()
+            center.get_by_label('Vybrat Manual title',exact=True).check()
+            workspace.locator('.ws-inspector').get_by_text('Výběr · 1',exact=True).wait_for()
+            center.get_by_role('button',name='Manual title',exact=True).click()
+            inspector=workspace.locator('.ws-inspector')
+            inspector.get_by_label('Žánr',exact=True).fill('Jazz')
+            with page.expect_response(lambda response:response.url.endswith('/manage/edit') and bool(response.request.post_data_json.get('confirm'))):
+                inspector.get_by_role('button',name='Uložit změny',exact=True).click()
+            workspace.get_by_text('Uloženo v Core',exact=True).wait_for()
+            assert app.state.store.one("SELECT genre FROM tracks WHERE id='987'")['genre']=='Jazz'
+            center.get_by_label('Zpět v editoru').click()
+            center.get_by_role('heading',name='Artist 9',exact=True).wait_for()
+            center.get_by_label('Vpřed v editoru').click()
+            center.get_by_role('heading',name='Album 98',exact=True).wait_for()
+            original=page.viewport_size
+            for width in (390,1024,1440):
+                page.set_viewport_size({'width':width,'height':820})
+                assert page.evaluate('document.body.scrollWidth <= innerWidth')
+            page.set_viewport_size(original)
+            workspace.get_by_role('button',name='Přehled',exact=True).click()
+            page.locator('.s-stats').wait_for()
             # Use a real persisted offline queue, no physical agent required.
             app.state.store.execute("INSERT INTO devices VALUES('save-fixture','save-fixture','Save fixture','fixture',0)")
             app.state.store.execute("INSERT INTO queues VALUES('save-fixture',7,0,'sequential','{}')")

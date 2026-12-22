@@ -10,7 +10,7 @@ type Data=Record<string,string>;
 type Hit={mbid:string;name:string;detail:string;credit?:string;year?:string;count?:number;alternative?:boolean};
 type ExternalSource={provider:string;external_id:string;state:string;url?:string;retry?:number;data?:Record<string,string>};
 type Result={cached_fields?:{provider:string;field:string;value:string;updated:number;expires:number}[];external_ids?:{provider:string;external_id:string;state:string}[];local?:{disc:number;track:number;title:string;year:string;album:string;album_artist:string}[];candidates:Hit[];credit?:{source:string;author?:string;license:string;link?:string;updated:number};automatic:boolean;rows:{language:string;updated:number;source:string;data:Data}[];lyrics?:{text:string;source:string}};
-type Props={track:string;elapsed?:number;edit?:boolean;initialKind?:Kind;direct?:boolean;onMatched?:()=>void;reload?:number};
+type Props={manualOnly?:boolean;onSaved?:()=>void;onDirty?:(v:boolean)=>void;track:string;elapsed?:number;edit?:boolean;initialKind?:Kind;direct?:boolean;onMatched?:()=>void;reload?:number};
 export function Article(props:Props){
   const [kind,select]=useState<Kind>(props.initialKind||"track"),[open,toggle]=useState(false);
   if(props.direct)return <Page key={props.track+props.initialKind} {...props} kind={props.initialKind||"track"}/>;
@@ -21,7 +21,7 @@ export function Article(props:Props){
       <Page key={props.track+kind} {...props} kind={kind}/></>}
   </details>;
 }
-function Page({track,elapsed,edit,kind,onMatched,reload}:Props&{kind:Kind}){
+function Page({track,elapsed,edit,kind,onMatched,reload,manualOnly,onSaved,onDirty}:Props&{kind:Kind}){
   const url="/info/"+track+"/"+kind;
   const [result,set]=useState<Result>(),[msg,say]=useState(""),[lang,language]=useState("cs"),[data,draft]=useState<Data>({});
   const [mbid,id]=useState(""),[choice,preview]=useState<{data:Data;confirm:number}>(),[busy,wait]=useState(false);
@@ -73,7 +73,7 @@ function Page({track,elapsed,edit,kind,onMatched,reload}:Props&{kind:Kind}){
         if(!choice||selected!==mbid){id(selected);preview(r);return;}
         preview(undefined);list([]);setExternal([]);
       }else await api(url,"PUT",{language:lang,data,revision:local(result)?.updated||0});
-      set(await api<Result>(url));say("Uloženo");if(match)onMatched?.();
+      set(await api<Result>(url));say("Uloženo");if(match)onMatched?.();else{onDirty?.(false);onSaved?.();}
     }catch(e){say(e instanceof Error?e.message:String(e));preview(undefined);}finally{wait(false);}
   }
   const album=result?.local?.[0];
@@ -87,6 +87,13 @@ function Page({track,elapsed,edit,kind,onMatched,reload}:Props&{kind:Kind}){
     }
     return reasons;
   };
+  const manualForm=edit&&result&&<details open={manualOnly}><summary>Ruční údaje a poznámky</summary>
+      <select aria-label="Jazyk" value={lang} disabled={busy} onChange={e=>{if(onDirty&&JSON.stringify(data)!==JSON.stringify(local(result)?.data||{})&&!window.confirm("Zahodit neuložené údaje?"))return;onDirty?.(false);language(e.target.value);draft(local(result,e.target.value)?.data||{});}}>
+        <option value="cs">Čeština</option><option value="en">English</option></select>
+      {[...fields[kind],"external","notes"].map(k=><label key={k} style={{display:"block"}}>{labels[k]}
+        <textarea disabled={busy} style={{width:"100%"}} value={data[k]||""} onChange={e=>{draft({...data,[k]:e.target.value});onDirty?.(true);}}/></label>)}
+      <button disabled={busy} onClick={()=>submit()}>Uložit ruční údaje</button></details>;
+  if(manualOnly)return <div className="article">{manualForm}{msg&&<p role="status">{msg}</p>}</div>;
   return <div className="article" style={{paddingBlock:12}}>
     {kind==="artist"&&result&&<img key={credit?.updated||0} src={"/api/v1/info/"+track+"/photo/local?v="+(credit?.updated||0)} style={{maxWidth:"100%",maxHeight:180}} alt="" onError={e=>e.currentTarget.hidden=true}/>}
     {kind==="release"&&credit&&<img src={"/api/v1/tracks/"+track+"/artwork?v="+credit.updated} style={{maxWidth:"100%",maxHeight:180}} alt="Obal vydání"/>}
@@ -121,12 +128,7 @@ function Page({track,elapsed,edit,kind,onMatched,reload}:Props&{kind:Kind}){
     {merged.wiki&&<p><a href={merged.wiki} target="_blank" rel="noreferrer">Wikipedia · autoři a historie článku</a> · zkrácený úvod · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a></p>}
     {result?.rows.map(r=><p key={r.source+r.language} className="muted">{r.source==="manual"?"Ručně":r.source} · {r.language} · {new Date(r.updated*1000).toLocaleString("cs")}</p>)}
     </footer>
-    {edit&&result&&<><details><summary>Ruční údaje a poznámky</summary>
-      <select aria-label="Jazyk" value={lang} disabled={busy} onChange={e=>{language(e.target.value);draft(local(result,e.target.value)?.data||{});}}>
-        <option value="cs">Čeština</option><option value="en">English</option></select>
-      {[...fields[kind],"external","notes"].map(k=><label key={k} style={{display:"block"}}>{labels[k]}
-        <textarea disabled={busy} style={{width:"100%"}} value={data[k]||""} onChange={e=>draft({...data,[k]:e.target.value})}/></label>)}
-      <button disabled={busy} onClick={()=>submit()}>Uložit ruční údaje</button></details>
+    {edit&&result&&<>{manualForm}
       {(kind==="artist"||kind==="album")&&<details><summary>Nezávislé propojení Wikidata / Wikipedia</summary><button disabled={busy} onClick={async()=>{wait(true);try{setWikiHits(await api<typeof wikiHits>(url+"/wikidata-search","POST"));}catch(e){say(String(e));}finally{wait(false);}}}>Vyhledat kandidáty</button>{wikiHits.map(h=><p key={h.id}>{h.name} · {h.description} · <a href={"https://www.wikidata.org/wiki/"+h.id} target="_blank" rel="noreferrer">{h.id}</a> <button disabled={busy} onClick={async()=>{wait(true);try{const r=await api<{message:string}>(url+"/wikidata-confirm/"+h.id,"POST");set(await api<Result>(url));setWikiHits([]);say(r.message);}catch(e){say(String(e));}finally{wait(false);}}}>Potvrdit identitu</button></p>)}</details>}
       {(merged.mbid||result.external_ids?.some(x=>x.provider==="Wikidata"))&&kind!=="track"&&<button disabled={busy} onClick={()=>load("enrich")}>
         {kind==="release"?"Získat obal z Cover Art Archive":kind==="artist"?"Načíst životopis a fotografii z Wikimedia":"Načíst historii alba z Wikipedie"}</button>}
