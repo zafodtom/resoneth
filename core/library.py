@@ -5,7 +5,10 @@ import re
 import time
 from pathlib import Path
 from .db import uid
-from .catalog import index_track
+import json
+from collections import Counter
+from .identity import fingerprint
+from .management import project, FIELDS as EDITABLE
 from protocol.messages import media_path, relative_path
 
 EXTENSIONS = {".flac",".mp3",".dsf",".dff",".wav",".aiff",".aif",".m4a",".ogg",".opus",".wv",".ape",".aac"}
@@ -63,7 +66,7 @@ def scan(store, root, job_id, read=read_tags, full=False):
     batch=[]
     seen=set()
     cover_cache={}
-    sql = "INSERT INTO tracks("+",".join(FIELDS)+") VALUES ("+",".join("?" for _ in FIELDS)+") ON CONFLICT(path) DO UPDATE SET "+",".join(f"{f}=excluded.{f}" for f in FIELDS[2:])
+    sql = "INSERT INTO tracks("+",".join(FIELDS)+") VALUES ("+",".join("?" for _ in FIELDS)+") ON CONFLICT(id) DO UPDATE SET "+",".join(f"{f}=excluded.{f}" for f in FIELDS[1:])
     class Cancelled(Exception):
         pass
     def flush():
@@ -73,7 +76,11 @@ def scan(store, root, job_id, read=read_tags, full=False):
                 raise Cancelled
             c.executemany(sql,(tuple(t.get(f) for f in FIELDS) for t in batch))
             for t in batch:
-                index_track(c,t)
+                source=json.dumps({k:t[k] for k in EDITABLE})
+                c.execute("INSERT OR REPLACE INTO sources VALUES(?,?,?)",(t['id'],t['digest'],source))
+                project(c,t)
+                if t['path'] not in known:
+                    c.execute("DELETE FROM unavailable WHERE track_id=?",(t['id'],))
             c.execute("UPDATE jobs SET scanned=?,changed=?,errors=? WHERE id=?",(scanned,changed,errors,job_id))
         batch.clear()
     checked = 0
@@ -90,9 +97,9 @@ def scan(store, root, job_id, read=read_tags, full=False):
     try:
         if not root.is_dir():
             raise OSError("Music root is unavailable")
-        known={r["path"]:r for r in store.all("SELECT id,path,size,mtime_ns FROM tracks")}
+        known={r["path"]:r for r in store.all("SELECT id,path,size,mtime_ns,digest,artwork FROM tracks LEFT JOIN sources ON id=track_id")}
         files=[]
-        # No symlink traversal, no file hashing/audio decoding on first index.
+        # Enumerate before matching so duplicates never depend on traversal order.
         for directory, dirs, names in os.walk(root,followlinks=False,onerror=walk_error):
             check_cancel()
             dirs[:] = sorted(d for d in dirs if not d.startswith("."))
@@ -106,24 +113,51 @@ def scan(store, root, job_id, read=read_tags, full=False):
                     continue
                 files.append(file)
         store.execute("UPDATE jobs SET total=? WHERE id=?",(len(files),job_id))
+        pending=[]
+        old=Counter(t['digest'] for t in known.values())
+        current=Counter()
         for file in files:
             check_cancel()
-            directory=str(file.parent)
-            if scanned and scanned%100==0:
+            rel=str(file.relative_to(root))
+            seen.add(rel)
+            existing=known.get(rel)
+            artwork=cover_cache.get(str(file.parent)) or cover_cache.get(str(file.parent.parent))
+            try:
+                relative_path(rel)
+                stat=file.stat()
+                if not full and existing and existing['digest'] and existing['artwork']==artwork and (
+                        existing['size'],existing['mtime_ns'])==(stat.st_size,stat.st_mtime_ns):
+                    current[existing['digest']]+=1
+                    scanned+=1
+                else:
+                    digest=fingerprint(file,check_cancel)
+                    current[digest]+=1
+                    pending.append((file,rel,stat,digest,artwork))
+            except (ValueError,OSError):
+                errors+=1
+                scanned+=1
+            if (len(pending)+scanned)%100==0:
+                store.execute("UPDATE jobs SET scanned=? WHERE id=?",(scanned,job_id))
+        missing={t['digest']:t for p,t in known.items() if p not in seen}
+        moved=set()
+        complete=not errors
+        for file,rel,stat,digest,artwork in pending:
+            check_cancel()
+            if len(batch)>=100:
                 flush()
             scanned+=1
             try:
-                rel=str(file.relative_to(root))
-                relative_path(rel)
-                stat=file.stat()
                 existing=known.get(rel)
-                seen.add(rel)
-                if not full and existing and existing["size"]==stat.st_size and existing["mtime_ns"]==stat.st_mtime_ns:
-                    continue
+                if not existing and complete and digest and old[digest]==current[digest]==1:
+                    existing=missing.get(digest)
                 data=read(file,rel)
-                data.update(id=existing["id"] if existing else uid(),path=rel,
-                    artwork=cover_cache.get(directory) or cover_cache.get(str(file.parent.parent)),
-                    size=stat.st_size,mtime_ns=stat.st_mtime_ns)
+                latest=file.stat()
+                if (latest.st_size,latest.st_mtime_ns)!=(stat.st_size,stat.st_mtime_ns):
+                    raise ValueError('File changed during scan')
+                if existing and existing['path']!=rel:
+                    moved.add(existing['path'])
+                data.update(id=existing["id"] if existing else uid(),path=rel,digest=digest,
+                    artwork=artwork,size=stat.st_size,mtime_ns=stat.st_mtime_ns)
                 batch.append(data)
                 changed+=1
             except (OSError,ValueError,TypeError,KeyError,AttributeError):
@@ -141,11 +175,11 @@ def scan(store, root, job_id, read=read_tags, full=False):
                 state="failed"
             if state=="completed":
                 # Do not infer removals from an empty, failed, partial or disjoint mount.
-                if known and not seen.intersection(known):
+                if known and not moved and not seen.intersection(known):
                     state="partial"
                 else:
                     c.executemany("INSERT OR IGNORE INTO unavailable VALUES(?,?)",
-                        ((known[p]["id"],time.time()) for p in known.keys()-seen))
+                        ((known[p]["id"],time.time()) for p in known.keys()-seen-moved))
                     c.executemany("DELETE FROM unavailable WHERE track_id=?",
                         ((known[p]["id"],) for p in seen.intersection(known)))
             c.execute("DELETE FROM releases WHERE id NOT IN (SELECT release_id FROM catalog)")

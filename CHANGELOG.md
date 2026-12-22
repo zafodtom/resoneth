@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.7.0-alpha.1 · Library Management
+- SQLite v4, incremental signatures, internal field previews and reset, genre merge, release and cover selection, duplicate report. First baseline scan required.
+
 ## 0.6.0 — Windows Player
 - WPF Windows player, WASAPI shared/exclusive, disk cache, DSD-to-PCM, tray and media controls.
 - Custom smooth seek, readable tooltips and verified settings persistence.

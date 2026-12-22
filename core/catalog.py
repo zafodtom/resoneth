@@ -32,6 +32,19 @@ ALTER TABLE genre_map ADD COLUMN assigned INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE genre_tree(main TEXT NOT NULL, sub TEXT NOT NULL DEFAULT '', PRIMARY KEY(main,sub));
 """
 
+V4 = """
+CREATE TABLE sources(track_id TEXT PRIMARY KEY REFERENCES tracks(id), digest TEXT, original TEXT NOT NULL);
+CREATE INDEX source_digest ON sources(digest);
+CREATE TABLE edits(track_id TEXT REFERENCES tracks(id), field TEXT, value TEXT NOT NULL,
+ updated REAL NOT NULL, PRIMARY KEY(track_id,field));
+CREATE TABLE choices(album_id TEXT PRIMARY KEY, release_id TEXT NOT NULL);
+CREATE TABLE illustrations(release_id TEXT PRIMARY KEY, track_id TEXT REFERENCES tracks(id));
+CREATE TABLE articles(kind TEXT, entity TEXT, source TEXT, language TEXT, updated REAL,
+ data TEXT NOT NULL, PRIMARY KEY(kind,entity,source,language));
+CREATE TABLE identities(track_id TEXT PRIMARY KEY REFERENCES tracks(id), artist_id TEXT, album_id TEXT, release_id TEXT);
+CREATE TABLE artist_names(name TEXT PRIMARY KEY, artist_id TEXT NOT NULL);
+"""
+
 def initial(value):
     first = unicodedata.normalize("NFD", value.lstrip()[:1]).upper()[:1]
     return first if 'A' <= first <= 'Z' else '#'
@@ -83,9 +96,9 @@ def validate(c):
         raise RuntimeError('SQLite consistency check failed')
 
 def migrate(c, path, schema, version):
-    if version == 3:
+    if version == 4:
         return
-    if version in (1,2):
+    if version in (1,2,3):
         validate(c)
         # Unique, exclusive destination. SQLite backup includes committed WAL data.
         backup = path.with_name(path.name+f'.v{version}-'+uuid.uuid4().hex+'.sqlite')
@@ -99,14 +112,14 @@ def migrate(c, path, schema, version):
     elif c.execute("SELECT 1 FROM sqlite_master WHERE type='table'").fetchone():
         raise RuntimeError('Unversioned nonempty database')
     # executescript implicitly commits any open transaction. Start the entire upgrade here.
-    c.executescript('BEGIN IMMEDIATE;\n'+(schema if version==0 else '')+(V2 if version<2 else '')+V3)
+    c.executescript('BEGIN IMMEDIATE;\n'+(schema if version==0 else '')+(V2 if version<2 else '')+(V3 if version<3 else '')+V4)
     if version<2:
         for row in c.execute('SELECT * FROM tracks'):
             index_track(c,dict(row))
-    else:
+    elif version==2:
         for alias,main,sub in c.execute('SELECT alias,main,sub FROM genre_map').fetchall():
             if sub or key(main)!=alias:
                 c.execute('UPDATE genre_map SET assigned=1 WHERE alias=?',(alias,))
                 c.executemany('INSERT OR IGNORE INTO genre_tree VALUES(?,?)',[(main,''),(main,sub)])
+    c.execute('PRAGMA user_version=4')
     validate(c)
-    c.execute('PRAGMA user_version=3')

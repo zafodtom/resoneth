@@ -52,7 +52,7 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(snapshot(c),before)
         self.assertEqual(search(s,'title',0,1)['items'][0]['id'],'t')
         self.assertEqual(s.queue('dev')['revision'],42)
-        self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],3)
+        self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],4)
         Store(self.path)
         copies = list(self.root.glob('core.sqlite.v1-*.sqlite'))
         self.assertEqual(len(copies),2)
@@ -64,7 +64,7 @@ class StudioTests(unittest.TestCase):
 
     def test_incompatible_db(self):
         c = self.legacy()
-        c.execute('PRAGMA user_version=4')
+        c.execute('PRAGMA user_version=5')
         with self.assertRaises(RuntimeError):
             Store(self.path)
 
@@ -402,7 +402,7 @@ class StudioTests(unittest.TestCase):
 
     def test_cancel_before_first_batch_commit(self):
         client=self.app()
-        self.assertEqual(client.get('/api/v1/health').json()['schema'],3)
+        self.assertEqual(client.get('/api/v1/health').json()['schema'],4)
         for i in range(10):
             (self.music/f'{i}.flac').touch()
         job=uid()
@@ -420,3 +420,47 @@ class StudioTests(unittest.TestCase):
         result=client.get(API+'jobs').json()[0]
         self.assertEqual((result['state'],result['total'],result['scanned']),('cancelled',10,0))
         self.assertEqual(self.store.all("SELECT * FROM tracks"),[])
+
+    def test_move_retag_preserves_user_data(self):
+        self.legacy()
+        client=self.app()
+        f=self.music/'a.flac'
+        f.write_bytes(b'fLaC\x80\0\0\1Aframes')
+        self.index()
+        self.store.execute("INSERT INTO playlists VALUES('mix','Mix',1)")
+        self.store.execute("INSERT INTO playlist_items VALUES('item','mix','t',0)")
+        url='/api/v1/manage/edit'
+        body=dict(ids=['t'],changes={'title':'Manual'})
+        preview=client.post(url,json=body).json()
+        self.assertEqual(client.post(url,json=dict(body,confirm=preview['token'])).status_code,200)
+        self.assertEqual(client.post(url,json=dict(body,confirm=preview['token'])).status_code,409)
+        dest=f.rename(self.music/'moved.flac')
+        dest.write_bytes(b'fLaC\x80\0\0\2BCframes')
+        self.assertEqual(self.index(),'completed')
+        self.assertEqual(self.store.one('SELECT id,title,path FROM tracks'),dict(id='t',title='Manual',path='moved.flac'))
+        self.assertEqual(self.store.queue('dev')['items'][0]['path'],'moved.flac')
+        for table in ('history','playlist_items','preferences','queue_entries'):
+            self.assertEqual(self.store.one('SELECT track_id FROM '+table)['track_id'],'t')
+        body['changes']={'title':None}
+        preview=client.post(url,json=body).json()
+        self.assertEqual(client.post(url,json=dict(body,confirm=preview['token'])).status_code,200)
+        self.assertEqual(self.store.one('SELECT title FROM tracks')['title'],'Píseň')
+        with patch('core.library.fingerprint',side_effect=AssertionError):
+            self.assertEqual(self.index(),'completed')
+
+    def test_ambiguous_copy_and_bulk_validation(self):
+        client=self.app()
+        f=self.music/'a.flac'
+        f.write_bytes(b'payload')
+        (self.music/'anchor.flac').write_bytes(b'anchor')
+        self.index()
+        f.rename(self.music/'b.flac')
+        (self.music/'c.flac').write_bytes(b'payload')
+        self.index()
+        rows=client.get('/api/v1/manage/duplicates').json()
+        self.assertEqual(len(rows),3)
+        self.assertTrue(rows[0]['since'])
+        ids=[t['id'] for t in self.store.all('SELECT id FROM tracks')]
+        self.assertEqual(client.post('/api/v1/manage/edit',json=dict(ids=ids,changes={'track':'-1'})).status_code,422)
+        self.assertEqual(client.post('/api/v1/manage/genres',json=dict(main='Pop',target='Rock')).json()['aliases'],1)
+        self.assertEqual(client.put('/api/v1/manage/edition/'+ids[0]+'?action=prefer',json={}).status_code,200)

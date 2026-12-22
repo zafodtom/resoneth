@@ -117,3 +117,6 @@ See [Windows](docs/WINDOWS.md). No license grant or production deployment.
 
 ## 2026-12-22 — approved next batch
 All D-01–D-12 approved with D-03 amendment: read-only by default, prepare future safe tag write-back. See [authoritative batch plan](docs/PLAN_0.7-0.9.md) for scope, precedence, no-AI/no-paid constraint and execution boundaries.
+
+## 0.7 · identity and edits / identita a opravy
+SQLite v4 retains track UUIDs and queue references. Compute SHA-256 in 1 MiB chunks on new/changed files or full scan. Exclude native FLAC metadata, DSF trailing tags and common MP3 ID3 blocks. Other formats use whole files. Match only a unique absent old path to a unique new signature. No guessing between copies. Establish baseline before moving files. Same path is assumed to be the same track. Studio keeps per-field edits over scanned source values and validates the preview again in one transaction. Raw issues still describe source tags.

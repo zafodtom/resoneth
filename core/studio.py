@@ -202,7 +202,7 @@ def studio_router(store):
             sql = f"""SELECT {group} id,a.title name,a.artist,
                 coalesce(min(t.id) FILTER (WHERE u.since IS NULL AND t.artwork IS NOT NULL),
                          min(t.id) FILTER (WHERE u.since IS NULL),min(t.id)) cover,
-                coalesce(min(r.id) FILTER (WHERE u.since IS NULL),min(r.id)) default_release,count(*) n,
+                coalesce(min(r.id) FILTER (WHERE u.since IS NULL AND r.id=(SELECT release_id FROM choices WHERE album_id=a.id)),min(r.id) FILTER (WHERE u.since IS NULL),min(r.id)) default_release,count(*) n,
                 sum(t.duration) duration,count(DISTINCT r.id) editions,max(c.compilation) compilation,
                 max(c.soundtrack) soundtrack,count(DISTINCT t.disc) discs{extra}"""+base+' GROUP BY '+group
         else:

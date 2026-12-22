@@ -20,7 +20,7 @@ from .transfer import handoff
 from .studio import studio_router, full_scan
 from protocol.messages import media_path, MAX_QUEUE, VERSION
 
-APP_VERSION="0.5.0"
+APP_VERSION="0.7.0-alpha.1"
 def studio_selection(store,body):
     """Expand a Studio shortcut using one read snapshot, retaining playlist duplicates."""
     if body.operation not in ('append','insert','replace') or body.start or body.mode!='sequential' or (not body.value and body.scope!='random_sample'):
@@ -67,6 +67,8 @@ def create_app(db_path=None,music_root=None,web_root=None):
     players=Players(store)
     app=FastAPI(title="Resoneth Core",version=APP_VERSION)
     app.include_router(studio_router(store))
+    from .management import router as management_router
+    app.include_router(management_router(store))
     app.state.store=store
     app.state.players=players
     app.state.scan_task=None
@@ -172,6 +174,9 @@ def create_app(db_path=None,music_root=None,web_root=None):
 
     @app.get("/api/v1/tracks/{id}/artwork")
     def artwork(id:str):
+        chosen=store.one("SELECT i.track_id FROM catalog c JOIN illustrations i USING(release_id) WHERE c.track_id=?",(id,))
+        if chosen:
+            id=chosen["track_id"]
         row=store.one("SELECT artwork,path,mtime_ns FROM tracks WHERE id=?",(id,))
         if not row:
             raise HTTPException(404,"No artwork")
