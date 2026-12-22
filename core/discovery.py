@@ -193,7 +193,7 @@ def identify(store,release,automatic,manager=None):
     if manager is None or set(manager.adapters) in ({'MusicBrainz'},{'MusicBrainz','iTunes'}):
         hits,unique = p.search('release',rows[0])
     else:
-        outcomes = manager.search(('Discogs','MusicBrainz','TheAudioDB'),'release',rows[0])
+        outcomes = manager.search(('Discogs','MusicBrainz','iTunes'),'release',rows[0])
         mb = next((result for name,result in outcomes if name=='MusicBrainz'),None)
         if mb is None or mb.state not in ('review','missing'):
             # Other providers' candidates are transient until their retention rules
