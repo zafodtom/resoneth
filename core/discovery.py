@@ -8,6 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException
 from . import providers as p
 from .communication import Temporary, note
+from .metadata_adapters import configured_manager
 
 JOB = 'info-batch'
 REVIEW = 'info-review:'
@@ -168,6 +169,22 @@ def batch_router(store):
     lock = threading.Lock()
     running = False
     interrupted = threading.Event()
+    manager = configured_manager()
+
+    @api.get('/candidates/{release}/{kind}')
+    def candidates(release: str, kind: str):
+        from fastapi.responses import JSONResponse
+        if kind not in ('artist','album','release'):
+            raise HTTPException(422,'Neplatný typ entity.')
+        with store.connect() as c:
+            rows = edition(c,release)
+        if not rows:
+            raise HTTPException(404,'Vydání nenalezeno.')
+        order = ('MusicBrainz','Discogs','TheAudioDB') if kind=='artist' else ('Discogs','MusicBrainz','TheAudioDB')
+        outcomes = manager.search(order,kind,rows[0])
+        return JSONResponse({'sources':[dict(provider=name,state=result.state,retry=result.retry,
+            candidates=result.value if result.state=='review' else []) for name,result in outcomes]},
+            headers={'Cache-Control':'no-store'})
 
     def state():
         row = store.one('SELECT value FROM settings WHERE key=?',(JOB,))
