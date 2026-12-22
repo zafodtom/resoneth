@@ -448,6 +448,10 @@ def batch_router(store,manager=None):
                       ('provider-order:'+kind,json.dumps(order)))
         return {'kind':kind,'order':order}
 
+    @api.get('/provider-status')
+    def provider_status():
+        return manager.status()
+
     @api.get('/completeness')
     def provider_completeness():
         rows=store.all("""SELECT provider,count(*) total,

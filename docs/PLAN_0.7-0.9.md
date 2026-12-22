@@ -117,3 +117,6 @@ Pracovní odhad implementace (nikoli akceptace): EXT-01 55% (0), EXT-02 60% (+5)
 
 #### EXT-04/06 – nezávislá Wikimedia cesta
 Potvrzené Wikidata QID lze získat bez MBID, článek CZ/EN s revizním odkazem se ukládá odděleně od ručních údajů. Dávka zahrnuje i samostatné QID, respektuje platnost článku a při chybě Wikimedia pokračuje další položkou. Testy simulují poskytovatele; praktické ověření dosud neprovedeno. Nezávislé fronty všech poskytovatelů zůstávají otevřené.
+
+#### EXT-03/08 – izolace transportu
+MetadataManager poskytuje omezené paralelní volání nezávislých poskytovatelů (max. 4), zachovává samostatný rate limit a circuit breaker. API provider-status vrací aktivitu, počet selhání a skutečnou zbývající čekací dobu bez tajných údajů. Trvalé fronty a integrace paralelního volání do dávky zatím zbývají.

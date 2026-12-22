@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from collections import OrderedDict
 import json
 from threading import Lock
+from concurrent.futures import ThreadPoolExecutor
 from time import monotonic
 
 @dataclass(frozen=True)
@@ -76,6 +77,24 @@ class MetadataManager:
                     while len(self.cache) > self.cache_size:
                         self.cache.popitem(last=False)
         return result
+
+    def independent(self, requests):
+        """One bounded concurrent request per provider; preserve input order."""
+        requests=list(requests)
+        if not requests:
+            return []
+        with ThreadPoolExecutor(max_workers=min(4,len(requests))) as pool:
+            futures=[pool.submit(self.attempt,name,operation,query)
+                     for name,operation,query in requests]
+            return [(name,future.result()) for (name,_,_),future in zip(requests,futures)]
+
+    def status(self):
+        with self.lock:
+            now=self.clock()
+            return [dict(provider=name,disabled=name in self.disabled,
+                         active=name in self.active,failures=self.failures.get(name,0),
+                         retry=max(0,self.next.get(name,0)-now,self.cooldown.get(name,0)-now))
+                    for name in self.adapters]
 
     def search(self, order, operation, query):
         """Return first validated match and outcomes; preserve review candidates."""
