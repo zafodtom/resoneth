@@ -755,6 +755,22 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(response.status_code,200)
         self.assertEqual(search.call_args.args[1],order)
 
+    def test_candidate_results_are_scored_and_sorted_with_coverage(self):
+        from core.metadata_manager import Result
+        client,_url,_=self.discovery_fixture()
+        release=self.store.one('SELECT release_id FROM identities LIMIT 1')['release_id']
+        hits=[
+            {'provider':'iTunes','external_id':'1','name':'Other','credit':'Other Band','year':'1990','count':3},
+            {'provider':'iTunes','external_id':'2','name':'Record','credit':'Band','year':'2004','count':2},
+        ]
+        with patch('core.metadata_manager.MetadataManager.search',return_value=[('iTunes',Result('review',hits))]):
+            response=client.get('/api/v1/discovery/candidates/'+release+'/release')
+        candidates=response.json()['sources'][0]['candidates']
+        self.assertEqual(candidates[0]['external_id'],'2')
+        self.assertEqual(candidates[0]['score'],100)
+        self.assertEqual(candidates[0]['coverage'],100)
+        self.assertIn('název',candidates[1]['conflicts'])
+
     def test_itunes_candidate_can_be_confirmed(self):
         with patch.dict('os.environ',{'RESONETH_DISCOGS_TOKEN':'','RESONETH_AUDIODB_ENABLED':'0'}):
             client,_url,_=self.discovery_fixture()
