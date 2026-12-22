@@ -180,14 +180,89 @@ def audiodb(kind,row):
     return Result('review',hits) if hits else Result('missing')
 
 
+
+def itunes(operation,row):
+    """Apple catalog mapping only; never request or return promotional artwork/audio."""
+    base='https://itunes.apple.com'
+    if operation=='test':
+        data=request_json('iTunes',base+'/search',dict(term='Coldplay',media='music',entity='album',country='CZ',limit=1),operation='Test připojení')
+        if isinstance(data,Result): return data
+        return Result('ready') if isinstance(data.get('results'),list) else Result('invalid')
+    if operation not in ('artist','album','release','verify','detail'):
+        return Result('missing')
+    if operation in ('verify','detail'):
+        entity=row.get('kind')
+        key=str(row.get('external_id',''))
+        if entity not in ('artist','album','release') or not key.isascii() or not key.isdigit():
+            return Result('invalid')
+        is_artist=entity=='artist'
+        params={'id':key,'country':'CZ'}
+        if not is_artist:
+            params.update(entity='song',limit=100)
+        else:
+            params.update(entity='album',limit=25)
+        data=request_json('iTunes',base+'/lookup',params,operation='Ověření ID' if operation=='verify' else 'Načtení potvrzeného ID')
+        if isinstance(data,Result): return data
+        items=data.get('results')
+        if not isinstance(items,list): return Result('invalid')
+        if is_artist:
+            match=next((x for x in items if str(x.get('artistId'))==key and x.get('wrapperType')=='artist'),None)
+        else:
+            match=next((x for x in items if str(x.get('collectionId'))==key and x.get('wrapperType')=='collection'),None)
+        if not isinstance(match,dict): return Result('missing')
+        if operation=='verify': return Result('ready')
+        values={}
+        def add(name,value,limit=6000):
+            if isinstance(value,(str,int,float)) and str(value).strip(): values[name]=str(value).strip()[:limit]
+        if is_artist:
+            add('name',match.get('artistName'))
+            add('genre',match.get('primaryGenreName'))
+            add('date',match.get('artistLinkUrl'))
+        else:
+            add('name',match.get('collectionName'))
+            add('date',match.get('releaseDate','')[:10] if isinstance(match.get('releaseDate'),str) else '')
+            add('credits',match.get('artistName'))
+            add('genre',match.get('primaryGenreName'))
+            add('track_count',match.get('trackCount'))
+            tracks=[x for x in items if x.get('wrapperType')=='track' and x.get('collectionId')==match.get('collectionId')]
+            if tracks:
+                add('listing','\\n'.join(str(x.get('discNumber') or 1)+'.'+str(x.get('trackNumber') or i+1)+' '+str(x.get('trackName','')).strip()
+                    for i,x in enumerate(tracks) if x.get('trackName')),12000)
+        return Result('ready',values)
+    is_artist=operation=='artist'
+    artist=str(row.get('artist') or row.get('album_artist') or '')
+    album=str(row.get('album') or '')
+    term=artist if is_artist else ' '.join(x for x in (artist,album) if x)
+    params={'term':term,'media':'music','entity':'musicArtist' if is_artist else 'album','country':'CZ','limit':10}
+    data=request_json('iTunes',base+'/search',params)
+    if isinstance(data,Result): return data
+    items=data.get('results')
+    if not isinstance(items,list): return Result('invalid')
+    hits=[]
+    for item in items[:10]:
+        if not isinstance(item,dict): continue
+        if is_artist:
+            if item.get('wrapperType')!='artist' or item.get('artistId') is None: continue
+            hits.append(dict(provider='iTunes',external_id=str(item['artistId']),name=str(item.get('artistName') or ''),
+                             detail=str(item.get('primaryGenreName') or ''),credit=str(item.get('artistName') or '')))
+        else:
+            if item.get('wrapperType')!='collection' or item.get('collectionId') is None: continue
+            hits.append(dict(provider='iTunes',external_id=str(item['collectionId']),name=str(item.get('collectionName') or ''),
+                             year=str(item.get('releaseDate',''))[:4],detail='Digitální vydání',
+                             credit=str(item.get('artistName') or ''),count=item.get('trackCount')))
+    return Result('review',hits) if hits else Result('missing')
+
+
 def configured_manager():
     """Secrets supplied by Core environment, never by browser or catalog."""
     import os
     from .metadata_manager import MetadataManager
-    adapters = {'MusicBrainz':musicbrainz}
+    adapters = {'MusicBrainz':musicbrainz,'iTunes':itunes}
     token = os.environ.get('RESONETH_DISCOGS_TOKEN','').strip()
     if token:
         adapters['Discogs'] = discogs(token)
     if os.environ.get('RESONETH_AUDIODB_ENABLED') == '1':
         adapters['TheAudioDB'] = audiodb
-    return MetadataManager(adapters, {name:30 for name in adapters})
+    rates={name:30 for name in adapters}
+    rates['iTunes']=20
+    return MetadataManager(adapters,rates)
