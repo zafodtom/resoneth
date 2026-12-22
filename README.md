@@ -6,12 +6,14 @@ Personal-first, local-first high-fidelity music system. Architecture approved 20
 
 Read [ARCHITECTURE.md](ARCHITECTURE.md), [DECISIONS.md](DECISIONS.md), [ROADMAP.md](ROADMAP.md), [AGENTS.md](AGENTS.md) and [docs/HARDWARE.md](docs/HARDWARE.md) before development. Czech specification is authoritative; maintain English documentation alongside implementation. License decision pending dependency review (Apache-2.0 preferred). See [Player setup](docs/PLAYER_SETUP.md) for verified baseline and remaining clean-install acceptance.
 
-Version 0.2.0: [Core and Player setup](docs/CORE_PLAYER.md). Single-player NAS integration accepted; see [acceptance results](docs/ACCEPTANCE_0.2.md). Stable single-player development baseline; multi-player acceptance pending.
+Version 0.2.0: [Core and Player setup](docs/CORE_PLAYER.md). Single-player NAS integration accepted; see [acceptance results](docs/ACCEPTANCE_0.2.md). Historical single-player baseline.
 
-Development 0.2.1: [combined acceptance and MPD experiment](docs/ACCEPTANCE_0.2.1.md). Not yet released.
+Historical 0.2.1: [combined acceptance and MPD experiment](docs/ACCEPTANCE_0.2.1.md).
 
 Previous version 0.4.0 · Multi-Player & Osiris. Dual-player functional acceptance completed by the owner; see [acceptance and upgrade notes](docs/ACCEPTANCE_0.4.md). SQLite v3 and protocol 1 unchanged. Long-duration and acoustic handoff checks remain deferred.
 
 Previous version 0.5.0 · [Sokar Touch and optional Ambient](docs/SOKAR_TOUCH.md). Functional acceptance complete; remaining checks explicitly waived by owner, see [acceptance](docs/ACCEPTANCE_0.5.md). Upgrade Core first, then Sokar Touch only. Existing Agents unchanged.
 
-Current version 0.6.0 · [Windows Player](docs/WINDOWS.md) — Windows x64. Functional acceptance completed; see [acceptance and deferred tests](docs/ACCEPTANCE_0.6.md).
+Stable baseline 0.6.0 · [Windows Player](docs/WINDOWS.md) — Windows x64. Functional acceptance completed; see [acceptance and deferred tests](docs/ACCEPTANCE_0.6.md).
+
+Vývoj / Development · [Roadmap](ROADMAP.md) · [Approved scope](docs/PLAN_0.7-0.9.md)
