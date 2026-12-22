@@ -72,3 +72,7 @@ Studio a detail Encyklopedie načítají údaje na vyžádání z potvrzených I
 
 ### EXT-07/08 – stav nastavení poskytovatelů
 Studio nově zobrazuje stav aktivace MusicBrainz, Discogs, TheAudioDB a iTunes a nabízí individuální test připojení. Testy používají pevné dotazy, ne údaje z knihovny, a vrací pouze stav a čekání; tokeny zůstávají v soukromé konfiguraci Core. To dokončuje pouze bezpečný základ nastavení. Změny priorit a přihlašovacích údajů přímo ve Studiu, detailní evidence úplnosti a úplná provozní diagnostika zůstávají otevřené.
+
+
+### EXT-08 – trvalá diagnostika komunikace
+Core nyní uchovává nejvýše 1 000 bezpečných událostí komunikace v databázi, takže historie přežije restart. Rozhraní vrací posledních 250, vymazání odstraní i trvalé záznamy. Ukládají se pouze čas, poskytovatel, typ operace, výsledek, HTTP stav, čekání a odezva; žádná URL, hlavičky, payloady ani tajné údaje. Přidán test obnovení po otevření databáze a vymazání. Checks #286 prošlo celé na commit 2966c673a0504496c7e2b3999db71d13b2901487; UI textová úprava na e6fee9ca1ba497e0b6194c7a9bd2bcb67e7f7d1c prošla Pythonem v #287, další kroky CI ještě běží.
