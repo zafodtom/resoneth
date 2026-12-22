@@ -6,6 +6,9 @@ type Job={planned?:number;retry_at?:number;attempts?:number;unmatched?:number;en
   total:number;items:{hits:number;id:string;track:string;title:string;artist:string}[]};
 
 type SourceResult={provider:string;state:string;retry:number;candidates:{name:string;detail?:string;year?:string;external_id?:string;mbid?:string}[]};
+type Provider={name:string;enabled:boolean;configuration:string};
+type Probe={provider:string;state:string;retry:number};
+const providerStates:Record<string,string>={ready:"Dostupný",waiting:"Čeká na limit",temporary:"Dočasná chyba",invalid:"Neplatná odpověď",auth:"Chyba přihlášení",disabled:"Vypnuto",missing:"Bez odpovědi"};
 function ProviderCandidates({release,onConfirmed}:{release:string;onConfirmed:()=>void}){
   const [kind,setKind]=useState("release"),[sources,setSources]=useState<SourceResult[]>([]),
     [busy,setBusy]=useState(false),[error,setError]=useState("");
@@ -32,8 +35,10 @@ function ProviderCandidates({release,onConfirmed}:{release:string;onConfirmed:()
 export function Discovery(){
   const [job,set]=useState<Job>(),[offset,page]=useState(0),[message,say]=useState(""),
     [revision,refresh]=useState(0),[busy,wait]=useState(false),[automatic,enable]=useState(false);
+  const [providers,setProviders]=useState<Provider[]>([]),[probes,setProbes]=useState<Record<string,Probe>>({}),[testing,setTesting]=useState("");
   useEffect(()=>{
     let live=true,timer=0;
+    api<{providers:Provider[]}>("/discovery/providers").then(r=>{if(live)setProviders(r.providers);}).catch(()=>{});
     async function read(){
       try{
         const result=await api<Job>("/discovery?offset="+offset);
@@ -51,10 +56,26 @@ export function Discovery(){
     catch(e){say(String(e));}finally{wait(false);}
   }
   const done=job?.linked!=null?job.linked+job.review+job.skipped:0;
+  async function probe(provider:string){
+    setTesting(provider);
+    try{const r=await api<Probe>("/discovery/providers/"+encodeURIComponent(provider)+"/test","POST");setProbes(current=>({...current,[provider]:r}));}
+    catch(e){setProbes(current=>({...current,[provider]:{provider,state:"temporary",retry:0}}));say(String(e));}
+    finally{setTesting("");}
+  }
   const [chosen,select]=useState(""),[mode,setMode]=useState("incremental");
   return <section className="panel studio-panel">
     <h2>Identifikace vydání</h2>
     <p>Core odešle MusicBrainz názvy alb a interpretů u nepropojených vydání. Skladby porovná místně. Pozastavení dokončí rozpracované vydání.</p>
+    <section className="provider-settings">
+      <h3>Nastavení poskytovatelů</h3>
+      <p className="muted">Přístupové údaje zůstávají v konfiguraci Core. Test odešle pouze pevný kontrolní dotaz, ne údaje z knihovny.</p>
+      {providers.map(provider=><div className="provider-setting" key={provider.name}>
+        <strong>{provider.name}</strong><span>{provider.enabled?"Zapnuto":"Vypnuto"} · konfigurace Core</span>
+        <span>{probes[provider.name]?providerStates[probes[provider.name].state]||probes[provider.name].state:"Netestováno"}</span>
+        <button disabled={!provider.enabled||testing!==""} onClick={()=>void probe(provider.name)}>{testing===provider.name?"Testuji…":"Otestovat"}</button>
+      </div>)}
+      <p className="muted">Požadavky a čekání podle limitu sledujte v Studio → Komunikace.</p>
+    </section>
     {job&&<>
       <label><input type="checkbox" checked={automatic} disabled={job.active} onChange={e=>enable(e.target.checked)}/>
         V nové dávce automaticky propojit jednoznačné shody včetně interpreta, alba a skladeb</label>
