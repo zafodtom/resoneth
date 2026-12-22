@@ -58,6 +58,31 @@ def discogs(token):
     def search(kind, row):
         if not token:
             return Result('auth')
+        if kind=='detail':
+            entity=row['kind']; key=str(row['external_id'])
+            if entity not in ('artist','album','release') or not key.isascii() or not key.isdigit():
+                return Result('invalid')
+            endpoint={'artist':'artists','album':'masters','release':'releases'}[entity]
+            data=request_json('Discogs','https://api.discogs.com/'+endpoint+'/'+key,{}, {'Authorization':'Discogs token='+token})
+            if isinstance(data,Result): return data
+            if str(data.get('id'))!=key: return Result('invalid')
+            values={}
+            def add(name,value,limit=6000):
+                if isinstance(value,str) and value.strip(): values[name]=value.strip()[:limit]
+            add('name',data.get('name') or data.get('title'))
+            if entity=='artist':
+                add('biography',data.get('profile'))
+                add('members',', '.join(str(x.get('name','')).strip() for x in data.get('members',[]) if x.get('name')))
+                add('origin',data.get('realname'))
+            else:
+                add('date',str(data.get('year') or ''))
+                add('credits',', '.join(str(x.get('name','')).strip() for x in data.get('artists',[]) if x.get('name')))
+                add('label',', '.join(str(x.get('name','')).strip() for x in data.get('labels',[]) if x.get('name')))
+                add('genres',', '.join(str(x) for x in data.get('genres',[]) if x))
+                add('styles',', '.join(str(x) for x in data.get('styles',[]) if x))
+                add('listing','\\n'.join(str(i+1)+'. '+str(x.get('title','')).strip()
+                    for i,x in enumerate(data.get('tracklist',[])[:100]) if x.get('title')),12000)
+            return Result('ready',values)
         if kind=='verify':
             entity=row['kind']; key=str(row['external_id'])
             if entity not in ('artist','album','release') or not key.isascii() or not key.isdigit():
@@ -87,6 +112,34 @@ def discogs(token):
     return search
 
 def audiodb(kind,row):
+    if kind=='detail':
+        entity=row['kind']; key=str(row['external_id'])
+        if entity not in ('artist','album','release') or not key.isascii() or not key.isdigit():
+            return Result('invalid')
+        is_artist=entity=='artist'
+        endpoint='artist.php' if is_artist else 'album.php'
+        data=request_json('TheAudioDB','https://www.theaudiodb.com/api/v1/json/123/'+endpoint,{'i' if is_artist else 'm':key})
+        if isinstance(data,Result): return data
+        items=data.get('artists' if is_artist else 'album') or []
+        if isinstance(items,dict): items=[items]
+        item=next((x for x in items if str(x.get('idArtist' if is_artist else 'idAlbum'))==key),None)
+        if not isinstance(item,dict): return Result('missing')
+        values={}
+        def add(name,value,limit=6000):
+            if isinstance(value,str) and value.strip(): values[name]=value.strip()[:limit]
+        add('name',item.get('strArtist' if is_artist else 'strAlbum'))
+        add('genre',item.get('strGenre'))
+        add('style',item.get('strStyle'))
+        if is_artist:
+            add('biography',item.get('strBiographyEN') or item.get('strBiography'))
+            add('origin',item.get('strCountry'))
+            add('activity',item.get('strDisbanded') or item.get('intFormedYear'))
+        else:
+            add('date',item.get('intYearReleased'))
+            add('credits',item.get('strArtist'))
+            add('label',item.get('strLabel'))
+            add('history',item.get('strDescriptionEN') or item.get('strDescription'))
+        return Result('ready',values)
     if kind=='verify':
         entity=row['kind']; key=str(row['external_id'])
         if entity not in ('artist','album') or not key.isascii() or not key.isdigit():
