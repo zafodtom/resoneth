@@ -136,3 +136,26 @@ Optional build field on v1 state envelopes. Older players remain supported and u
 Owner selected follow-up D-01, D-02, D-03 and D-05 only (separate numbering from the original batch). No paid services, AI, tag writes or deployments. Studio requires a user action for search, batch identification, enrichment and lyric lookup. Default batch mode suggests only. A stricter optional mode links one exact release plus related entities atomically. No automatic fuzzy matching or replacement of conflicting IDs. Explicit previews remain available. No complete discography, native panels, system updater or extended identity work in this change.
 
 Core sends names to [MusicBrainz](https://musicbrainz.org/doc/MusicBrainz_API), including names derived from folders when tags are absent. It sends confirmed IDs to retrieve relationships and [cover thumbnails](https://musicbrainz.org/doc/Cover_Art_Archive/API). [Wikidata](https://www.wikidata.org/wiki/Wikidata:Data_access) links to Czech then English Wikipedia. Keep revision attribution and mark abridged text under [Wikimedia terms](https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use). [Commons](https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia) images require supported metadata. Respect individual rights to covers and lyrics. [LRCLIB](https://lrclib.net/docs) receives track, artist, album and duration only on request. No permanent external lyrics. Private LAN use only. No rights to redistribute media inferred from API access.
+
+## 2026-12-22 · koncepční poznatek: Player / Library / Studio
+
+**Stav: předběžně odsouhlasený cílový návrh organizace webového rozhraní; nikoli schválení implementace.**
+Vlastník při probíhajícím ladění řady 0.7–0.9 připomíná dřívější dohodu: část funkcí již existuje, ale jejich umístění v rozhraní nemusí odpovídat zamýšlenému rozdělení. Konkrétní rozdíly proti aktuálnímu kódu zatím nebyly ověřeny. Tento záznam nemění rozsah ani priority [schválené dávky](docs/PLAN_0.7-0.9.md), nepřerušuje akceptaci a není pokynem k okamžitému refaktoringu. Starší dvoudílné uspořádání v ARCHITECTURE.md a UI-007 popisuje dosavadní koncepci; případné nahrazení aktivní specifikace až při schválení realizace.
+
+### Cílové odpovědnosti
+- **Player:** aktuální skladba, ovládání přehrávání, stav, fronta a výběr zařízení.
+- **Library / Knihovna:** výběr hudby k poslechu – interpreti, alba, skladby, žánry, kompilace, oblíbené a uložené playlisty. Přehrávací akce směřují na aktuálně zvolené zařízení. Katalog je společný, ne samostatný per player.
+- **Studio:** práce nezávislá na aktivním přehrávači – tvorba a editace playlistů, interní metadata a tagy, žánry a aliasy, vydání, obaly, indexace, audit a údržba, historie/statistiky, správa zařízení a nastavení. Budoucí evidence fyzické sbírky patří sem; nejde o schválení její implementace. Je možné sdílet detail interpreta/alba/skladby a nabídnout přechod z Library do odpovídajícího editoru Studia.
+
+### Hybridní cílení akcí
+- Player a Library sdílejí viditelně zvolený přehrávač; běžné operace nevyžadují další výběr cíle.
+- Zachovat všechny tři existující operace: Přidat do fronty; Přehrát jako další; Vyčistit frontu a přidat (bez autoplay). Dostupné na příslušných úrovních katalogu a u playlistů.
+- Doplňková kontextová akce „Odeslat do jiného přehrávače“ umožní jednorázově zvolit jiný cíl a příslušnou operaci; nemění aktivní zařízení ani jeho kontext. Konkrétní ergonomické provedení se teprve posoudí.
+- Změna zařízení zachová otevřený katalog, vyhledávání, filtry, řazení a pozici. Klient si pamatuje vlastní zvolený player; výběr není globální stav Core. Každý příkaz má explicitní ID cílového zařízení. Studio není závislé na tomto výběru.
+- Nedostupné zařízení nezablokuje společný katalog; nedostupné/neproveditelné akce mají jasnou zpětnou vazbu. Nikdy automaticky nepřesměrovat příkaz na jiný player.
+- Znovu použít stávající API, katalogové a frontové komponenty, nehromadit duplicitní implementace. Zachovat stávající funkce, identitu dat, nezávislé fronty a ochrany souběhu. Sokar Touch zůstává svázaný s místním zařízením.
+- Minipřehrávač, vysouvací panel fronty, automatický Follow Me a odesílání na více zařízení zároveň jsou odloženy.
+
+Při pozdějším schvalování realizace nejprve porovnat aktuální navigaci a umístění existujících funkcí s tímto cílem, identifikovat nejmenší potřebné změny a připravit praktické testy dvou souběžných klientů a dvou nezávislých přehrávačů, jednorázového cílení, nedostupného cíle, zachování filtrů a všech tří frontových operací. Není předem stanovena verze ani termín.
+
+**EN summary:** Owner provisionally agreed on a three-part web UI: Player (current device and queue), Library (shared catalog with playback actions targeting the selected device), Studio (device-independent library and system administration). A hybrid action menu allows a one-off alternative target without changing client selection. Preserve independent client context, existing queue semantics and shared components; no silent target fallback. Mini player and other expansions deferred. This is a design/acceptance observation only, not implementation authorization or a change to the active batch scope.
