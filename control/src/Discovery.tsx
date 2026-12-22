@@ -7,6 +7,7 @@ type Job={planned?:number;retry_at?:number;attempts?:number;unmatched?:number;en
 
 type SourceResult={provider:string;state:string;retry:number;candidates:{name:string;detail?:string;year?:string;external_id?:string;mbid?:string}[]};
 type Provider={name:string;enabled:boolean;configuration:string};
+type Completeness={provider:string;total:number;ready:number;missing:number;failed:number};
 type Probe={provider:string;state:string;retry:number};
 const providerStates:Record<string,string>={ready:"Dostupný",waiting:"Čeká na limit",temporary:"Dočasná chyba",invalid:"Neplatná odpověď",auth:"Chyba přihlášení",disabled:"Vypnuto",missing:"Bez odpovědi"};
 function ProviderCandidates({release,onConfirmed}:{release:string;onConfirmed:()=>void}){
@@ -35,10 +36,12 @@ function ProviderCandidates({release,onConfirmed}:{release:string;onConfirmed:()
 export function Discovery(){
   const [job,set]=useState<Job>(),[offset,page]=useState(0),[message,say]=useState(""),
     [revision,refresh]=useState(0),[busy,wait]=useState(false),[automatic,enable]=useState(false);
-  const [providers,setProviders]=useState<Provider[]>([]),[probes,setProbes]=useState<Record<string,Probe>>({}),[testing,setTesting]=useState("");
+  const [providers,setProviders]=useState<Provider[]>([]),[completeness,setCompleteness]=useState<Completeness[]>([]),
+    [probes,setProbes]=useState<Record<string,Probe>>({}),[testing,setTesting]=useState("");
   useEffect(()=>{
     let live=true,timer=0;
     api<{providers:Provider[]}>("/discovery/providers").then(r=>{if(live)setProviders(r.providers);}).catch(()=>{});
+    api<{providers:Completeness[]}>("/discovery/completeness").then(r=>{if(live)setCompleteness(r.providers);}).catch(()=>{});
     async function read(){
       try{
         const result=await api<Job>("/discovery?offset="+offset);
@@ -73,6 +76,9 @@ export function Discovery(){
         <strong>{provider.name}</strong><span>{provider.enabled?"Zapnuto":"Vypnuto"} · konfigurace Core</span>
         <span>{probes[provider.name]?providerStates[probes[provider.name].state]||probes[provider.name].state:"Netestováno"}</span>
         <button disabled={!provider.enabled||testing!==""} onClick={()=>void probe(provider.name)}>{testing===provider.name?"Testuji…":"Otestovat"}</button>
+        {completeness.find(item=>item.provider===provider.name)&&<small className="provider-completeness">
+          Evidence · {completeness.find(item=>item.provider===provider.name)?.ready||0} úplných · {completeness.find(item=>item.provider===provider.name)?.missing||0} chybí · {completeness.find(item=>item.provider===provider.name)?.failed||0} chyb
+        </small>}
       </div>)}
       <p className="muted">Požadavky a čekání podle limitu sledujte v Studio → Komunikace.</p>
     </section>
