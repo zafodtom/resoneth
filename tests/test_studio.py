@@ -743,17 +743,17 @@ class StudioTests(unittest.TestCase):
     def test_itunes_candidate_can_be_confirmed_and_verified(self):
         with patch.dict('os.environ',{'RESONETH_DISCOGS_TOKEN':'','RESONETH_AUDIODB_ENABLED':'0'}):
             client,url,_=self.discovery_fixture()
+            release=self.store.one('SELECT release_id FROM identities LIMIT 1')['release_id']
             responses=[
                 {'releases':[]},
                 {'resultCount':1,'results':[{'wrapperType':'collection','collectionId':99123,
                     'collectionName':'Record','artistName':'Band','releaseDate':'2004-01-03T00:00:00Z','trackCount':2}]}
             ]
             with patch('core.metadata_adapters.request_json',side_effect=responses):
-                candidates=client.get('/api/v1/discovery/candidates/'+url.split('/')[-2]+'/release').json()
+                candidates=client.get('/api/v1/discovery/candidates/'+release+'/release').json()
             source=next(x for x in candidates['sources'] if x['provider']=='iTunes')
             self.assertEqual(source['state'],'review')
             self.assertEqual(source['candidates'][0]['external_id'],'99123')
-            release=self.store.one('SELECT release_id FROM identities LIMIT 1')['release_id']
             confirmed=client.post('/api/v1/discovery/confirm/'+release+'/release/iTunes/99123',json={})
             self.assertEqual(confirmed.status_code,200)
             link=self.store.one("SELECT state FROM external_links WHERE kind='release' AND entity=? AND provider='iTunes'",(release,))
