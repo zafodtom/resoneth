@@ -138,3 +138,10 @@ Vývoj na dev po 313115e. Odhad implementace před CI podle jednotlivých oblast
 - Každá aktivní alternativní služba má samostatný průchod až 20 splatnými detaily. Opakování ručního požadavku má třísekundové okno po čekání v manageru. Nepřerušuje rozpracovaný požadavek.
 - New checks cover incomplete remote track lists, ordering, individual durations, Unicode, rejection, restoration, changed automatic identities, concurrent retries and sanitized diagnostics. The backup excludes temporary Discogs field values. Credentials remain in the Core environment.
 - Remaining work includes review of provider permissions and live quotas, legacy direct calls outside the shared scheduler, real reference albums and multi-service load and restart acceptance. No deployment, stable merge or release.
+
+#### EXT-03/06/08 · sdílené řízení HTTP / shared HTTP scheduling
+
+- Jeden aktivní HTTP požadavek na službu. Vyhledávání, testy připojení a přímé načítání v encyklopedii používají stejné omezení. Čekání na obsazenou službu v manageru nezvyšuje počet chyb. Při dočasné chybě se použije delší z hodnot Retry-After a 15, 30, 120, 300 či 900 sekund podle počtu selhání.
+- Omezení HTTP jsou v paměti procesu. V SQLite se nadále ukládají termíny odložených detailů a pozice dávky. Obnova používá poslední zpracovaný klíč. Nové údaje před touto pozicí zpracuje následná dávka.
+- TheAudioDB documents 30 free requests/minute at https://www.theaudiodb.com/free_music_api and MusicBrainz documents one request/second at https://musicbrainz.org/doc/Web_Service. Core uses a two-second minimum interval for both. These rate checks do not establish redistribution rights.
+- The current service status and scoped batch operations are independent of Studio layout. Future [S06 comparisons](UI_NEXT_S01-S09.md) can reuse these operations. No E01–E06 UI implementation started.

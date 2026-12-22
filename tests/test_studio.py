@@ -1004,7 +1004,7 @@ class StudioTests(unittest.TestCase):
         with patch('core.discovery.wait_for_retry',return_value=False) as wait,patch('core.providers.request',
                 side_effect=Temporary('MusicBrainz','DNS',10)):
             self.assertEqual(self.batch(c,'suggest')['state'],'paused')
-        self.assertEqual([x.args[1] for x in wait.call_args_list],[15,30,60,120,240,480])
+        self.assertEqual([x.args[1] for x in wait.call_args_list],[15,30,120,300,900,900])
 
     def test_shorter_title_is_never_an_automatic_match(self):
         from core import providers as p

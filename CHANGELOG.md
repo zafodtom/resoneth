@@ -1,6 +1,8 @@
 # Changelog
 
 ## 0.9.0-alpha.7 · development
+- Společné řízení požadavků pro vyhledávání, testy služeb a přímé načítání. Studio zobrazuje stav i pro Wikidata, Wikipedii, Commons, Cover Art Archive a LRCLIB.
+- Enrichment checks source-specific deadlines, skips exhausted detail retries and reads 128 keys at a time. Progress is still saved after each entity. Missing Wikidata mappings are checked again after seven days.
 - Studio porovnává skladby, časy, formát a katalogové číslo. Umožňuje odmítnout a obnovit kandidáty, zvolit rozsah obohacení a zkontrolovat změněná automatická propojení.
 - Search configured providers concurrently. Reserve a short retry window for manual requests, retry due details independently per provider and strip transient Discogs values from SQLite snapshots.
 - Show event counts, retry countdowns, numeric quota headers and the client product in diagnostics. Keep authorization, URLs and response contents out of the export.

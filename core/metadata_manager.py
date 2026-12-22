@@ -58,7 +58,7 @@ class MetadataManager:
         try:
             result = self.adapters[name](operation, query)
             if not isinstance(result, Result) or result.state not in (
-                    'ready', 'missing', 'review', 'temporary', 'invalid', 'auth'):
+                    'ready', 'missing', 'review', 'temporary', 'invalid', 'auth', 'waiting'):
                 result = Result('invalid')
         except (OSError, ValueError):
             result = Result('temporary')
@@ -70,6 +70,9 @@ class MetadataManager:
             raise
         with self.lock:
             self.active.discard(name)
+            if result.state=='waiting':
+                self.next[name]=max(self.next[name],self.clock()+result.retry)
+                return result
             if result.state in ('temporary', 'invalid'):
                 count = self.failures.get(name, 0) + 1
                 self.failures[name] = count

@@ -113,7 +113,8 @@ def error_name(exc):
 
 
 class Temporary(HTTPException):
-    def __init__(self, service, reason, retry):
+    def __init__(self, service, reason, retry, deferred=False):
+        self.deferred=deferred
         self.retry = max(1,int(retry))
         super().__init__(503,f'{service} · {reason}. Další pokus nejdříve za {self.retry} s.',
                          headers={'Retry-After':str(self.retry)})

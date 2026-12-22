@@ -21,6 +21,46 @@ UA = 'Resoneth/0.9 (https://github.com/zafodtom/resoneth)'
 _gate = threading.Lock()
 _next = {}
 _cooldown = {}
+_failures = {}
+_active = set()
+BACKOFF = (15, 30, 120, 300, 900)
+INTERVALS = {'MusicBrainz':2.0, 'Discogs':2.0, 'TheAudioDB':2.0, 'iTunes':3.0}
+LEGACY = ('MusicBrainz','Wikidata','Wikipedia','Commons','Cover Art Archive','LRCLIB')
+
+
+def transport_status(rows):
+    """Combine the logical operation and HTTP gates, without counting an error twice."""
+    states={row['provider']:dict(row) for row in rows}
+    with _gate:
+        now=time.monotonic()
+        for service in dict.fromkeys((*states,*LEGACY)):
+            row=states.setdefault(service,dict(provider=service,disabled=False,active=False,failures=0,retry=0))
+            row['active'] |= service in _active
+            row['failures']=max(row['failures'],_failures.get(service,0))
+            row['retry']=max(row['retry'],_next.get(service,0)-now,_cooldown.get(service,0)-now)
+    return list(states.values())
+
+
+def failed(service, minimum=0):
+    with _gate:
+        count=_failures.get(service,0)+1
+        _failures[service]=count
+        now=time.monotonic()
+        delay=max(BACKOFF[min(count-1,len(BACKOFF)-1)],minimum,math.ceil(_cooldown.get(service,0)-now))
+        _cooldown[service]=now+delay
+        return delay
+
+
+def recovered(service):
+    with _gate:
+        _failures.pop(service,None)
+        _cooldown.pop(service,None)
+
+
+def release_slot(service):
+    with _gate:
+        _active.discard(service)
+
 
 
 def describe(parts):
@@ -44,10 +84,13 @@ def reserve(service,operation):
             if delay>0:
                 retry=math.ceil(delay)
                 note(service,operation,'Čekání v Core',retry=retry)
-                raise Temporary(service,'Čekání v Core',retry)
+                raise Temporary(service,'Čekání v Core',retry,deferred=True)
+            if service in _active:
+                raise Temporary(service,'Probíhá jiný požadavek',max(1,math.ceil(_next.get(service,0)-now)),deferred=True)
             delay=_next.get(service,0)-now
             if delay<=0:
-                _next[service]=now+(2.0 if service=='MusicBrainz' else 1.15)
+                _next[service]=now+INTERVALS.get(service,1.15)
+                _active.add(service)
                 return
         time.sleep(delay)
 
@@ -73,6 +116,7 @@ def fetch(url, limit=1024*1024, archive=False):
                 raw=response.read(limit+1)
                 if len(raw)>limit:
                     raise ValueError()
+                recovered(service)
                 note(service,op,'OK',start,response.status,headers=getattr(response,'headers',None),agent=UA)
                 return raw
         except (OSError,ValueError,HTTPProtocolError) as exc:
@@ -84,21 +128,24 @@ def fetch(url, limit=1024*1024, archive=False):
                     note(service,op,'Přesměrování',start,status)
                     url=urljoin(url,exc.headers['Location'])
                     continue
-                if status in (408,425,429,500,502,503,504):
-                    retry=delay_for(exc.headers.get('Retry-After'))
+                if status in (408,425,429) or status>=500:
+                    value=(exc.headers or {}).get('Retry-After')
+                    retry=failed(service,delay_for(value) if value else 0)
+                elif status==404:
+                    recovered(service)
             elif not isinstance(exc,ValueError):
-                retry=10
+                retry=failed(service)
             reason=error_name(exc)
             note(service,op,reason,start,status,retry,headers=getattr(exc,'headers',None),agent=UA)
             if retry:
-                with _gate:
-                    _cooldown[service]=max(_cooldown.get(service,0),time.monotonic()+retry)
                 raise Temporary(service,reason,retry) from None
             if status in (401,403):
                 raise HTTPException(502,f'{service} · {reason} {status}') from None
             if status==404:
                 raise
             raise HTTPException(422,f'{service} · {reason} {status or ""}') from None
+        finally:
+            release_slot(service)
     raise HTTPException(422,'Příliš mnoho přesměrování')
 
 

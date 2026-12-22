@@ -21,7 +21,7 @@ def musicbrainz(operation, query):
         hits, unique = providers.search(operation, query)
         return Result('review', [dict(hit, unique=unique) for hit in hits]) if hits else Result('missing')
     except Temporary as exc:
-        return Result('temporary', retry=exc.retry)
+        return Result('waiting' if exc.deferred else 'temporary', retry=exc.retry)
     except HTTPError as exc:
         if exc.code == 404:
             return Result('missing')
@@ -34,13 +34,18 @@ def musicbrainz(operation, query):
         return Result('invalid')
 
 import json
+from http.client import HTTPException as HTTPProtocolError
 import time
 from urllib.parse import urlencode
 from urllib.request import Request, build_opener
 from .ambient import NoRedirect
-from .communication import note, delay_for
+from .communication import note, delay_for, error_name
 
 def request_json(service, url, params, headers=None, operation='Hledání'):
+    try:
+        providers.reserve(service,operation)
+    except Temporary as exc:
+        return Result('waiting',retry=exc.retry)
     start = time.monotonic()
     try:
         req = Request(url+'?'+urlencode(params), headers={
@@ -52,18 +57,26 @@ def request_json(service, url, params, headers=None, operation='Hledání'):
             data = json.loads(raw)
             if not isinstance(data,dict):
                 raise ValueError('Invalid response')
+            providers.recovered(service)
             note(service,operation,'OK',start,response.status,headers=getattr(response,'headers',None),agent=providers.UA)
             return data
     except HTTPError as exc:
         status = exc.code
-        retry = delay_for(exc.headers.get('Retry-After')) if status in (429,503) else 0
+        transient=status in (408,425,429) or status>=500
+        value=(exc.headers or {}).get('Retry-After')
+        retry=providers.failed(service,delay_for(value) if value else 0) if transient else 0
+        if status==404:
+            providers.recovered(service)
         exc.close()
-        state = 'auth' if status in (401,403) else 'missing' if status==404 else 'temporary' if status>=500 or status==429 else 'invalid'
+        state = 'auth' if status in (401,403) else 'missing' if status==404 else 'temporary' if transient else 'invalid'
         note(service,operation,state,start,status,retry,headers=getattr(exc,'headers',None),agent=providers.UA)
         return Result(state,retry=retry)
-    except (OSError,ValueError):
-        note(service,operation,'Neplatná nebo nedostupná odpověď',start)
-        return Result('temporary')
+    except (OSError,ValueError,HTTPProtocolError) as exc:
+        retry=providers.failed(service)
+        note(service,operation,error_name(exc),start,retry=retry,agent=providers.UA)
+        return Result('temporary',retry=retry)
+    finally:
+        providers.release_slot(service)
 
 def discogs(token):
     def search(kind, row):

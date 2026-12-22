@@ -1,5 +1,6 @@
 """One resumable, user-started worker per Core. No network inside transactions."""
 import json
+from collections import deque
 import threading
 import time
 from urllib.error import HTTPError
@@ -43,11 +44,44 @@ def clear_extra(c,kind,entity):
 
 
 def enrichment_filter(mode):
-    # Fixed SQL fragments only; never interpolate user input.
-    missing = """((kind!='release' AND NOT EXISTS(SELECT 1 FROM articles w WHERE w.kind=a.kind AND w.entity=a.entity AND w.source='Wikipedia')) OR (kind!='album' AND NOT EXISTS(SELECT 1 FROM settings WHERE key='info-image:'||a.kind||':'||a.entity)))"""
-    expired = """EXISTS(SELECT 1 FROM external_fields f WHERE f.kind=a.kind AND f.entity=a.entity AND f.expires<=CAST(strftime('%s','now') AS REAL))"""
-    failed = """EXISTS(SELECT 1 FROM external_fields f WHERE f.kind=a.kind AND f.entity=a.entity AND f.state IN ('failed','missing','pending') AND f.expires<=CAST(strftime('%s','now') AS REAL))"""
-    return {'missing':missing,'incremental':'('+missing+' OR '+expired+')','retry':failed,'expired':expired,'refresh':'1'}[mode]
+    """Match only fields served by the MusicBrainz enrichment path."""
+    if mode=='refresh':
+        return '1'
+
+    def wanted(provider,field,absent):
+        ref=f"""SELECT 1 FROM external_fields f WHERE f.kind=a.kind AND f.entity=a.entity
+            AND f.provider='{provider}' AND f.field='{field}' AND f.language='und'"""
+        due=ref+" AND f.expires<=CAST(strftime('%s','now') AS REAL)"
+        if mode=='retry':
+            return "EXISTS("+due+" AND f.state IN ('failed','pending','missing'))"
+        if mode=='expired':
+            return 'EXISTS('+due+')'
+        new='('+absent+' AND NOT EXISTS('+ref+'))'
+        if mode=='missing':
+            return '('+new+' OR ('+absent+' AND EXISTS('+due+')))'
+        return '('+new+' OR EXISTS('+due+'))'
+
+    no_article="NOT EXISTS(SELECT 1 FROM articles w WHERE w.kind=a.kind AND w.entity=a.entity AND w.source='Wikipedia')"
+    no_image="NOT EXISTS(SELECT 1 FROM settings WHERE key='info-image:'||a.kind||':'||a.entity)"
+    article=wanted('Wikipedia','article',no_article)
+    portrait=wanted('Commons','portrait',no_image)
+    cover=wanted('Cover Art Archive','cover',no_image)
+    # A missing Wikidata mapping suppresses both dependent requests until it is due.
+    blocked="""EXISTS(SELECT 1 FROM external_fields f WHERE f.kind=a.kind AND f.entity=a.entity
+        AND f.provider='Wikidata' AND f.field='identity' AND f.state!='ready'
+        AND f.expires>CAST(strftime('%s','now') AS REAL))"""
+    identity_retry="""EXISTS(SELECT 1 FROM external_fields f WHERE f.kind=a.kind AND f.entity=a.entity
+        AND f.provider='Wikidata' AND f.field='identity' AND f.state!='ready'
+        AND f.expires<=CAST(strftime('%s','now') AS REAL))"""
+    return f"""((a.kind='release' AND {cover}) OR (a.kind IN ('artist','album') AND NOT {blocked}
+        AND ({identity_retry} OR {article} OR (a.kind='artist' AND {portrait}))))"""
+
+
+def primary_entities(mode):
+    return """SELECT a.kind,a.entity FROM articles a WHERE a.source='MusicBrainz'
+        AND a.kind IN ('artist','album','release') AND NOT EXISTS(
+        SELECT 1 FROM external_links l WHERE l.kind=a.kind AND l.entity=a.entity
+        AND l.provider='Wikidata' AND l.state='manual') AND ("""+enrichment_filter(mode)+")"
 
 
 def enrichment_entities(mode,providers,scope='all'):
@@ -59,13 +93,23 @@ def enrichment_entities(mode,providers,scope='all'):
         due+=" AND EXISTS(SELECT 1 FROM external_fields f WHERE f.kind=l.kind AND f.entity=l.entity AND f.provider=l.provider AND f.field='detail'"+(" AND f.state IN ('failed','missing','pending')" if mode=='retry' else "")+")"
     wiki="SELECT l.kind,l.entity FROM external_links l WHERE l.provider='Wikidata' AND l.state='manual' AND l.kind IN ('artist','album')"
     wiki_due=due.replace("f.provider=l.provider AND f.field='detail'","f.provider='Wikipedia' AND f.field='independent_article'")
-    sql = "SELECT kind,entity FROM articles a WHERE source='MusicBrainz' AND kind IN ('artist','release','album') AND ("+enrichment_filter(mode)+") UNION "+alternatives+" AND ("+due+") UNION "+wiki+" AND ("+wiki_due+")"
+    if mode!='refresh':
+        due+=" AND NOT EXISTS(SELECT 1 FROM settings s WHERE s.key='external-exhausted:'||l.kind||':'||l.entity||':'||l.provider||':'||l.external_id)"
+    sql = primary_entities(mode)+" UNION "+alternatives+" AND ("+due+") UNION "+wiki+" AND ("+wiki_due+")"
 
     if scope=='all':
         return sql
     if scope not in ('album','release','artist'):
         raise ValueError('scope')
     return "SELECT kind,entity FROM ("+sql+") WHERE kind='"+scope+"'"
+
+
+def enrichment_page(store,job,providers):
+    """Bound memory and release the SQLite connection before doing any network work."""
+    sql=enrichment_entities(job.get('mode','missing'),providers,job.get('scope','all'))
+    kind,_,entity=job['cursor'].partition(':')
+    return store.all("SELECT kind,entity,kind||':'||entity id FROM ("+sql+
+                     ") WHERE (kind,entity)>(?,?) ORDER BY kind,entity LIMIT 128",(kind,entity))
 
 
 def field_due(store,kind,entity,provider,field):
@@ -76,7 +120,13 @@ def field_due(store,kind,entity,provider,field):
 def record_field(c,kind,entity,provider,field,state):
     now=time.time()
     days=90 if field=='discography' else 365 if field=='history' or kind=='release' else 180
-    ttl=30*86400 if state=='missing' else days*86400 if state=='ready' else 0
+    if field=='identity' and state=='missing':
+        days=7
+    elif state=='missing':
+        days=30
+    elif state!='ready':
+        days=0
+    ttl=days*86400
     c.execute("""INSERT INTO external_fields(kind,entity,provider,field,language,state,updated,expires)
         VALUES(?,?,?,?,'und',?,?,?) ON CONFLICT(kind,entity,provider,field,language)
         DO UPDATE SET state=excluded.state,updated=excluded.updated,expires=excluded.expires""",
@@ -211,19 +261,27 @@ def retry_deferred_details(store,manager,limit=20):
         return len(set().union(*pool.map(drain,providers)))
 
 
-def enrich_wikidata(store,kind,entity,mode='incremental'):
+def enrich_wikidata(store,kind,entity,mode='incremental',batch=False):
     link=store.one("SELECT external_id FROM external_links WHERE kind=? AND entity=? AND provider='Wikidata' AND state='manual'",(kind,entity))
     if not link:
         return None
+    if batch and mode in ('expired','retry'):
+        prior=store.one("SELECT state FROM external_fields WHERE kind=? AND entity=? AND provider='Wikipedia' AND field='independent_article'",(kind,entity))
+        if not prior or (mode=='retry' and prior['state'] not in ('failed','pending','missing')):
+            return 'skipped'
     if mode!='refresh' and not field_due(store,kind,entity,'Wikipedia','independent_article'):
-        return 'Článek je aktuální.'
+        return 'skipped' if batch else 'Článek je aktuální.'
     qid=link['external_id']
     try:
         item=external(p.wikidata_entity,qid)
         article=external(p.biography,item)
-    except HTTPException:
+    except HTTPException as exc:
         with store.connect() as c:
-            record_field(c,kind,entity,'Wikipedia','independent_article','failed')
+            c.execute('BEGIN IMMEDIATE')
+            if c.execute("SELECT 1 FROM external_links WHERE kind=? AND entity=? AND provider='Wikidata' AND external_id=? AND state='manual'",(kind,entity,qid)).fetchone():
+                record_field(c,kind,entity,'Wikipedia','independent_article','failed')
+                if isinstance(exc,Temporary):
+                    c.execute("UPDATE external_fields SET expires=? WHERE kind=? AND entity=? AND provider='Wikipedia' AND field='independent_article'",(time.time()+exc.retry,kind,entity))
         raise
     with store.connect() as c:
         c.execute('BEGIN IMMEDIATE')
@@ -233,13 +291,16 @@ def enrich_wikidata(store,kind,entity,mode='incremental'):
         if article:
             lang,text,url=article
             data={'biography' if kind=='artist' else 'history':text,'wiki':url}
-            c.execute("INSERT OR REPLACE INTO articles VALUES(?,?,'Wikipedia',?,?,?)",(kind,entity,lang,time.time(),json.dumps(data)))
+            c.execute("DELETE FROM articles WHERE kind=? AND entity=? AND source='Wikipedia'",(kind,entity))
+            c.execute("INSERT INTO articles VALUES(?,?,'Wikipedia',?,?,?)",(kind,entity,lang,time.time(),json.dumps(data)))
+    if batch:
+        return 'linked' if article else 'skipped'
     return 'Článek uložen.' if article else 'Článek nenalezen.'
 
 
 def enrich(store,kind,entity,batch=False,mode='missing'):
     if kind in ('artist','album') and store.one("SELECT 1 FROM external_links WHERE kind=? AND entity=? AND provider='Wikidata' AND state='manual'",(kind,entity)):
-        return enrich_wikidata(store,kind,entity,mode)
+        return enrich_wikidata(store,kind,entity,mode,batch)
     args = (kind,entity)
     sql = "SELECT data,updated FROM articles WHERE kind=? AND entity=? AND source='MusicBrainz'"
     current = store.one(sql,args)
@@ -270,14 +331,15 @@ def enrich(store,kind,entity,batch=False,mode='missing'):
     else:
         item = attempt('Wikidata',p.wikidata,kind,mbid)
         if item:
-            if not batch or mode in ('expired','refresh','incremental') or not store.one("SELECT 1 FROM articles WHERE kind=? AND entity=? AND source='Wikipedia'",args):
+            if not batch or mode in ('expired','refresh','incremental','retry') or not store.one("SELECT 1 FROM articles WHERE kind=? AND entity=? AND source='Wikipedia'",args):
                 article = attempt('Článek',p.biography,item)
             if kind=='artist' and (not batch or mode in ('expired','refresh','incremental') or not store.one('SELECT 1 FROM settings WHERE key=?',(image_key(*args),))):
                 image = attempt('Fotografie',p.portrait,item)
     with store.connect() as c:
         c.execute('BEGIN IMMEDIATE')
         check = c.execute(sql,args).fetchone()
-        if not check or dict(check)!=current:
+        if not check or dict(check)!=current or c.execute(
+                "SELECT 1 FROM external_links WHERE kind=? AND entity=? AND provider='Wikidata' AND state='manual'",args).fetchone():
             raise HTTPException(409,'Propojení se změnilo. Opakujte načtení.')
         for provider,field,status in field_results:
             record_field(c,kind,entity,provider,field,status)
@@ -631,7 +693,7 @@ def batch_router(store,manager=None):
 
     @api.get('/provider-status')
     def provider_status():
-        return manager.status()
+        return p.transport_status(manager.status())
 
     @api.get('/completeness')
     def provider_completeness():
@@ -668,6 +730,7 @@ def batch_router(store,manager=None):
 
     def worker():
         nonlocal running
+        page=deque()
         try:
             while True:
                 job = state()
@@ -676,7 +739,9 @@ def batch_router(store,manager=None):
                 if job.get('recheck'):
                     row=store.one("SELECT r.id"+AUTO_RELEASES+" AND r.id>? ORDER BY r.id LIMIT 1",(job['cursor'],))
                 elif job.get('enrich'):
-                    row = store.one("SELECT kind,entity,kind||':'||entity id FROM ("+enrichment_entities(job.get('mode','missing'),manager.adapters,job.get('scope','all'))+") WHERE (kind,entity)>(?,?) ORDER BY kind,entity LIMIT 1",tuple(job['cursor'].partition(':')[::2]))
+                    if not page:
+                        page.extend(enrichment_page(store,job,manager.adapters))
+                    row=page[0] if page else None
                 else:
                     row = store.one("""SELECT r.id FROM releases r WHERE r.id>?
                         AND NOT EXISTS(SELECT 1 FROM articles WHERE kind='release' AND entity=r.id
@@ -694,11 +759,10 @@ def batch_router(store,manager=None):
                         results=inspect_alternative_fields(store,manager,row['kind'],row['entity'],mode)
                         if store.one("SELECT 1 FROM external_links WHERE kind=? AND entity=? AND provider='Wikidata' AND state='manual'",(row['kind'],row['entity'])):
                             try:
-                                external(enrich_wikidata,store,row['kind'],row['entity'],mode)
-                                status='linked'
+                                status=external(enrich_wikidata,store,row['kind'],row['entity'],mode,True) or 'skipped'
                             except HTTPException:
                                 status='skipped'
-                        elif store.one("SELECT 1 FROM articles WHERE kind=? AND entity=? AND source='MusicBrainz'",(row['kind'],row['entity'])):
+                        elif store.one(primary_entities(mode)+" AND a.kind=? AND a.entity=?",(row['kind'],row['entity'])):
                             try:
                                 status=external(enrich,store,row['kind'],row['entity'],True,mode)
                             except HTTPException:
@@ -711,7 +775,7 @@ def batch_router(store,manager=None):
                         status = external(identify,store,release,job['automatic'],manager,provider_order('release'))
                 except Temporary as exc:
                     attempts=job.get('attempts',0)+1
-                    delay=max(exc.retry,15*2**min(6,attempts-1))
+                    delay=max(exc.retry,p.BACKOFF[min(attempts-1,len(p.BACKOFF)-1)])
                     with lock:
                         if state()['state']!='running':
                             return
@@ -738,6 +802,8 @@ def batch_router(store,manager=None):
                         if entry and entry['value']=='[]':
                             job['unmatched']=job.get('unmatched',0)+1
                     save(dict(job,cursor=release,state=state()['state'],attempts=0,retry_at=0,error=''))
+                    if page:
+                        page.popleft()
         except Exception:
             with lock:
                 save(dict(state(),state='paused',error='Úloha přerušena. Zkontrolujte data a pokračujte.'))

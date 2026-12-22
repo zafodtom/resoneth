@@ -2,6 +2,13 @@
 
 **0.9.0-alpha.7 · Core a web na dev** · [Schválený rozsah / scope](PLAN_0.7-0.9.md). Schéma 5 a protokol 1. Akceptace na NAS čeká na uživatele.
 
+## Alpha.7 · řízení požadavků a velké dávky / scheduling and batch selection
+
+- Výchozí [0daa760](https://github.com/zafodtom/resoneth/commit/0daa760c3a6ee1d6b23ed46c47dcaceec788f3b0) prošel [Checks #346](https://github.com/zafodtom/resoneth/actions/runs/51189195060) se 160 Python testy, 6 JS testy, sestavením webu a kontrolou Studia v prohlížeči. [Windows #95](https://github.com/zafodtom/resoneth/actions/runs/51189194974) prošlo také.
+- Nová dávka prošla 105 lokálně dostupnými testy. Testy pokrývají sdílený limit, čekání 91 s po HTTP 503, nezávislost služeb, zdrojově omezený výběr a obnovení dávky s 300 vydáními a 300 interprety po blocích 128, 128 a 44 vydání.
+- One local SQLite sample with 3,000 synthetic Discogs links selected the same 256 release keys in 931 ms with individual queries and 7 ms with two pages. Selection only, no network, writes or playback. This is not a NAS throughput estimate.
+- Open checks include real-provider throttling, long running batches, simultaneous playback and process restart on NAS. The approved S01–S09 design remains separate.
+
 ## Alpha.7 · porovnání vydání / edition review
 
 Lokálně prošlo 83 testů Pythonu ve 13 modulech včetně porovnání, odmítnutí, obnovy, automatické kontroly, souběhu, databázové zálohy a redakce hlaviček. Lokální výběr vynechal test_foundation a nezahrnuje sestavení webu. Výsledek CI patří ke konkrétnímu SHA v Actions.
