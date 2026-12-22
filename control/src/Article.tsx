@@ -10,7 +10,7 @@ type Data=Record<string,string>;
 type Hit={mbid:string;name:string;detail:string;credit?:string;year?:string;count?:number;alternative?:boolean};
 type ExternalSource={provider:string;external_id:string;state:string;url?:string;retry?:number;data?:Record<string,string>};
 type Result={external_ids?:{provider:string;external_id:string;state:string}[];local?:{disc:number;track:number;title:string;year:string;album:string;album_artist:string}[];candidates:Hit[];credit?:{source:string;author?:string;license:string;link?:string;updated:number};automatic:boolean;rows:{language:string;updated:number;source:string;data:Data}[];lyrics?:{text:string;source:string}};
-type Props={track:string;elapsed?:number;edit?:boolean;initialKind?:Kind;direct?:boolean;onMatched?:()=>void};
+type Props={track:string;elapsed?:number;edit?:boolean;initialKind?:Kind;direct?:boolean;onMatched?:()=>void;reload?:number};
 export function Article(props:Props){
   const [kind,select]=useState<Kind>(props.initialKind||"track"),[open,toggle]=useState(false);
   if(props.direct)return <Page key={props.track+props.initialKind} {...props} kind={props.initialKind||"track"}/>;
@@ -21,12 +21,12 @@ export function Article(props:Props){
       <Page key={props.track+kind} {...props} kind={kind}/></>}
   </details>;
 }
-function Page({track,elapsed,edit,kind,onMatched}:Props&{kind:Kind}){
+function Page({track,elapsed,edit,kind,onMatched,reload}:Props&{kind:Kind}){
   const url="/info/"+track+"/"+kind;
   const [result,set]=useState<Result>(),[msg,say]=useState(""),[lang,language]=useState("cs"),[data,draft]=useState<Data>({});
   const [mbid,id]=useState(""),[choice,preview]=useState<{data:Data;confirm:number}>(),[busy,wait]=useState(false);
   const local=(r?:Result,l=lang)=>r?.rows.find(x=>x.language===l&&x.source==="manual");
-  useEffect(()=>{let active=true;api<Result>(url).then(r=>{if(active){set(r);list(r.candidates||[]);draft(local(r)?.data||{});}}).catch(e=>say(e instanceof Error?e.message:String(e)));return ()=>{active=false;};},[url]);
+  useEffect(()=>{let active=true;api<Result>(url).then(r=>{if(active){set(r);list(r.candidates||[]);draft(local(r)?.data||{});}}).catch(e=>say(e instanceof Error?e.message:String(e)));return ()=>{active=false;};},[url,reload]);
   const merged=Object.assign({},...(result?.rows||[]).slice().reverse().map(r=>r.data)) as Data;
   const [remote,setRemote]=useState(""),[hits,list]=useState<Hit[]>([]),[external,setExternal]=useState<ExternalSource[]>([]);
   const text=merged.lyrics||result?.lyrics?.text||remote;
