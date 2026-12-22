@@ -13,6 +13,11 @@ class VerifyLinks(unittest.TestCase):
             self.assertEqual(audiodb('verify',dict(kind='album',external_id='123')).state,'ready')
             self.assertEqual(audiodb('verify',dict(kind='album',external_id='124')).state,'missing')
 
+    def test_audiodb_release_uses_exact_album_id(self):
+        with patch('core.metadata_adapters.request_json',return_value={'album':[{'idAlbum':'777'}]}):
+            self.assertEqual(audiodb('verify',dict(kind='release',external_id='777')).state,'ready')
+            self.assertEqual(audiodb('verify',dict(kind='release',external_id='778')).state,'missing')
+
     def test_itunes_exact_collection_id(self):
         body={'results':[{'wrapperType':'collection','collectionId':123}]}
         with patch('core.metadata_adapters.request_json',return_value=body) as request:
