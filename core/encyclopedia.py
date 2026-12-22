@@ -138,6 +138,14 @@ def router(store,music,manager=None):
             row['artist']=row['album_artist']
         return external(search,kind,row)[0]
 
+    @api.post('/{track}/{kind}/wikidata-search')
+    def find_wikidata(track:str,kind:Literal['artist','album']):
+        context(track,kind)
+        from .providers import wikidata_candidates
+        row=store.one('SELECT artist,album,album_artist FROM tracks WHERE id=?',(track.removeprefix('credit-'),))
+        name=(row['album_artist'] if track.startswith('credit-') else row['artist']) if kind=='artist' else row['album']
+        return JSONResponse(external(wikidata_candidates,name),headers={'Cache-Control':'no-store'})
+
     @api.post('/{track}/track/lyrics')
     def online(track:str):
         context(track,'track')

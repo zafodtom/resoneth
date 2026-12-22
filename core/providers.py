@@ -200,6 +200,23 @@ def wikidata(kind,mbid):
                props='claims|sitelinks',sitefilter='cswiki|enwiki',format='json')['entities'][qid]
 
 
+def wikidata_candidates(name):
+    """Independent search; candidates require human confirmation, never auto-link."""
+    name=str(name).strip()[:200]
+    if not name:
+        return []
+    found={}
+    for lang in ('cs','en'):
+        data=get('https://www.wikidata.org/w/api.php',action='wbsearchentities',
+                 search=name,language=lang,uselang=lang,type='item',limit=10,format='json')
+        for item in data.get('search',[]):
+            qid=item.get('id','')
+            if re.fullmatch('Q[1-9][0-9]*',qid) and qid not in found:
+                found[qid]=dict(id=qid,name=str(item.get('label',''))[:300],
+                                description=str(item.get('description',''))[:500],language=lang)
+    return list(found.values())[:20]
+
+
 def biography(entity):
     for lang in ('cs','en'):
         title = entity.get('sitelinks',{}).get(lang+'wiki',{}).get('title')

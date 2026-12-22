@@ -75,6 +75,24 @@ def create_app(db_path=None,music_root=None,web_root=None):
     app.include_router(info_router(store,music,metadata_manager))
     from .discovery import batch_router, purge_expired_external_values
     purge_expired_external_values(store)
+
+    async def expire_external_cache():
+        while True:
+            await asyncio.sleep(60)
+            try:
+                await asyncio.to_thread(purge_expired_external_values,store)
+            except sqlite3.Error:
+                continue
+
+    @app.on_event("startup")
+    async def start_external_cleanup():
+        app.state.external_cleanup=asyncio.create_task(expire_external_cache())
+
+    @app.on_event("shutdown")
+    async def stop_external_cleanup():
+        task=app.state.external_cleanup
+        task.cancel()
+        await asyncio.gather(task,return_exceptions=True)
     app.include_router(batch_router(store,metadata_manager))
     from .system import router as system_router
     app.include_router(system_router(store,music,players,APP_VERSION))
