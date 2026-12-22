@@ -186,6 +186,33 @@ def batch_router(store):
     interrupted = threading.Event()
     manager = configured_manager()
 
+    # Short-lived server-side evidence; never persist third-party search payloads.
+    previews = {}
+
+    @api.post('/confirm/{release}/{kind}/{provider}/{external_id}')
+    def confirm(release:str,kind:str,provider:str,external_id:str):
+        if provider not in ('Discogs','TheAudioDB') or kind not in ('artist','album','release'):
+            raise HTTPException(422,'Nepodporované propojení.')
+        with lock:
+            evidence = previews.get((release,kind,provider,external_id))
+            if not evidence or evidence[0]<time.monotonic():
+                raise HTTPException(409,'Nejprve obnovte kandidáty.')
+            with store.connect() as c:
+                c.execute('BEGIN IMMEDIATE')
+                rows = edition(c,release)
+                if not rows or rows[0]!=evidence[1]:
+                    raise HTTPException(409,'Knihovna se změnila.')
+                entity = rows[0][kind+'_id']
+                old = c.execute("SELECT external_id,state FROM external_links WHERE kind=? AND entity=? AND provider=?",
+                                (kind,entity,provider)).fetchall()
+                if any(x['external_id']!=external_id and x['state']!='rejected' for x in old):
+                    raise HTTPException(409,'Existující propojení zůstává zachováno.')
+                c.execute("""INSERT INTO external_links VALUES(?,?,?,?,?,?)
+                    ON CONFLICT(kind,entity,provider,external_id) DO UPDATE SET state='manual',updated=excluded.updated""",
+                    (kind,entity,provider,external_id,'manual',time.time()))
+            previews.pop((release,kind,provider,external_id),None)
+        return {'ok':True}
+
     @api.get('/candidates/{release}/{kind}')
     def candidates(release: str, kind: str):
         from fastapi.responses import JSONResponse
@@ -197,6 +224,17 @@ def batch_router(store):
             raise HTTPException(404,'Vydání nenalezeno.')
         order = ('MusicBrainz','Discogs','TheAudioDB') if kind=='artist' else ('Discogs','MusicBrainz','TheAudioDB')
         outcomes = manager.search(order,kind,rows[0])
+        with lock:
+            now = time.monotonic()
+            for key in list(previews):
+                if previews[key][0]<now or key[:2]==(release,kind):
+                    previews.pop(key,None)
+            for name,result in outcomes:
+                if name in ('Discogs','TheAudioDB') and result.state=='review':
+                    for hit in result.value:
+                        previews[(release,kind,name,hit['external_id'])]=(now+300,rows[0])
+            while len(previews)>500:
+                previews.pop(next(iter(previews)))
         return JSONResponse({'sources':[dict(provider=name,state=result.state,retry=result.retry,
             candidates=result.value if result.state=='review' else []) for name,result in outcomes]},
             headers={'Cache-Control':'no-store'})

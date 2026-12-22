@@ -19,11 +19,11 @@ function ProviderCandidates({release}:{release:string}){
       <option value="release">Vydání</option><option value="album">Album</option><option value="artist">Interpret</option>
     </select>
     <button disabled={busy} onClick={()=>void search()}>{busy?"Vyhledávám…":"Vyhledat u poskytovatelů"}</button>
-    <p className="muted">Výsledky jsou dočasné. Potvrzení MusicBrainz je dostupné níže; ostatní zdroje zatím pouze k porovnání.</p>
+    <p className="muted">Výsledky jsou dočasné. Potvrzení MusicBrainz je dostupné níže. Ostatní zdroje ukládají pouze potvrzené ID.</p>
     {error&&<p role="alert">{error}</p>}
     {sources.map(s=><div key={s.provider}><strong>{s.provider}</strong> · {({review:"K revizi",missing:"Bez shody",waiting:"Čekání",temporary:"Nedostupné",auth:"Chyba autentizace",disabled:"Vypnuto",invalid:"Neplatná odpověď"} as Record<string,string>)[s.state]||s.state}
       {s.retry>0&&<> · {Math.ceil(s.retry)} s</>}
-      <ul>{s.candidates.map((c,i)=><li key={c.external_id||c.mbid||i}>{c.name} {c.year} {c.detail}</li>)}</ul>
+      <ul>{s.candidates.map((c,i)=><li key={c.external_id||c.mbid||i}>{c.name} {c.year} {c.detail} {c.external_id&&<button disabled={busy} onClick={async()=>{setBusy(true);setError("");try{await api("/discovery/confirm/"+[release,kind,s.provider,c.external_id!].map(encodeURIComponent).join("/"),"POST");setSources([]);setError("Identifikátor potvrzen.");}catch(e){setError(String(e));}finally{setBusy(false);}}}>Potvrdit ID</button>}</li>)}</ul>
     </div>)}
   </section>;
 }
