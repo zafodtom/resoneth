@@ -66,8 +66,24 @@ def score_candidate(kind,local,hit):
     available=[(name,weight,value) for name,weight,value in values if value is not None]
     coverage=sum(weight for _,weight,_ in available) if kind!='artist' else 100 if available else 0
     if not available:
-        return dict(score=None,coverage=0,matches=[],conflicts=[])
+        return dict(score=None,coverage=0,matches=[],conflicts=[],confidence='insufficient',hard_conflicts=[])
     total=sum(weight*value for _,weight,value in available)
     matches=[name for name,_,value in available if value>=.84]
     conflicts=[name for name,_,value in available if value<.65]
-    return dict(score=round(100*total/coverage),coverage=coverage,matches=matches,conflicts=conflicts)
+    score=round(100*total/coverage)
+    hard_conflicts=[name for name,_,value in available
+                    if (name in ('interpret','název','tracklist') and value<.65)
+                    or (kind=='release' and name in ('počet skladeb','katalogové ID') and value<.84)]
+    # Similarity alone is not proof of an edition. Never auto-link here.
+    if hard_conflicts:
+        confidence='conflict'
+    elif kind=='release' and (coverage<75 or not {'tracklist','počet skladeb'}.issubset(matches)):
+        confidence='insufficient'
+    elif score>=95 and coverage>=75:
+        confidence='strong'
+    elif score>=75:
+        confidence='review'
+    else:
+        confidence='weak'
+    return dict(score=score,coverage=coverage,matches=matches,conflicts=conflicts,
+                confidence=confidence,hard_conflicts=hard_conflicts)
