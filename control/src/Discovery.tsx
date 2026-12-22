@@ -50,7 +50,7 @@ export function Discovery(){
     catch(e){say(String(e));}finally{wait(false);}
   }
   const done=job?.linked!=null?job.linked+job.review+job.skipped:0;
-  const [chosen,select]=useState("");
+  const [chosen,select]=useState(""),[mode,setMode]=useState("incremental");
   return <section className="panel studio-panel">
     <h2>Identifikace vydání</h2>
     <p>Core odešle MusicBrainz názvy alb a interpretů u nepropojených vydání. Skladby porovná místně. Pozastavení dokončí rozpracované vydání.</p>
@@ -61,7 +61,10 @@ export function Discovery(){
       <div className="s-tools">
         {job.active?<button disabled={busy} onClick={()=>change("pause")}>Pozastavit</button>:<>
           <button disabled={busy} onClick={()=>change(automatic?"start":"suggest")}>{automatic?"Spustit automatické propojení":"Vyhledat k potvrzení"}</button>
-          <button disabled={busy} onClick={()=>change("enrich")}>Doplnit chybějící články a obrázky</button>
+          <select aria-label="Režim obohacování" value={mode} onChange={e=>setMode(e.target.value)}>
+            <option value="incremental">Inkrementální</option><option value="missing">Pouze chybějící</option><option value="retry">Opakovat chyby a nenalezené</option><option value="expired">Obnovit po platnosti</option><option value="refresh">Úplná obnova externích údajů</option>
+          </select>
+          <button disabled={busy} onClick={()=>{if(mode!=="refresh"||window.confirm("Obnovit všechny externí články a obrázky?"))void change("enrich?mode="+mode);}}>Spustit obohacování</button>
           {job.state==="paused"&&<button disabled={busy} onClick={()=>change("resume")}>Pokračovat v původním režimu</button>}</>}
         <button onClick={()=>refresh(x=>x+1)}>Obnovit seznam</button>
       </div>

@@ -40,6 +40,14 @@ def clear_extra(c,kind,entity):
     c.execute('DELETE FROM settings WHERE key IN (?,?)',(key,key+':credit'))
 
 
+def enrichment_filter(mode):
+    # Fixed SQL fragments only; never interpolate user input.
+    missing = """((kind!='release' AND NOT EXISTS(SELECT 1 FROM articles w WHERE w.kind=a.kind AND w.entity=a.entity AND w.source='Wikipedia')) OR (kind!='album' AND NOT EXISTS(SELECT 1 FROM settings WHERE key='info-image:'||a.kind||':'||a.entity)))"""
+    expired = """EXISTS(SELECT 1 FROM external_fields f WHERE f.kind=a.kind AND f.entity=a.entity AND f.expires<=CAST(strftime('%s','now') AS REAL))"""
+    failed = """EXISTS(SELECT 1 FROM external_fields f WHERE f.kind=a.kind AND f.entity=a.entity AND f.state IN ('failed','missing') AND f.expires<=CAST(strftime('%s','now') AS REAL))"""
+    return {'missing':missing,'incremental':'('+missing+' OR '+expired+')','retry':failed,'expired':expired,'refresh':'1'}[mode]
+
+
 def field_due(store,kind,entity,provider,field):
     row=store.one("SELECT state,expires FROM external_fields WHERE kind=? AND entity=? AND provider=? AND field=? AND language='und'",(kind,entity,provider,field))
     return not row or row['expires'] is None or row['expires']<=time.time() or row['state']=='failed'
@@ -54,7 +62,7 @@ def record_field(c,kind,entity,provider,field,state):
         (kind,entity,provider,field,state,now,now+ttl))
 
 
-def enrich(store,kind,entity,batch=False):
+def enrich(store,kind,entity,batch=False,mode='missing'):
     args = (kind,entity)
     sql = "SELECT data,updated FROM articles WHERE kind=? AND entity=? AND source='MusicBrainz'"
     current = store.one(sql,args)
@@ -67,7 +75,7 @@ def enrich(store,kind,entity,batch=False):
     field_results = []
     def attempt(label,fn,*params):
         provider,field = {'Obal':('Cover Art Archive','cover'),'Wikidata':('Wikidata','identity'),'Článek':('Wikipedia','article'),'Fotografie':('Commons','portrait')}[label]
-        if batch and not field_due(store,kind,entity,provider,field) and field!='identity':
+        if batch and mode!='refresh' and not field_due(store,kind,entity,provider,field) and field!='identity':
             return None
         try:
             result = external(fn,*params)
@@ -85,9 +93,9 @@ def enrich(store,kind,entity,batch=False):
     else:
         item = attempt('Wikidata',p.wikidata,kind,mbid)
         if item:
-            if not batch or not store.one("SELECT 1 FROM articles WHERE kind=? AND entity=? AND source='Wikipedia'",args):
+            if not batch or mode in ('expired','refresh','incremental') or not store.one("SELECT 1 FROM articles WHERE kind=? AND entity=? AND source='Wikipedia'",args):
                 article = attempt('Článek',p.biography,item)
-            if kind=='artist' and (not batch or not store.one('SELECT 1 FROM settings WHERE key=?',(image_key(*args),))):
+            if kind=='artist' and (not batch or mode in ('expired','refresh','incremental') or not store.one('SELECT 1 FROM settings WHERE key=?',(image_key(*args),))):
                 image = attempt('Fotografie',p.portrait,item)
     with store.connect() as c:
         c.execute('BEGIN IMMEDIATE')
@@ -285,14 +293,7 @@ def batch_router(store):
                 if job['state']!='running':
                     return
                 if job.get('enrich'):
-                    row = store.one("""SELECT kind,entity,kind||':'||entity id FROM articles a
-                        WHERE source='MusicBrainz' AND kind IN ('artist','release','album')
-                        AND (kind,entity)>(?,?) AND (
-                        (kind!='release' AND NOT EXISTS(SELECT 1 FROM articles w WHERE w.kind=a.kind
-                            AND w.entity=a.entity AND w.source='Wikipedia')) OR
-                        (kind!='album' AND NOT EXISTS(SELECT 1 FROM settings
-                            WHERE key='info-image:'||a.kind||':'||a.entity)))
-                        ORDER BY kind,entity LIMIT 1""",tuple(job['cursor'].partition(':')[::2]))
+                    row = store.one("SELECT kind,entity,kind||':'||entity id FROM articles a WHERE source='MusicBrainz' AND kind IN ('artist','release','album') AND (kind,entity)>(?,?) AND ("+enrichment_filter(job.get('mode','missing'))+") ORDER BY kind,entity LIMIT 1",tuple(job['cursor'].partition(':')[::2]))
                 else:
                     row = store.one("""SELECT r.id FROM releases r WHERE r.id>?
                         AND NOT EXISTS(SELECT 1 FROM articles WHERE kind='release' AND entity=r.id
@@ -304,7 +305,7 @@ def batch_router(store):
                 release = row['id']
                 try:
                     if job.get('enrich'):
-                        status = external(enrich,store,row['kind'],row['entity'],True)
+                        status = external(enrich,store,row['kind'],row['entity'],True,job.get('mode','missing'))
                     else:
                         status = external(identify,store,release,job['automatic'],manager)
                 except Temporary as exc:
@@ -365,7 +366,7 @@ def batch_router(store):
         return {'ok':True}
 
     @api.post('/{action}')
-    def change(action:str):
+    def change(action:str,mode:str='missing'):
         nonlocal running
         with lock:
             job = state()
@@ -376,14 +377,11 @@ def batch_router(store):
             if running:
                 raise HTTPException(409,'Úloha ještě běží.')
             if action in ('start','suggest','enrich'):
-                job = dict(cursor='',enrich=action=='enrich',automatic=action=='start',linked=0,review=0,skipped=0)
+                if mode not in ('missing','incremental','retry','expired','refresh'):
+                    raise HTTPException(422,'Neplatný režim aktualizace.')
+                job = dict(cursor='',mode=mode,enrich=action=='enrich',automatic=action=='start',linked=0,review=0,skipped=0)
                 if action=='enrich':
-                    job['planned']=store.one("""SELECT count(*) n FROM articles a
-                        WHERE source='MusicBrainz' AND kind IN ('artist','release','album')
-                        AND ((kind!='release' AND NOT EXISTS(SELECT 1 FROM articles w WHERE w.kind=a.kind
-                            AND w.entity=a.entity AND w.source='Wikipedia')) OR
-                        (kind!='album' AND NOT EXISTS(SELECT 1 FROM settings
-                            WHERE key='info-image:'||a.kind||':'||a.entity)))""")['n']
+                    job['planned']=store.one("SELECT count(*) n FROM articles a WHERE source='MusicBrainz' AND kind IN ('artist','release','album') AND ("+enrichment_filter(job['mode'])+")")['n']
                 else:
                     job['planned']=store.one("""SELECT count(*) n FROM releases r WHERE NOT EXISTS(
                         SELECT 1 FROM articles WHERE kind='release' AND entity=r.id AND source='MusicBrainz')""")['n']
