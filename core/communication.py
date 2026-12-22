@@ -19,6 +19,9 @@ _store = None
 def configure(store):
     """Keep a bounded, privacy-safe communication history across Core restarts."""
     global _store
+    if store is None:
+        _store = None
+        return
     store.execute("""CREATE TABLE IF NOT EXISTS communication_events (
         id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, service TEXT NOT NULL,
         operation TEXT NOT NULL, outcome TEXT NOT NULL, status INTEGER, retry REAL NOT NULL,
