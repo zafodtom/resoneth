@@ -75,8 +75,9 @@ public partial class PlayerWindow : Window
         tray.MouseClick+=(_,e)=>{if(e.Button==Forms.MouseButtons.Left) Restore();};
         tray.Visible=true;
         
-        Seek.LostMouseCapture+=(_,_)=>Dispatcher.InvokeAsync(()=>{if(Mouse.LeftButton==MouseButtonState.Released) drag=null;});
-        Seek.PreviewKeyUp+=(_,e)=>{if(e.Key is Key.Left or Key.Right or Key.Home or Key.End) Command("seek",Math.Max(0,Math.Min(Seek.Value,Seek.Maximum-.05)));};
+        Seek.Started+=()=>drag=view;
+        Seek.Cancelled+=()=>drag=null;
+        Seek.Committed+=EndSeek;
         timer.Tick+=(_,_)=>Refresh();
         timer.Start();
         try
@@ -180,7 +181,7 @@ public partial class PlayerWindow : Window
             Highlight(Shuffle,(string?)v["mode"]=="random");
             Highlight(Like,(int?)t?["preference"]==1);
             Highlight(Dislike,(int?)t?["preference"]==-1);
-            if(drag==null)
+            if(drag==null && !busy)
             {
                 Seek.Maximum=Math.Max(1,(double?)v["duration"]??0);
                 Seek.Value=(double?)v["elapsed"]??0;
@@ -226,21 +227,7 @@ public partial class PlayerWindow : Window
         catch(Exception) { Cover.Source=null; }
     }
 
-    void StartSeek(object sender,MouseButtonEventArgs e)
-    {
-        drag=view;
-        if(e.OriginalSource is DependencyObject source)
-        {
-            for(var p=source;p!=null && p!=Seek;p=VisualTreeHelper.GetParent(p))
-                if(p is System.Windows.Controls.Primitives.Thumb) return;
-        }
-        var snapshot=drag; drag=null;
-        var position=Math.Clamp(e.GetPosition(Seek).X/Math.Max(1,Seek.ActualWidth),0,1)*Seek.Maximum;
-        Seek.Value=position;
-        e.Handled=true;
-        Command("seek",Math.Max(0,Math.Min(position,Seek.Maximum-.05)),snapshot);
-    }
-    void EndSeek(object sender,MouseButtonEventArgs e)
+    void EndSeek()
     {
         var initial=drag;
         drag=null;
@@ -269,9 +256,8 @@ public partial class PlayerWindow : Window
             using var result=await http.PostAsJsonAsync(path,new {action,revision=(int)v["revision"]!,
                 entry_id=(string?)v["entry_id"],state,position,confirm=action=="random"},stop.Token);
             result.EnsureSuccessStatusCode();
-            Refresh();
         }
         catch(Exception){Status.Text="Příkaz neproveden";}
-        finally {busy=false;}
+        finally {busy=false;Refresh();}
     }
 }

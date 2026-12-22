@@ -38,9 +38,9 @@ public partial class App : Application
             var windowCheck=new PlayerWindow();
             windowCheck.Measure(new Size(480,315));
             windowCheck.Arrange(new Rect(0,0,480,315));
-            var seek=(System.Windows.Controls.Slider)windowCheck.FindName("Seek");
+            var seek=(SeekBar)windowCheck.FindName("Seek");
             seek.ApplyTemplate();
-            if(seek.Value!=0 || seek.Maximum!=1 || seek.Template.FindName("PART_Track",seek)==null)
+            if(seek.Value!=0 || seek.Maximum!=1 || SeekBar.Position(50,100,120)!=60 || SeekBar.Position(-1,100,120)!=0 || SeekBar.Position(101,100,120)!=120)
                 throw new InvalidOperationException("Seek template regression");
             if(System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!)==null)
                 throw new InvalidOperationException("Missing executable icon");
@@ -80,7 +80,8 @@ public partial class Setup : Window
         InitializeComponent();
         old=cfg;
         Host.Text=cfg?.Host??"";
-        Host.IsReadOnly=cfg!=null;
+        Host.IsReadOnly=false;
+        Host.TextChanged+=(_,_)=>Pair.Visibility=old==null || Host.Text.Trim()!=old.Host?Visibility.Visible:Visibility.Collapsed;
         Root.Text=cfg?.Root??"";
         Pair.Visibility=cfg==null?Visibility.Visible:Visibility.Collapsed;
         Capacity.Text=(cfg?.Capacity??500).ToString();
@@ -115,13 +116,23 @@ public partial class Setup : Window
         {
             var id=old?.Id??Guid.Empty;
             var secret=old?.Secret??"";
-            if(old==null)
+            if(old==null || (url.AbsoluteUri!=old.Host && Code.Password.Length>0))
             {
                 using var http=Config.Client(url.AbsoluteUri);
                 using var res=await http.PostAsJsonAsync("/api/v1/players/pair",new {name=Player.Text.Trim(),code=Code.Password});
                 var data=await res.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonObject>();
                 id=Guid.Parse((string)data!["id"]!);
                 secret=Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes((string)data["token"]!),null,DataProtectionScope.CurrentUser));
+            }
+            else if(url.AbsoluteUri!=old.Host)
+            {
+                if(MessageBox.Show("Důvěřuješ nové adrese Core? Bude jí předán stávající přístupový token.","Resoneth",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes) return;
+                using var socket=new System.Net.WebSockets.ClientWebSocket();
+                socket.Options.SetRequestHeader("Authorization","Bearer "+old.Token());
+                using var timeout=new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(10));
+                var ws=new UriBuilder(url){Scheme=url.Scheme=="https"?"wss":"ws",Path="/ws/v1/players/"+id};
+                await socket.ConnectAsync(ws.Uri,timeout.Token);
+                socket.Abort();
             }
             Result=new(url.AbsoluteUri,Root.Text,id,secret,(string)Device.SelectedValue,Exclusive.IsChecked==true,mb,ahead,Auto.IsChecked==true);
             File.WriteAllBytes(Config.FileName+".tmp",JsonSerializer.SerializeToUtf8Bytes(Result));
