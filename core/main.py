@@ -73,7 +73,8 @@ def create_app(db_path=None,music_root=None,web_root=None):
     app.include_router(management_router(store))
     from .encyclopedia import router as info_router
     app.include_router(info_router(store,music,metadata_manager))
-    from .discovery import batch_router
+    from .discovery import batch_router, purge_expired_external_values
+    purge_expired_external_values(store)
     app.include_router(batch_router(store,metadata_manager))
     from .system import router as system_router
     app.include_router(system_router(store,music,players,APP_VERSION))

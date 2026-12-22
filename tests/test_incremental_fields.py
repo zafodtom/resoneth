@@ -64,3 +64,17 @@ class IncrementalFields(unittest.TestCase):
             self.assertIsNone(store.one("SELECT value FROM external_fields WHERE field='history'")['value'])
             self.assertEqual(inspect_alternative_fields(store,manager,'album','a'),[])
             self.assertEqual(manager.attempt.call_count,1)
+
+    def test_expired_values_are_removed_without_losing_identity(self):
+        from core.discovery import purge_expired_external_values
+        with tempfile.TemporaryDirectory() as tmp:
+            store=Store(Path(tmp)/'core.sqlite')
+            with store.connect() as c:
+                c.execute("INSERT INTO external_links VALUES('album','a','Discogs','123','manual',100)")
+                with patch('core.discovery.time.time',return_value=100):
+                    record_field(c,'album','a','Discogs','name','ready')
+                c.execute("UPDATE external_fields SET value='Album',expires=200")
+            with patch('core.discovery.time.time',return_value=201):
+                purge_expired_external_values(store)
+            self.assertIsNone(store.one("SELECT value FROM external_fields")['value'])
+            self.assertEqual(store.one("SELECT external_id FROM external_links")['external_id'],'123')
