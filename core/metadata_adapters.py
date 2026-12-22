@@ -68,12 +68,12 @@ def discogs(token):
             if str(data.get('id'))!=key: return Result('invalid')
             values={}
             def add(name,value,limit=6000):
-                if isinstance(value,str) and value.strip(): values[name]=value.strip()[:limit]
+                if isinstance(value,(str,int,float)) and str(value).strip(): values[name]=str(value).strip()[:limit]
             add('name',data.get('name') or data.get('title'))
             if entity=='artist':
                 add('biography',data.get('profile'))
                 add('members',', '.join(str(x.get('name','')).strip() for x in data.get('members',[]) if x.get('name')))
-                add('origin',data.get('realname'))
+                add('realname',data.get('realname'))
             else:
                 add('date',str(data.get('year') or ''))
                 add('credits',', '.join(str(x.get('name','')).strip() for x in data.get('artists',[]) if x.get('name')))
