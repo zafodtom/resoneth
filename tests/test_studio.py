@@ -718,6 +718,22 @@ class StudioTests(unittest.TestCase):
         self.assertIsNone(page['credit'])
         self.assertEqual([x['source'] for x in page['rows']],['manual','MusicBrainz'])
 
+    def test_provider_settings_test_connections_without_returning_secrets(self):
+        with patch.dict('os.environ',{'RESONETH_DISCOGS_TOKEN':'private-test-token','RESONETH_AUDIODB_ENABLED':'1'}):
+            client=self.app()
+            status=client.get('/api/v1/discovery/providers').json()['providers']
+            self.assertEqual([x['name'] for x in status],['MusicBrainz','Discogs','TheAudioDB'])
+            self.assertTrue(all(x['enabled'] for x in status))
+            bodies=[{'artists':[]},{'id':123,'username':'private-user'},{'artists':[{'idArtist':'456'}]}]
+            with patch('core.metadata_adapters.request_json',side_effect=bodies) as request:
+                results=[client.post('/api/v1/discovery/providers/'+name+'/test',json={}).json()
+                    for name in ('MusicBrainz','Discogs','TheAudioDB')]
+            self.assertEqual([x['state'] for x in results],['ready','ready','ready'])
+            self.assertNotIn('private-test-token',str(results))
+            self.assertNotIn('private-user',str(results))
+            self.assertEqual(request.call_count,3)
+            self.assertEqual(client.post('/api/v1/discovery/providers/unknown/test',json={}).status_code,422)
+
     def test_confirmed_external_details_are_temporary_and_attributed(self):
         from core.metadata_manager import Result
         with patch.dict('os.environ',{'RESONETH_DISCOGS_TOKEN':'test-token','RESONETH_AUDIODB_ENABLED':'1'}):
