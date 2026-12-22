@@ -79,8 +79,14 @@ def verify_alternatives(store,manager,kind,entity,mode='incremental'):
         provider=link['provider']
         if provider not in manager.adapters:
             continue
-        if mode!='refresh' and not field_due(store,kind,entity,provider,'verification'):
-            continue
+        if mode!='refresh':
+            previous=store.one("SELECT state FROM external_fields WHERE kind=? AND entity=? AND provider=? AND field='verification' AND language='und'",(kind,entity,provider))
+            if mode=='retry' and (not previous or previous['state'] not in ('failed','missing')):
+                continue
+            if mode=='expired' and not previous:
+                continue
+            if not field_due(store,kind,entity,provider,'verification'):
+                continue
         result=manager.attempt(provider,'verify',dict(kind=kind,external_id=link['external_id']))
         if result.state not in ('waiting','disabled'):
             with store.connect() as c:
