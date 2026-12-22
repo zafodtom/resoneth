@@ -3,6 +3,7 @@
  Title="Resoneth" Width="480" Height="315" MinWidth="420" MinHeight="300" Background="#141619"
  WindowStartupLocation="CenterScreen" Closing="ClosingWindow">
  <Window.Resources>
+  <Style TargetType="ToolTip"><Setter Property="FontFamily" Value="Segoe UI"/><Setter Property="FontSize" Value="13"/></Style>
   <Style TargetType="Button">
    <Setter Property="Foreground" Value="#F3F1ED"/>
    <Setter Property="Background" Value="#292E35"/>
@@ -39,7 +40,7 @@
   </DockPanel>
   <Grid Grid.Row="1" Margin="2,6">
    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
-   <Border x:Name="Tile" Width="{Binding ActualHeight,ElementName=Tile}" MaxWidth="170" CornerRadius="6" Background="#292E35">
+   <Border x:Name="Tile" Width="{Binding ActualHeight,RelativeSource={RelativeSource AncestorType=Grid}}" MaxWidth="320" Height="{Binding ActualWidth,RelativeSource={RelativeSource Self}}" VerticalAlignment="Center" CornerRadius="6" Background="#292E35">
     <Grid>
      <TextBlock Text="♫" FontSize="34" Foreground="#C9AD7D" HorizontalAlignment="Center" VerticalAlignment="Center"/>
      <Image x:Name="Cover" Stretch="Uniform"/>
@@ -56,7 +57,7 @@
   <DockPanel Grid.Row="2" VerticalAlignment="Center">
    <TextBlock x:Name="Elapsed" Width="46" Text="0:00"/>
    <TextBlock x:Name="Duration" DockPanel.Dock="Right" Width="46" TextAlignment="Right" Text="0:00"/>
-   <Slider x:Name="Seek" IsMoveToPointEnabled="True" PreviewMouseLeftButtonDown="StartSeek" PreviewMouseLeftButtonUp="EndSeek"/>
+   <Slider x:Name="Seek" Minimum="0" Maximum="1" Value="0" IsMoveToPointEnabled="True" PreviewMouseLeftButtonDown="StartSeek" PreviewMouseLeftButtonUp="EndSeek"/>
   </DockPanel>
   <UniformGrid x:Name="Bar" Columns="7" Grid.Row="3" Button.Click="Transport" IsEnabled="False">
    <Button x:Name="Shuffle" Tag="shuffle" Content="&#xE8B1;" ToolTip="Náhodné pořadí"/>
