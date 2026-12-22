@@ -283,7 +283,7 @@ def batch_router(store,manager=None):
         if not rows:
             raise HTTPException(404,'Vydání nenalezeno.')
         order = provider_order(kind)
-        local=dict(rows[0],track_count=len(rows))
+        local=dict(rows[0],track_count=len(rows),track_titles=[row['title'] for row in rows],duration=sum(float(row['duration'] or 0) for row in rows))
         outcomes = manager.search(order,kind,local)
         with lock:
             now = time.monotonic()
