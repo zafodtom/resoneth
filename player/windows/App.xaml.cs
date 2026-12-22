@@ -35,7 +35,15 @@ public partial class App : Application
         if(Array.IndexOf(e.Args,"--check-ui")>=0)
         {
             _=new Setup(null);
-            _=new PlayerWindow();
+            var windowCheck=new PlayerWindow();
+            windowCheck.Measure(new Size(480,315));
+            windowCheck.Arrange(new Rect(0,0,480,315));
+            var seek=(System.Windows.Controls.Slider)windowCheck.FindName("Seek");
+            seek.ApplyTemplate();
+            if(seek.Value!=0 || seek.Maximum!=1 || seek.Template.FindName("PART_Track",seek)==null)
+                throw new InvalidOperationException("Seek template regression");
+            if(System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!)==null)
+                throw new InvalidOperationException("Missing executable icon");
             Shutdown();
             return;
         }

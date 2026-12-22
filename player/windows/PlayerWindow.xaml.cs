@@ -63,7 +63,7 @@ public partial class PlayerWindow : Window
         var agent=new Agent(Path.Combine(Config.Home,cfg.Id+".json"),cache,audio);
         link=new(agent,new Uri(cfg.Host),cfg.Id,cfg.Token());
         loop=Task.Run(()=>link.Run(stop.Token));
-        tray.Icon=System.Drawing.SystemIcons.Application;
+        tray.Icon=System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? System.Drawing.SystemIcons.Application;
         tray.Text="Resoneth";
         tray.ContextMenuStrip=new Forms.ContextMenuStrip();
         var menu=tray.ContextMenuStrip.Items;
