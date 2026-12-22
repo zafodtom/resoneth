@@ -29,7 +29,7 @@ from urllib.request import Request, build_opener
 from .ambient import NoRedirect
 from .communication import note, delay_for
 
-def request_json(service, url, params, headers=None):
+def request_json(service, url, params, headers=None, operation='Hledání'):
     start = time.monotonic()
     try:
         req = Request(url+'?'+urlencode(params), headers={
@@ -41,17 +41,17 @@ def request_json(service, url, params, headers=None):
             data = json.loads(raw)
             if not isinstance(data,dict):
                 raise ValueError('Invalid response')
-            note(service,'Hledání','OK',start,response.status)
+            note(service,operation,'OK',start,response.status)
             return data
     except HTTPError as exc:
         status = exc.code
         retry = delay_for(exc.headers.get('Retry-After')) if status in (429,503) else 0
         exc.close()
         state = 'auth' if status in (401,403) else 'missing' if status==404 else 'temporary' if status>=500 or status==429 else 'invalid'
-        note(service,'Hledání',state,start,status,retry)
+        note(service,operation,state,start,status,retry)
         return Result(state,retry=retry)
     except (OSError,ValueError):
-        note(service,'Hledání','Neplatná nebo nedostupná odpověď',start)
+        note(service,operation,'Neplatná nebo nedostupná odpověď',start)
         return Result('temporary')
 
 def discogs(token):
@@ -63,7 +63,7 @@ def discogs(token):
             if entity not in ('artist','album','release') or not key.isascii() or not key.isdigit():
                 return Result('invalid')
             endpoint={'artist':'artists','album':'masters','release':'releases'}[entity]
-            data=request_json('Discogs','https://api.discogs.com/'+endpoint+'/'+key,{}, {'Authorization':'Discogs token='+token})
+            data=request_json('Discogs','https://api.discogs.com/'+endpoint+'/'+key,{}, {'Authorization':'Discogs token='+token},operation='Načtení potvrzeného ID' if kind=='detail' else 'Ověření ID')
             if isinstance(data,Result): return data
             if str(data.get('id'))!=key: return Result('invalid')
             values={}
@@ -118,7 +118,7 @@ def audiodb(kind,row):
             return Result('invalid')
         is_artist=entity=='artist'
         endpoint='artist.php' if is_artist else 'album.php'
-        data=request_json('TheAudioDB','https://www.theaudiodb.com/api/v1/json/123/'+endpoint,{'i' if is_artist else 'm':key})
+        data=request_json('TheAudioDB','https://www.theaudiodb.com/api/v1/json/123/'+endpoint,{'i' if is_artist else 'm':key},operation='Načtení potvrzeného ID')
         if isinstance(data,Result): return data
         items=data.get('artists' if is_artist else 'album') or []
         if isinstance(items,dict): items=[items]
@@ -145,7 +145,7 @@ def audiodb(kind,row):
         if entity not in ('artist','album') or not key.isascii() or not key.isdigit():
             return Result('invalid')
         endpoint='artist.php' if entity=='artist' else 'album.php'
-        data=request_json('TheAudioDB','https://www.theaudiodb.com/api/v1/json/123/'+endpoint,{'i' if entity=='artist' else 'm':key})
+        data=request_json('TheAudioDB','https://www.theaudiodb.com/api/v1/json/123/'+endpoint,{'i' if entity=='artist' else 'm':key},operation='Ověření ID')
         if isinstance(data,Result): return data
         items=data.get('artists' if entity=='artist' else 'album') or []
         return Result('ready') if any(str(x.get('idArtist' if entity=='artist' else 'idAlbum'))==key for x in items) else Result('missing')
