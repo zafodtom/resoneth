@@ -10,6 +10,6 @@ Version 0.2.0: [Core and Player setup](docs/CORE_PLAYER.md). Single-player NAS i
 
 Development 0.2.1: [combined acceptance and MPD experiment](docs/ACCEPTANCE_0.2.1.md). Not yet released.
 
-Current version 0.4.0 · Multi-Player & Osiris. Dual-player functional acceptance completed by the owner; see [acceptance and upgrade notes](docs/ACCEPTANCE_0.4.md). SQLite v3 and protocol 1 unchanged. Long-duration and acoustic handoff checks remain deferred.
+Previous version 0.4.0 · Multi-Player & Osiris. Dual-player functional acceptance completed by the owner; see [acceptance and upgrade notes](docs/ACCEPTANCE_0.4.md). SQLite v3 and protocol 1 unchanged. Long-duration and acoustic handoff checks remain deferred.
 
-Development 0.5.0-rc.1 · [Sokar Touch and optional Ambient / instalace a akceptace](docs/SOKAR_TOUCH.md). Upgrade Core first. Existing Agents unchanged. Hardware validation pending.
+Current version 0.5.0 · [Sokar Touch and optional Ambient](docs/SOKAR_TOUCH.md). Functional acceptance complete; remaining checks explicitly waived by owner, see [acceptance](docs/ACCEPTANCE_0.5.md). Upgrade Core first, then Sokar Touch only. Existing Agents unchanged.

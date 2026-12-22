@@ -51,5 +51,5 @@ Ověřit obnovu, pozici, shuffle, pauzu a GPIO na fyzických přehrávačích. D
 ## Next iteration: Sokar Touch (scope to be approved)
 0.4.0 functional acceptance complete; remaining checks and backlog in [acceptance](docs/ACCEPTANCE_0.4.md). No synchronized multiroom.
 
-## 0.5.0-rc.1 · Sokar Touch
-ST-02 and ST-03 accepted. ST-04 live control, ST-05–06 Ambient and ST-07 Studio implemented on dev. [ST-08 practical acceptance](docs/SOKAR_TOUCH.md) pending before release. Čeká se na nasazení a ověření uživatelem.
+## 0.5.0 · Sokar Touch & Ambient
+Functional acceptance complete; owner waived remaining ST-08F checks. See [acceptance](docs/ACCEPTANCE_0.5.md). Next iteration requires separate scope approval. Advanced Studio and intelligent playback remain backlog.

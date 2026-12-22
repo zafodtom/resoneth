@@ -15,3 +15,6 @@ Na samostatné kartě ověřen Allo Boss, přehrávání z NAS a statický výpi
 Separate SD, Allo Boss, NAS playback and static LCD text verified. [Live LCD acceptance pending](OSIRIS_LCD.md).
 
 GPIO17 verified on Osiris under Resoneth: idle LOW, pressed HIGH, no current kernel consumer before installation. OS-08B uses input-only active-high with unchanged bias; separate long-press action deferred (see [GPIO](OSIRIS_GPIO.md)). / Zapojení ověřeno diagnostikou, praktická akceptace nové služby zatím neprovedena.
+
+## Sokar · 0.5.0 verified configuration
+Pi 3B+ ARM64, Debian 13, 904 MiB RAM, 5-inch 800x480 DSI clone (exact manufacturer unconfirmed), Cog/WPE direct DRM. Standard EDT touch produced invalid coordinates; opt-in userspace bridge accepted before and after reboot. Preserve KMS and audio configuration; see [touch input](SOKAR_TOUCH_INPUT.md) and [acceptance](ACCEPTANCE_0.5.md). Power supply replaced; sampled throttled=0x0.

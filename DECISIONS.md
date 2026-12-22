@@ -105,3 +105,6 @@ Zdroj po předání ponechá vlastní frontu. SQLite v3, dočasná rezervace v s
 ## 0.5.0-rc.1 · Sokar Touch
 Volitelná místní služba je vázaná na UUID přehrávače. Příkazy ověřuje Core, při výpadku se neopakují. Náhodná náhrada bez autoplay. Spořič a externí přístup k fotografiím vyžadují zapnutí ve Studiu.
 Core owns the queue and prepares attributed images. No Agent, audio or touch input changes. See [Touch](docs/SOKAR_TOUCH.md).
+
+## 0.5.0 final acceptance
+Cog/WPE DRM and separate loopback HTTP service accepted. Tested clone DSI uses opt-in I2C/uinput bridge; preserve working boot configuration. Explicit pointer slider replaces native range event ordering. Ambient opt-in, Wikimedia Commons, one latest cached photo per display (Core and local), not the earlier proposed multi-image cache. Owner waived remaining ST-08F tests; see docs/ACCEPTANCE_0.5.md. No Agent, schema or protocol changes in final promotion.

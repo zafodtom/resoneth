@@ -1,5 +1,7 @@
 # Sokar Touch — 0.5.0
 
+Current installation and acceptance are in the final sections below; ST-02/03 notes are historical development records.
+
 ST-02B: independent Python standard-library HTTP server, no Core, MPD or pairing dependency. Run from repository root with PYTHONPATH=player/linux python3 -m resoneth_touch --port 8765. Open http://127.0.0.1:8765/ locally (Cog DRM). Stop with Ctrl+C. Stop any previous benchmark server first.
 
 Only IPv4 loopback is bound; Host must match 127.0.0.1 and the actual port. Explicit route allowlist, no directory browsing, no arbitrary files or mutation API. /healthz reports HTTP service health only, not audio or Core health. Initial page explicitly indicates no player state connection. No credentials read. Assets are bundled with the package; future Ambient cache and state endpoints require explicit routes and separate validation. No external network calls.
@@ -40,9 +42,9 @@ Next: ST-03 touch layout and local assets.
 ## ST-03C acceptance
 CI #50932942207 passed. User confirmed the updated demo works on the physical 800x480 display, with a photograph showing the new icons, header, record placeholder and controls without visible clipping. Overall acceptance PASS; individual gesture measurements not recorded. ST-04 may proceed; keep the touch bridge and display configuration unchanged.
 
-## 0.5.0-rc.1 · ST-04–07 · aktuální postup / current procedure
+## 0.5.0 · ST-04–07 · aktuální postup / current procedure
 
-Tato část nahrazuje starší instrukce pro demonstraci. Na NAS nejdříve zastav Core, zazálohuj celé datové úložiště včetně SQLite mimo projekt, zachovej místní .env a mapování svazků, vyměň zdroje, znovu sestav kontejner a spusť ho. Ověř v /api/v1/health verzi 0.5.0-rc.1, touch 1, schema 3 a protocol 1. Vyčkej na připojení přehrávačů. Neprováděj novou indexaci ani párování.
+Tato část nahrazuje starší instrukce pro demonstraci. Na NAS nejdříve zastav Core, zazálohuj celé datové úložiště včetně SQLite mimo projekt, zachovej místní .env a mapování svazků, vyměň zdroje, znovu sestav kontejner a spusť ho. Ověř v /api/v1/health verzi 0.5.0, touch 1, schema 3 a protocol 1. Vyčkej na připojení přehrávačů. Neprováděj novou indexaci ani párování.
 
 On the previously accepted Sokar only, extract the same CI-passing commit. Run:
 
@@ -53,7 +55,7 @@ bash scripts/check-touch.sh
 systemctl show mpd resoneth-player resoneth-touch-input -p Id -p MainPID -p NRestarts
 ```
 
-The installer stages the code and tests the paired player's new endpoint before stopping the display. If synchronization fails, check Core version, network and Agent, then retry installation. Only the Core origin and paired UUID are exported, no token or music root. Reinstall Touch after re-pairing or a server address change. Leave the accepted input bridge, KMS, backlight, Player Agent, MPD and DAC untouched. No reboot required. For rollback reinstall the previous accepted Touch sources (04ab6c5) before restoring Core 0.4.0, keeping local config and data. Avoid downgrading during transfer recovery. Restoring a data backup discards newer changes.
+The installer stages the code and tests the paired player's new endpoint before stopping the display. If synchronization fails, check Core version, network and Agent, then retry installation. Only the Core origin and paired UUID are exported, no token or music root. Reinstall Touch after re-pairing or a server address change. Leave the accepted input bridge, KMS, backlight, Player Agent, MPD and DAC untouched. No reboot required. For rollback to the accepted release candidate reinstall Touch from 2643696 and Core from 06d3810; for rollback to Core 0.4.0 disable the live Touch services first, keeping local config and data. Avoid downgrading during transfer recovery. Restoring a data backup discards newer changes.
 
 ### ST-04 · stav a příkazy / live controls
 
@@ -67,7 +69,7 @@ Ve Studiu otevři Zařízení → Touch · Ambient, vyber Sokar, zapni spořič 
 
 Opt-in only. Core uses Wikimedia Commons search on predefined nature, space and technology subjects, rotating in equal order after successful downloads. Results are not manually reviewed. Only public-domain, CC0 and selected CC BY / BY-SA metadata are accepted. Author, title, source and license in Studio, cropped image with credit on Touch. Keep original credit and license when reusing; check the linked source. No AI or API key. Allow HTTPS to commons.wikimedia.org, upload.wikimedia.org and thumb.wikimedia.org. No arbitrary URL input or redirects. Bounded thumbnail, JPEG 800x480, previous 60 page IDs excluded. One latest image per enabled display under the Core data directory and one local copy in /var/cache/resoneth-touch. No photo library mount. After failure, keep the last slide or clock only, retry after five minutes. Disabling hides the slide on next refresh, Core retains its last record. No download until enabled and polled.
 
-### ST-08 · praktická akceptace čeká / hardware acceptance pending
+### ST-08 · historický testovací plán / historical test plan
 
 1. Po instalaci ověř služby a nezměněná PID zvuku a vstupu. Porovnej skladbu, obal, pořadí a celkovou délku fronty s webem.
 2. Play, pauza, posun, další, předchozí, stop a znovu Play. Ověř zvuk a reakci na změny z webu. Osiris zůstává nezávislý.
@@ -75,3 +77,6 @@ Opt-in only. Core uses Wikimedia Commons search on predefined nature, space and 
 4. Zruš potvrzení náhodné fronty. Skutečnou náhradu vyzkoušej jen po uložení původní fronty jako playlistu. Ověř počet, žádné automatické přehrání a následné Play.
 5. Zapni Ambient, nastav krátkou nečinnost a zkontroluj fotografii, čas, datum, probuzení bez příkazu. Vrať běžné intervaly.
 6. Při plánovaném výpadku Core ověř nedostupnost akcí a návrat bez opakování příkazu. Při nejbližším restartu zkontroluj obnovení bez autoplay. Poslech a dlouhodobá stabilita vyžadují skutečné zařízení.
+
+## Final acceptance
+See [ACCEPTANCE_0.5.md](ACCEPTANCE_0.5.md). Explicit pointer seek accepted on hardware; no need to reinstall the input bridge. Final ST-08F waived, not verified.

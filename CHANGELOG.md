@@ -1,8 +1,9 @@
 # Changelog
 
-## 0.5.0-rc.1 · Sokar Touch (dev)
+## 0.5.0 — 2026-12-22 · Sokar Touch & Ambient
 - Live controls, guarded seek, ratings, reversible shuffle and confirmed random replacement without autoplay. Exclude dislikes from Studio random samples too.
-- Optional Ambient with Core-prepared photos, offline cache, clock and Studio settings. Core and Touch update only, no migration from 0.4.0. Physical acceptance pending.
+- Optional Ambient with Core-prepared photos, offline cache, clock and Studio settings. Core and Touch update only, no migration from 0.4.0. Functional acceptance complete; final stability, offline and acoustic checks waived, not verified. See docs/ACCEPTANCE_0.5.md.
+- Optional independent Cog/WPE kiosk and loopback HTTP service, opt-in I2C/uinput bridge for the tested clone DSI panel, explicit pointer seek with regression coverage.
 
 ## 0.4.0 — 2026-12-21
 - Independent Osiris and Sokar playback, shared library and history.

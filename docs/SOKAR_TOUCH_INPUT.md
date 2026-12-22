@@ -13,7 +13,7 @@ Run sudo bash scripts/install-touch-input.sh --sokar from repository root.
 Single contact only; ambiguous initial phase rejected, established phase retained
 while valid. Three failed samples release contact and require idle before rearming.
 Both axes inverted to match previous DT. Poll interval 20 ms.
-Hardware acceptance pending: idle, corners, drag, restart, audio independence.
+Historical planned checks: idle, corners, drag, restart, audio independence. See acceptance below.
 Stop/disable with sudo systemctl disable --now resoneth-touch-input.service.
 No boot config changes by installer. Bridge runs as root with restricted device
 access; kiosk remains separate. No kernel compilation.
