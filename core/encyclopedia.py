@@ -9,7 +9,7 @@ from fastapi import BackgroundTasks, APIRouter, HTTPException, Response
 from fastapi.responses import JSONResponse
 from protocol.messages import media_path
 from .providers import request, search, lyrics
-from .discovery import external, image_key, clear_extra, enrich, REVIEW, purge_expired_external_values
+from .discovery import external, image_key, clear_extra, enrich, enrich_wikidata, REVIEW, purge_expired_external_values
 from .metadata_adapters import configured_manager
 from .models import Model
 from .catalog import identity, key as name_key
@@ -146,6 +146,19 @@ def router(store,music,manager=None):
         name=(row['album_artist'] if track.startswith('credit-') else row['artist']) if kind=='artist' else row['album']
         return JSONResponse(external(wikidata_candidates,name),headers={'Cache-Control':'no-store'})
 
+    @api.post('/{track}/{kind}/wikidata-confirm/{qid}')
+    def confirm_wikidata(track:str,kind:Literal['artist','album'],qid:str):
+        entity,_=context(track,kind)
+        from .providers import wikidata_entity
+        external(wikidata_entity,qid)
+        with store.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            old=c.execute("SELECT external_id FROM external_links WHERE kind=? AND entity=? AND provider='Wikidata' AND state='manual'",(kind,entity)).fetchone()
+            if old and old[0]!=qid:
+                raise HTTPException(409,'Již potvrzená identita se nesmí automaticky přepsat.')
+            c.execute("INSERT OR REPLACE INTO external_links VALUES(?,?,'Wikidata',?,'manual',?)",(kind,entity,qid,time.time()))
+        return {'message':enrich_wikidata(store,kind,entity)}
+
     @api.post('/{track}/track/lyrics')
     def online(track:str):
         context(track,'track')
@@ -242,7 +255,7 @@ def router(store,music,manager=None):
             FROM tracks t JOIN catalog c ON t.id=c.track_id WHERE c.release_id=?
             ORDER BY t.disc,t.track,t.id""",(entity,)) if kind=='release' else []
         external_ids=store.all("""SELECT provider,external_id,state FROM external_links
-            WHERE kind=? AND entity=? AND state IN ('manual','automatic') AND provider IN ('Discogs','TheAudioDB','iTunes')
+            WHERE kind=? AND entity=? AND state IN ('manual','automatic') AND provider IN ('Discogs','TheAudioDB','iTunes','Wikidata')
             ORDER BY provider""",(kind,entity)) if kind!='track' else []
         purge_expired_external_values(store)
         cached_fields=store.all("SELECT provider,field,value,updated,expires FROM external_fields WHERE kind=? AND entity=? AND provider='Discogs' AND state='ready' AND value IS NOT NULL AND expires>? ORDER BY field",(kind,entity,time.time()))

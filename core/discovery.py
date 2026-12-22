@@ -149,7 +149,35 @@ def inspect_alternative_fields(store,manager,kind,entity,mode='incremental'):
     return results
 
 
+def enrich_wikidata(store,kind,entity,mode='incremental'):
+    link=store.one("SELECT external_id FROM external_links WHERE kind=? AND entity=? AND provider='Wikidata' AND state='manual'",(kind,entity))
+    if not link:
+        return None
+    if mode!='refresh' and not field_due(store,kind,entity,'Wikipedia','independent_article'):
+        return 'Článek je aktuální.'
+    qid=link['external_id']
+    try:
+        item=external(p.wikidata_entity,qid)
+        article=external(p.biography,item)
+    except HTTPException:
+        with store.connect() as c:
+            record_field(c,kind,entity,'Wikipedia','independent_article','failed')
+        raise
+    with store.connect() as c:
+        c.execute('BEGIN IMMEDIATE')
+        if not c.execute("SELECT 1 FROM external_links WHERE kind=? AND entity=? AND provider='Wikidata' AND external_id=? AND state='manual'",(kind,entity,qid)).fetchone():
+            raise HTTPException(409,'Identita se změnila.')
+        record_field(c,kind,entity,'Wikipedia','independent_article','ready' if article else 'missing')
+        if article:
+            lang,text,url=article
+            data={'biography' if kind=='artist' else 'history':text,'wiki':url}
+            c.execute("INSERT OR REPLACE INTO articles VALUES(?,?,'Wikipedia',?,?,?)",(kind,entity,lang,time.time(),json.dumps(data)))
+    return 'Článek uložen.' if article else 'Článek nenalezen.'
+
+
 def enrich(store,kind,entity,batch=False,mode='missing'):
+    if kind in ('artist','album') and store.one("SELECT 1 FROM external_links WHERE kind=? AND entity=? AND provider='Wikidata' AND state='manual'",(kind,entity)):
+        return enrich_wikidata(store,kind,entity,mode)
     args = (kind,entity)
     sql = "SELECT data,updated FROM articles WHERE kind=? AND entity=? AND source='MusicBrainz'"
     current = store.one(sql,args)

@@ -217,6 +217,16 @@ def wikidata_candidates(name):
     return list(found.values())[:20]
 
 
+def wikidata_entity(qid):
+    if not re.fullmatch(r'Q[1-9][0-9]{0,15}',qid):
+        raise ValueError('Invalid Wikidata ID')
+    entity=get('https://www.wikidata.org/w/api.php',action='wbgetentities',ids=qid,
+               props='claims|sitelinks|labels',sitefilter='cswiki|enwiki',languages='cs|en',format='json')['entities'][qid]
+    if entity.get('id')!=qid or 'missing' in entity:
+        raise ValueError('Unknown Wikidata ID')
+    return entity
+
+
 def biography(entity):
     for lang in ('cs','en'):
         title = entity.get('sitelinks',{}).get(lang+'wiki',{}).get('title')

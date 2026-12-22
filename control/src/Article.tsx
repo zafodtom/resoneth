@@ -29,6 +29,7 @@ function Page({track,elapsed,edit,kind,onMatched,reload}:Props&{kind:Kind}){
   useEffect(()=>{let active=true;api<Result>(url).then(r=>{if(active){set(r);list(r.candidates||[]);draft(local(r)?.data||{});}}).catch(e=>say(e instanceof Error?e.message:String(e)));return ()=>{active=false;};},[url,reload]);
   const merged=Object.assign({},...(result?.rows||[]).slice().reverse().map(r=>r.data)) as Data;
   const [remote,setRemote]=useState(""),[hits,list]=useState<Hit[]>([]),[external,setExternal]=useState<ExternalSource[]>([]);
+  const [wikiHits,setWikiHits]=useState<{id:string;name:string;description:string;language:string}[]>([]);
   const text=merged.lyrics||result?.lyrics?.text||remote;
   const credit=result?.credit;
   async function load(action:"lyrics"|"search"|"enrich"|"external"){
@@ -111,7 +112,8 @@ function Page({track,elapsed,edit,kind,onMatched,reload}:Props&{kind:Kind}){
       {[...fields[kind],"external","notes"].map(k=><label key={k} style={{display:"block"}}>{labels[k]}
         <textarea disabled={busy} style={{width:"100%"}} value={data[k]||""} onChange={e=>draft({...data,[k]:e.target.value})}/></label>)}
       <button disabled={busy} onClick={()=>submit()}>Uložit ruční údaje</button></details>
-      {merged.mbid&&kind!=="track"&&<button disabled={busy} onClick={()=>load("enrich")}>
+      {(kind==="artist"||kind==="album")&&<details><summary>Nezávislé propojení Wikidata / Wikipedia</summary><button disabled={busy} onClick={async()=>{wait(true);try{setWikiHits(await api<typeof wikiHits>(url+"/wikidata-search","POST"));}catch(e){say(String(e));}finally{wait(false);}}}>Vyhledat kandidáty</button>{wikiHits.map(h=><p key={h.id}>{h.name} · {h.description} · <a href={"https://www.wikidata.org/wiki/"+h.id} target="_blank" rel="noreferrer">{h.id}</a> <button disabled={busy} onClick={async()=>{wait(true);try{const r=await api<{message:string}>(url+"/wikidata-confirm/"+h.id,"POST");set(await api<Result>(url));setWikiHits([]);say(r.message);}catch(e){say(String(e));}finally{wait(false);}}}>Potvrdit identitu</button></p>)}</details>}
+      {(merged.mbid||result.external_ids?.some(x=>x.provider==="Wikidata"))&&kind!=="track"&&<button disabled={busy} onClick={()=>load("enrich")}>
         {kind==="release"?"Získat obal z Cover Art Archive":kind==="artist"?"Načíst životopis a fotografii z Wikimedia":"Načíst historii alba z Wikipedie"}</button>}
       <details open={hits.length>0||undefined}><summary>Propojit s MusicBrainz</summary>
       <p>Vyhledání odešle název a interpreta. Náhled podle ID uložíte až potvrzením.</p>
