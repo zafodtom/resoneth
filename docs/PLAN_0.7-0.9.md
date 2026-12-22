@@ -114,3 +114,6 @@ Odhad pokrytí implementace, nikoli akceptace. EXT-01 55% (0), EXT-02 55% (0), E
 
 ### EXT – druhá série pěti pokračování
 Pracovní odhad implementace (nikoli akceptace): EXT-01 55% (0), EXT-02 60% (+5), EXT-03 56% (0), EXT-04 63% (+3), EXT-05 60% (0), EXT-06 58% (+10), EXT-07 65% (0), EXT-08 55% (0), EXT-09 53% (+2). Průměr 58,3% oproti 56,1%. Potvrzené alternativní identity: detailní evidence, Discogs omezená faktická cache 6h, zobrazení chybějících polí s atribucí, expirace při startu a otevření encyklopedie. c9929e0 Checks 51170136129 a Windows 51170136171 PASS. Nový commit 26ad527a7a401c993d520b627009e6f1878d0c38 přidává minutové čištění a nezávislé hledání kandidátů Wikidata CZ/EN s testem; CI neověřeno. Zbývá potvrzení QID, UI, nezávislé získání článku Wikipedia, integrace do dávky, úplná ochrana cache při změně ID a zálohách, nezávislé fronty a praktická akceptace. Bez nasazení a merge.
+
+#### EXT-04/06 – nezávislá Wikimedia cesta
+Potvrzené Wikidata QID lze získat bez MBID, článek CZ/EN s revizním odkazem se ukládá odděleně od ručních údajů. Dávka zahrnuje i samostatné QID, respektuje platnost článku a při chybě Wikimedia pokračuje další položkou. Testy simulují poskytovatele; praktické ověření dosud neprovedeno. Nezávislé fronty všech poskytovatelů zůstávají otevřené.

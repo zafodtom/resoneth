@@ -25,3 +25,17 @@ class IndependentWikidata(unittest.TestCase):
                 enrich_wikidata(store,'artist','a')
                 self.assertEqual(bio.call_count,1)
             self.assertEqual(store.one("SELECT source FROM articles")['source'],'Wikipedia')
+
+    def test_independent_batch_selection(self):
+        import tempfile
+        from pathlib import Path
+        from core.db import Store
+        from core.discovery import enrichment_entities,record_field
+        with tempfile.TemporaryDirectory() as tmp:
+            store=Store(Path(tmp)/'core.sqlite')
+            store.execute("INSERT INTO external_links VALUES('artist','a','Wikidata','Q1','manual',1)")
+            self.assertEqual(len(store.all(enrichment_entities('incremental',{}))),1)
+            with store.connect() as c:
+                record_field(c,'artist','a','Wikipedia','independent_article','ready')
+            self.assertEqual(store.all(enrichment_entities('incremental',{})),[])
+            self.assertEqual(len(store.all(enrichment_entities('refresh',{}))),1)

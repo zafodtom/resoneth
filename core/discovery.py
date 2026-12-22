@@ -56,7 +56,9 @@ def enrichment_entities(mode,providers):
     due="1" if mode=='refresh' else """NOT EXISTS(SELECT 1 FROM external_fields f WHERE f.kind=l.kind AND f.entity=l.entity AND f.provider=l.provider AND f.field='detail' AND f.expires>CAST(strftime('%s','now') AS REAL))"""
     if mode in ('retry','expired'):
         due+=" AND EXISTS(SELECT 1 FROM external_fields f WHERE f.kind=l.kind AND f.entity=l.entity AND f.provider=l.provider AND f.field='detail'"+(" AND f.state IN ('failed','missing')" if mode=='retry' else "")+")"
-    return "SELECT kind,entity FROM articles a WHERE source='MusicBrainz' AND kind IN ('artist','release','album') AND ("+enrichment_filter(mode)+") UNION "+alternatives+" AND ("+due+")"
+    wiki="SELECT l.kind,l.entity FROM external_links l WHERE l.provider='Wikidata' AND l.state='manual' AND l.kind IN ('artist','album')"
+    wiki_due=due.replace("f.provider=l.provider AND f.field='detail'","f.provider='Wikipedia' AND f.field='independent_article'")
+    return "SELECT kind,entity FROM articles a WHERE source='MusicBrainz' AND kind IN ('artist','release','album') AND ("+enrichment_filter(mode)+") UNION "+alternatives+" AND ("+due+") UNION "+wiki+" AND ("+wiki_due+")"
 
 
 def field_due(store,kind,entity,provider,field):
@@ -501,8 +503,15 @@ def batch_router(store,manager=None):
                     if job.get('enrich'):
                         mode=job.get('mode','missing')
                         results=inspect_alternative_fields(store,manager,row['kind'],row['entity'],mode)
-                        if store.one("SELECT 1 FROM articles WHERE kind=? AND entity=? AND source='MusicBrainz'",(row['kind'],row['entity'])):
-                            status = external(enrich,store,row['kind'],row['entity'],True,mode)
+                        if store.one("SELECT 1 FROM external_links WHERE kind=? AND entity=? AND provider='Wikidata' AND state='manual'",(row['kind'],row['entity'])):
+                            try:
+                                external(enrich_wikidata,store,row['kind'],row['entity'],mode)
+                                status='linked'
+                            except HTTPException:
+                                status='skipped'
+                        elif store.one("SELECT 1 FROM articles WHERE kind=? AND entity=? AND source='MusicBrainz'",(row['kind'],row['entity'])):
+                            external(enrich,store,row['kind'],row['entity'],True,mode)
+                            status='linked'
                         else:
                             status='skipped'
                         if any(x['state']=='ready' for x in results):
