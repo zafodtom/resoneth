@@ -740,6 +740,38 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(summary,[dict(provider='Discogs',total=4,ready=1,missing=1,failed=1)])
             self.assertNotIn('private-entity',str(summary))
 
+    def test_itunes_candidate_can_be_confirmed_and_verified(self):
+        with patch.dict('os.environ',{'RESONETH_DISCOGS_TOKEN':'','RESONETH_AUDIODB_ENABLED':'0'}):
+            client,url,_=self.discovery_fixture()
+            responses=[
+                {'releases':[]},
+                {'resultCount':1,'results':[{'wrapperType':'collection','collectionId':99123,
+                    'collectionName':'Record','artistName':'Band','releaseDate':'2004-01-03T00:00:00Z','trackCount':2}]}
+            ]
+            with patch('core.metadata_adapters.request_json',side_effect=responses):
+                candidates=client.get('/api/v1/discovery/candidates/'+url.split('/')[-2]+'/release').json()
+            source=next(x for x in candidates['sources'] if x['provider']=='iTunes')
+            self.assertEqual(source['state'],'review')
+            self.assertEqual(source['candidates'][0]['external_id'],'99123')
+            release=self.store.one('SELECT release_id FROM identities LIMIT 1')['release_id']
+            confirmed=client.post('/api/v1/discovery/confirm/'+release+'/release/iTunes/99123',json={})
+            self.assertEqual(confirmed.status_code,200)
+            link=self.store.one("SELECT state FROM external_links WHERE kind='release' AND entity=? AND provider='iTunes'",(release,))
+            self.assertEqual(link['state'],'manual')
+            details={'resultCount':3,'results':[
+                {'wrapperType':'collection','collectionId':99123,'collectionName':'Record','artistName':'Band',
+                 'releaseDate':'2004-01-03T00:00:00Z','primaryGenreName':'Rock','trackCount':2},
+                {'wrapperType':'track','collectionId':99123,'trackName':'Song 1','discNumber':1,'trackNumber':1},
+                {'wrapperType':'track','collectionId':99123,'trackName':'Song 2','discNumber':1,'trackNumber':2}
+            ]}
+            with patch('core.metadata_adapters.request_json',return_value=details) as request:
+                response=client.post(url+'release/external',json={})
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(response.json()['sources'][0]['state'],'ready')
+            self.assertEqual(response.json()['sources'][0]['data']['listing'],'1.1 Song 1\\n1.2 Song 2')
+            self.assertEqual(response.headers['cache-control'],'no-store')
+            request.assert_called_once()
+
     def test_confirmed_external_details_are_temporary_and_attributed(self):
         from core.metadata_manager import Result
         with patch.dict('os.environ',{'RESONETH_DISCOGS_TOKEN':'test-token','RESONETH_AUDIODB_ENABLED':'1'}):
