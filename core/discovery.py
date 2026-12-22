@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException
 from . import providers as p
 from .communication import Temporary, note
 from .metadata_adapters import configured_manager
+from .matching import score_candidate
 
 JOB = 'info-batch'
 REVIEW = 'info-review:'
@@ -282,7 +283,8 @@ def batch_router(store,manager=None):
         if not rows:
             raise HTTPException(404,'Vydání nenalezeno.')
         order = provider_order(kind)
-        outcomes = manager.search(order,kind,rows[0])
+        local=dict(rows[0],track_count=len(rows))
+        outcomes = manager.search(order,kind,local)
         with lock:
             now = time.monotonic()
             for key in list(previews):
@@ -294,9 +296,14 @@ def batch_router(store,manager=None):
                         previews[(release,kind,name,hit['external_id'])]=(now+300,rows[0])
             while len(previews)>500:
                 previews.pop(next(iter(previews)))
-        return JSONResponse({'sources':[dict(provider=name,state=result.state,retry=result.retry,
-            candidates=result.value if result.state=='review' else []) for name,result in outcomes]},
-            headers={'Cache-Control':'no-store'})
+        sources=[]
+        for name,result in outcomes:
+            hits=[]
+            if result.state=='review':
+                hits=[dict(hit,**score_candidate(kind,local,hit)) for hit in result.value if isinstance(hit,dict)]
+                hits.sort(key=lambda hit:(hit.get('score') is not None,hit.get('score') or 0),reverse=True)
+            sources.append(dict(provider=name,state=result.state,retry=result.retry,candidates=hits))
+        return JSONResponse({'sources':sources},headers={'Cache-Control':'no-store'})
 
     @api.post('/verify-links/{release}/{kind}')
     def verify_links(release:str,kind:str):
