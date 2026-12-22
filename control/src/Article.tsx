@@ -7,11 +7,12 @@ type Kind=keyof typeof kinds;
 const fields={track:["authors","performers","versions","lyrics"],artist:["biography","origin","members","activity","discography"],album:["history","date","credits"],release:["history","date","label","producer","credits"]};
 const labels:Record<string,string>={matched:"Propojení",authors:"Autoři",performers:"Účinkující",versions:"Verze",lyrics:"Text / LRC",biography:"Životopis",origin:"Původ",members:"Členové",activity:"Aktivita",discography:"Diskografie",history:"Historie",date:"Datum",credits:"Spolupracovali",label:"Vydavatel",producer:"Producent",notes:"Osobní poznámky",external:"Externí ID",name:"Název",mbid:"MusicBrainz ID"};
 type Data=Record<string,string>;
-type Hit={mbid:string;name:string;detail:string};
-type Result={candidates:Hit[];credit?:{source:string;author?:string;license:string;link?:string;updated:number};automatic:boolean;rows:{language:string;updated:number;source:string;data:Data}[];lyrics?:{text:string;source:string}};
-type Props={track:string;elapsed?:number;edit?:boolean;initialKind?:Kind};
+type Hit={mbid:string;name:string;detail:string;credit?:string;year?:string;count?:number;alternative?:boolean};
+type Result={local?:{disc:number;track:number;title:string;year:string;album:string;album_artist:string}[];candidates:Hit[];credit?:{source:string;author?:string;license:string;link?:string;updated:number};automatic:boolean;rows:{language:string;updated:number;source:string;data:Data}[];lyrics?:{text:string;source:string}};
+type Props={track:string;elapsed?:number;edit?:boolean;initialKind?:Kind;direct?:boolean;onMatched?:()=>void};
 export function Article(props:Props){
   const [kind,select]=useState<Kind>(props.initialKind||"track"),[open,toggle]=useState(false);
+  if(props.direct)return <Page key={props.track+props.initialKind} {...props} kind={props.initialKind||"track"}/>;
   return <details onToggle={e=>toggle(e.currentTarget.open)} style={{overflowWrap:"anywhere"}}>
     <summary>Hudební encyklopedie a text</summary>
     {open&&<><select aria-label="Typ záznamu" value={kind} onChange={e=>select(e.target.value as Kind)}>
@@ -19,12 +20,12 @@ export function Article(props:Props){
       <Page key={props.track+kind} {...props} kind={kind}/></>}
   </details>;
 }
-function Page({track,elapsed,edit,kind}:Props&{kind:Kind}){
+function Page({track,elapsed,edit,kind,onMatched}:Props&{kind:Kind}){
   const url="/info/"+track+"/"+kind;
   const [result,set]=useState<Result>(),[msg,say]=useState(""),[lang,language]=useState("cs"),[data,draft]=useState<Data>({});
   const [mbid,id]=useState(""),[choice,preview]=useState<{data:Data;confirm:number}>(),[busy,wait]=useState(false);
   const local=(r?:Result,l=lang)=>r?.rows.find(x=>x.language===l&&x.source==="manual");
-  useEffect(()=>{let active=true;api<Result>(url).then(r=>{if(active){set(r);list(r.candidates||[]);draft(local(r)?.data||{});}}).catch(e=>say(String(e)));return ()=>{active=false;};},[url]);
+  useEffect(()=>{let active=true;api<Result>(url).then(r=>{if(active){set(r);list(r.candidates||[]);draft(local(r)?.data||{});}}).catch(e=>say(e instanceof Error?e.message:String(e)));return ()=>{active=false;};},[url]);
   const merged=Object.assign({},...(result?.rows||[]).slice().reverse().map(r=>r.data)) as Data;
   const [remote,setRemote]=useState(""),[hits,list]=useState<Hit[]>([]);
   const text=merged.lyrics||result?.lyrics?.text||remote;
@@ -43,7 +44,7 @@ function Page({track,elapsed,edit,kind}:Props&{kind:Kind}){
         const r=await api<{message:string}>(url+"/enrich","POST");
         set(await api<Result>(url));say(r.message);
       }
-    }catch(e){say(String(e));}finally{wait(false);}
+    }catch(e){say(e instanceof Error?e.message:String(e));}finally{wait(false);}
   }
   const lines=useMemo(()=>timedLines(text),[text]);
   const active=lines.filter(x=>x.time<=(elapsed??-1)).length-1;
@@ -55,23 +56,38 @@ function Page({track,elapsed,edit,kind}:Props&{kind:Kind}){
         if(!choice||selected!==mbid){id(selected);preview(r);return;}
         preview(undefined);list([]);
       }else await api(url,"PUT",{language:lang,data,revision:local(result)?.updated||0});
-      set(await api<Result>(url));say("Uloženo");
-    }catch(e){say(String(e));preview(undefined);}finally{wait(false);}
+      set(await api<Result>(url));say("Uloženo");if(match)onMatched?.();
+    }catch(e){say(e instanceof Error?e.message:String(e));preview(undefined);}finally{wait(false);}
   }
-  return <div style={{paddingBlock:12}}>
+  const album=result?.local?.[0];
+  const rank=(h:Hit)=>{
+    const reasons=[];
+    if(album&&["release","album"].includes(kind)){
+      if(album.album.toLowerCase()===h.name.toLowerCase())reasons.push("název");
+      if(h.credit&&album.album_artist?.toLowerCase()===h.credit.toLowerCase())reasons.push("interpret");
+      if(h.year&&String(album.year)===h.year)reasons.push("rok");
+      if(h.count===result?.local?.length)reasons.push("počet skladeb");
+    }
+    return reasons;
+  };
+  return <div className="article" style={{paddingBlock:12}}>
     {kind==="artist"&&result&&<img key={credit?.updated||0} src={"/api/v1/info/"+track+"/photo/local?v="+(credit?.updated||0)} style={{maxWidth:"100%",maxHeight:180}} alt="" onError={e=>e.currentTarget.hidden=true}/>}
     {kind==="release"&&credit&&<img src={"/api/v1/tracks/"+track+"/artwork?v="+credit.updated} style={{maxWidth:"100%",maxHeight:180}} alt="Obal vydání"/>}
-    {credit&&<p className="muted"><a href={credit.source} target="_blank" rel="noreferrer">Externí obrázek</a> · {credit.author} {credit.link?<a href={credit.link} target="_blank" rel="noreferrer">{credit.license}</a>:credit.license} · zmenšeno do JPEG, místní obrázek má přednost</p>}
-    {merged.wiki&&<p><a href={merged.wiki} target="_blank" rel="noreferrer">Wikipedia · autoři a historie článku</a> · zkrácený úvod · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a></p>}
-    {result?.rows.map(r=><p key={r.source+r.language} className="muted">{r.source==="manual"?"Ručně":r.source} · {r.language} · {new Date(r.updated*1000).toLocaleString("cs")}</p>)}
-    {Object.entries(merged).filter(([k])=>k!=="lyrics"&&k!=="wiki").map(([k,v])=><p key={k} style={{whiteSpace:"pre-wrap"}}><b>{labels[k]}</b> · {v}</p>)}
+    {Object.entries(merged).filter(([k])=>!["lyrics","wiki","listing"].includes(k)).map(([k,v])=>
+      ["members","discography"].includes(k)?<details key={k}><summary>{labels[k]}</summary><p style={{whiteSpace:"pre-line"}}>{v}</p></details>:
+      <section key={k}><b>{labels[k]||k}</b><p style={{whiteSpace:"pre-wrap"}}>{v.slice(0,420)}</p>
+      {v.length>420&&<details><summary>Číst dál</summary><p style={{whiteSpace:"pre-wrap"}}>{v.slice(420)}</p></details>}</section>)}
     {result&&kind==="track"&&!text&&<><p className="muted">Na vyžádání odešle Core do LRCLIB název skladby, interpreta, album a délku. Text zůstane jen v otevřeném detailu.</p>
       <button disabled={busy} onClick={()=>load("lyrics")}>Vyhledat text v LRCLIB</button></>}
     {text&&<><h3>Text · {merged.lyrics?"ručně":result?.lyrics?.source||"LRCLIB"}</h3>
       {lines.length&&elapsed!==undefined?<div aria-live="polite">{lines.slice(Math.max(active-1,0),active+3).map((line,i)=>
         <p key={i} className={line===lines[active]?"":"muted"}>{line===lines[active]?<strong>{line.text}</strong>:line.text}</p>)}</div>:
-        <p style={{whiteSpace:"pre-wrap"}}>{text}</p>}</>}
+        <p style={{whiteSpace:"pre-wrap"}}>{lines.length?lines.map(x=>x.text).join("\n"):text}</p>}</>}
     {result&&!text&&!Object.keys(merged).length&&<p>Zatím bez údajů.</p>}
+    <footer>    {credit&&<p className="muted"><a href={credit.source} target="_blank" rel="noreferrer">Externí obrázek</a> · {credit.author} {credit.link?<a href={credit.link} target="_blank" rel="noreferrer">{credit.license}</a>:credit.license} · zmenšeno do JPEG, místní obrázek má přednost</p>}
+    {merged.wiki&&<p><a href={merged.wiki} target="_blank" rel="noreferrer">Wikipedia · autoři a historie článku</a> · zkrácený úvod · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a></p>}
+    {result?.rows.map(r=><p key={r.source+r.language} className="muted">{r.source==="manual"?"Ručně":r.source} · {r.language} · {new Date(r.updated*1000).toLocaleString("cs")}</p>)}
+    </footer>
     {edit&&result&&<><details><summary>Ruční údaje a poznámky</summary>
       <select aria-label="Jazyk" value={lang} disabled={busy} onChange={e=>{language(e.target.value);draft(local(result,e.target.value)?.data||{});}}>
         <option value="cs">Čeština</option><option value="en">English</option></select>
@@ -80,15 +96,22 @@ function Page({track,elapsed,edit,kind}:Props&{kind:Kind}){
       <button disabled={busy} onClick={()=>submit()}>Uložit ruční údaje</button></details>
       {merged.mbid&&kind!=="track"&&<button disabled={busy} onClick={()=>load("enrich")}>
         {kind==="release"?"Získat obal z Cover Art Archive":kind==="artist"?"Načíst životopis a fotografii z Wikimedia":"Načíst historii alba z Wikipedie"}</button>}
-      <details><summary>Propojit s MusicBrainz</summary>
+      <details open={hits.length>0||undefined}><summary>Propojit s MusicBrainz</summary>
       <p>Vyhledání odešle název a interpreta. Náhled podle ID uložíte až potvrzením.</p>
       <button disabled={busy} onClick={()=>load("search")}>Vyhledat podle knihovny</button>
-      {hits.map(h=><p key={h.mbid}><button disabled={busy||choice?.data.mbid===h.mbid} onClick={()=>submit(true,h.mbid)}>{h.name} · {h.detail||h.mbid}</button></p>)}
+      {!!hits.length&&<div className="data-wrap"><table className="data-grid"><thead><tr><th>Výsledek</th><th>Údaje</th><th>Shoda</th></tr></thead><tbody>
+      {[...hits].sort((a,b)=>rank(b).length-rank(a).length).map(h=><tr key={h.mbid}><td><button disabled={busy||choice?.data.mbid===h.mbid} onClick={()=>submit(true,h.mbid)}>{h.name}</button></td>
+        <td>{h.detail||h.mbid}{h.alternative&&" · zkrácený dotaz"}</td><td>{rank(h).join(", ")||"—"}</td></tr>)}</tbody></table></div>}
       {merged.mbid&&<label style={{display:"block"}}><input type="checkbox" checked={result.automatic} disabled={busy}
-        onChange={async e=>{const enabled=e.target.checked;wait(true);try{await api(url+"/refresh","PUT",{enabled});set({...result,automatic:enabled});}catch(e){say(String(e));}finally{wait(false);}}}/>
+        onChange={async e=>{const enabled=e.target.checked;wait(true);try{await api(url+"/refresh","PUT",{enabled});set({...result,automatic:enabled});}catch(e){say(e instanceof Error?e.message:String(e));}finally{wait(false);}}}/>
         Při otevření automaticky obnovit potvrzené údaje starší než 30 dní</label>}
       <input placeholder="MusicBrainz UUID" disabled={busy} value={mbid} onChange={e=>{id(e.target.value.trim());preview(undefined);}}/>
-      {choice&&Object.entries(choice.data).map(([k,v])=><p key={k}>{labels[k]} · {v}</p>)}
+      {choice&&Object.entries(choice.data).filter(([k])=>k!=="listing").map(([k,v])=><p key={k}>{labels[k]} · {v}</p>)}
+      {choice&&<>{choice.data.listing&&<div className="compare"><section><b>Místní skladby</b>{result?.local?.map((t,i)=><p key={i}>{t.disc}.{t.track} {t.title}</p>)}</section>
+        <section><b>MusicBrainz</b>{choice.data.listing.split("\n").map((v,i)=><p key={i}>{v}</p>)}</section></div>}
+        <button disabled={busy} onClick={async()=>{wait(true);try{
+          await api(url+"/match","DELETE",{mbid,confirm:choice.confirm});preview(undefined);id("");say("Náhled zamítnut");
+        }catch(e){say(e instanceof Error?e.message:String(e));}finally{wait(false);}}}>Zamítnout náhled</button></>}
       <button disabled={busy||!mbid} onClick={()=>submit(true)}>{choice?"Potvrdit shodu":"Načíst náhled"}</button></details></>}
     <p role="status">{busy?"Načítám…":msg}</p>
   </div>;

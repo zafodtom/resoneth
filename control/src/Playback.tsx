@@ -13,7 +13,7 @@ type Scope="all"|"artist"|"album"|"genre"|"selection";
 type Quick={scope:Scope;value:string;artist?:string;track?:Track;addOnly?:boolean};
 type Page<T>={items:T[];total:number};
 const emptyPage={items:[],total:0};
-const labels={artist:"Interpret",album:"Album",track:"Skladba",search:"Knihovna"};
+const labels={artist:"Interpret",album:"Album",track:"Skladba",search:"Hledat"};
 const size=30;
 
 export function Playback({player,players,run,busy,onTransferred}:{player:Player;players:Player[];run:Action;busy:boolean;onTransferred:(player:Player,warning?:string|null)=>void}){
@@ -66,6 +66,7 @@ export function Playback({player,players,run,busy,onTransferred}:{player:Player;
   const [savedList,setSavedList]=useState("");
   const [saveError,setSaveError]=useState("");
   useEffect(()=>{if(!savedList)return;const timer=window.setTimeout(()=>setSavedList(""),3500);return ()=>window.clearTimeout(timer);},[savedList]);
+  const [target,setTarget]=useState(player.id);
   const [quick,setQuick]=useState<Quick|null>(null);
   const [operation,setOperation]=useState("replace");
   const [mode,setMode]=useState("sequential");
@@ -223,8 +224,8 @@ export function Playback({player,players,run,busy,onTransferred}:{player:Player;
   };
   const add=(t:Track,op:string,play=false)=>run("queue."+op,()=>update({track_ids:[t.id],operation:op,start:play}));
   const openQuick=(q:Quick,addOnly=false)=>{
-    setQuick({...q,addOnly});setOperation(addOnly?"append":"replace");
-    setMode(q.scope==="all"?"random":"sequential");setStart(!addOnly);
+    setTarget(player.id);setQuick({...q,addOnly});setOperation(addOnly?"append":"replace");
+    setMode(q.scope==="all"?"random":"sequential");setStart(false);
     record("queue.quick_open","playback",player.id);
   };
   const openSearchAdd=(t:Track)=>openQuick({scope:"selection",value:t.title,track:t},true);
@@ -303,12 +304,15 @@ export function Playback({player,players,run,busy,onTransferred}:{player:Player;
           <div className="rows">{!hasSearch?<p className="placeholder muted">Zadejte název skladby, interpreta nebo alba.</p>:searchLoading||resultKey!==searchKey?<p className="placeholder muted">Vyhledávání…</p>:searchError?<p className="warning">{searchError}</p>:library.items.length?library.items.map(searchRow):<p className="placeholder muted">Žádné odpovídající skladby.</p>}</div>
         </>:!track?<p className="placeholder muted">Vyberte skladbu z knihovny.</p>:tab==="track"?<div className="rows info-content">
           <h2>{track.title}</h2><p className="muted">{track.artist} · {track.album}</p>
-          <Article key={track.id} track={track.id} elapsed={now.elapsed}/>
-          <dl><dt>Formát souboru</dt><dd>{sourceFormat(track)}</dd><dt>Délka</dt><dd>{clock(track.duration)}</dd><dt>Žánr</dt><dd>{track.genre||"—"}</dd><dt>Disk / skladba</dt><dd>{track.disc||"—"} / {track.track||"—"}</dd><dt>Dynamický rozsah</dt><dd>{track.dr||"—"}</dd><dt>Výstup ALSA</dt><dd>{format||"—"}</dd></dl>
-        </div>:<>
+          <Article direct key={track.id} track={track.id} elapsed={now.elapsed}/>
+          <details><summary>Technické údaje</summary><dl><dt>Formát souboru</dt><dd>{sourceFormat(track)}</dd><dt>Délka</dt><dd>{clock(track.duration)}</dd><dt>Žánr</dt><dd>{track.genre||"—"}</dd><dt>Disk / skladba</dt><dd>{track.disc||"—"} / {track.track||"—"}</dd><dt>Dynamický rozsah</dt><dd>{track.dr||"—"}</dd><dt>Výstup ALSA</dt><dd>{format||"—"}</dd></dl></details>
+        </div>:<div className="rows info-content">
+          <h2>{tab==="artist"?artist:album}</h2><Article track={track.id} direct initialKind={tab}/>
+          {tab==="album"&&<details><summary>Vydání</summary><Article track={track.id} direct initialKind="release"/></details>}
+          <details><summary>{tab==="artist"?"Alba v knihovně":"Skladby alba"}</summary>
           <div className="panel-head info-head"><div><h2>{tab==="artist"?artist:album}</h2><small>{tab==="artist"?"Alba v knihovně":albumArtist}</small></div><Pager page={infoPage} total={tab==="artist"?albums.total:albumTracks.total} size={size} onChange={setInfoPage}/></div>
-          <div className="rows">{infoError?<p className="warning">{infoError}</p>:infoLoading?<p className="placeholder muted">Načítání…</p>:tab==="artist"?albums.items.map(a=><div className="track-row" key={a.album+"\u0000"+a.album_artist}><div className="track-main"><span><b>{a.album||"Bez názvu"}</b><small>{a.album_artist} · {a.tracks} skladeb interpreta</small></span></div><button title="Přidat album do fronty" aria-label={"Přidat album "+a.album} disabled={disabled||!a.album} onClick={()=>openQuick({scope:"album",value:a.album,artist:a.album_artist},true)}><Icon name="plus"/></button></div>):albumTracks.items.map(searchRow)}</div>
-        </>}
+          <div className="rows">{infoError?<p className="warning">{infoError}</p>:infoLoading?<p className="placeholder muted">Načítání…</p>:tab==="artist"?albums.items.map(a=><div className="track-row" key={a.album+"\u0000"+a.album_artist}><div className="track-main"><span><b>{a.album||"Bez názvu"}</b><small>{a.album_artist} · {a.tracks} skladeb interpreta</small></span></div><button title="Přidat album do fronty" aria-label={"Přidat album "+a.album} disabled={disabled||!a.album} onClick={()=>openQuick({scope:"album",value:a.album,artist:a.album_artist},true)}><Icon name="plus"/></button></div>):albumTracks.items.map(searchRow)}</div></details>
+        </div>}
       </section>
     </div>
     {savedList&&<div className="queue-toast" role="status"><Icon name="check"/><span>{savedList}</span><button aria-label="Zavřít oznámení" onClick={()=>setSavedList("")}><Icon name="close"/></button></div>}
@@ -323,15 +327,22 @@ export function Playback({player,players,run,busy,onTransferred}:{player:Player;
       <form className="dialog" role="dialog" aria-modal="true" aria-label="Přidat do fronty" onClick={e=>e.stopPropagation()} onSubmit={e=>{e.preventDefault();void run("queue.quick_play",async()=>{
         const t=quick.track;
         const body=quick.scope==="selection"&&t?{track_ids:[t.id]}:{scope:quick.scope,value:quick.value,album_artist:quick.artist??""};
+        if(!players.some(p=>p.id===target&&p.online))throw Error("Cílový přehrávač je nedostupný.");
+        if(target!==player.id){
+          const dest=endpoint(target)+"/queue";
+          const {revision}=await api<Queue>(dest+"?limit=1");
+          await api(dest,"POST",{...body,operation,mode,start,revision});setQuick(null);return;
+        }
         await update({...body,operation,mode,start});if(operation==="replace"&&rowsRef.current){rowsRef.current.scrollTop=0;setScrollTop(0);}setQuick(null);
       });}}>
         <h2>{quick.addOnly?"Přidat do fronty":quick.value||"Celá knihovna"}</h2>
+        <label>Cíl této akce<select value={target} onChange={e=>setTarget(e.target.value)}>{players.map(p=><option key={p.id} value={p.id} disabled={!p.online}>{p.name}{!p.online&&" · offline"}</option>)}</select></label>
         {quick.track&&<label>Rozsah<select value={quick.scope} onChange={e=>{
           const scope=e.target.value as Scope,t=quick.track!;
           setQuick({...quick,scope,value:scope==="artist"?(t.artist||t.album_artist):scope==="album"?t.album:t.title,artist:t.album_artist});
         }}><option value="selection">Skladba · {quick.track.title}</option><option value="album" disabled={!quick.track.album||!quick.track.album_artist}>Celé album · {quick.track.album}</option><option value="artist" disabled={!quick.track.artist&&!quick.track.album_artist}>Celý interpret · {quick.track.artist||quick.track.album_artist}</option></select></label>}
         {!quick.track&&quick.addOnly&&<p>{quick.value}</p>}
-        <label>Fronta<select value={operation} onChange={e=>setOperation(e.target.value)}>{!quick.addOnly&&<option value="replace">Nahradit</option>}<option value="insert">Vložit za aktuální skladbu</option><option value="append">Přidat na konec</option></select></label>
+        <label>Fronta<select value={operation} onChange={e=>setOperation(e.target.value)}><option value="replace">Vyčistit a přidat</option><option value="insert">Vložit za aktuální skladbu</option><option value="append">Přidat na konec</option></select></label>
         {!quick.addOnly&&<><label>Režim<select value={mode} onChange={e=>setMode(e.target.value)}><option value="sequential">Sekvenční</option><option value="random">Náhodný</option></select></label><label className="check"><input type="checkbox" checked={start} onChange={e=>setStart(e.target.checked)}/>Spustit přehrávání ihned</label></>}
         <div className="dialog-actions"><button type="button" disabled={busy} onClick={()=>{setQuick(null);record("queue.quick_cancel","playback",player.id);}}>Zrušit</button><button className="primary" disabled={queueDisabled} type="submit">{quick.addOnly?"Přidat":"Potvrdit"}</button></div>
       </form>

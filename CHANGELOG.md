@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0-alpha.6 · Web a diagnostika / Web and diagnostics
+
+- Přehrávač, Knihovna a Studio. Volba cíle pro jednu akci, údaje přímo na záložkách, kontextové detaily, hromadné úpravy v dialogu, správa žánrů, duplicity a místní čas statistik.
+- Studio → Komunikace. Posledních 250 událostí v RAM, filtr a export. Automatické opakování dočasných chyb dávky a porovnání kandidátů.
+- Core and web only. Three views, temporary queue targets, catalogue editing, local statistics, provider diagnostics, review and bounded retry. Existing database schema and native clients unchanged.
+
 ## 0.9.0-alpha.5 · Hudební encyklopedie / Music discovery
 - Studio search, review queue, opt-in exact edition links, resumable enrichment, Wikipedia introductions, attributed portraits and fallback covers. On-demand LRCLIB text and LRC in Studio and web Playback. Schema 4 and player protocol 1 unchanged. No production acceptance.
 

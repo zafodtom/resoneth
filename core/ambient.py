@@ -9,6 +9,7 @@ import random
 import re
 import threading
 import time
+from .communication import note, error_name
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 from urllib.request import build_opener, HTTPRedirectHandler, Request
@@ -46,11 +47,17 @@ def download(url, limit):
     }:
         raise ValueError("Untrusted photo host")
     req = Request(url, headers={"User-Agent": "ResonethAmbient/0.5 (https://github.com/zafodtom/resoneth)"})
-    with build_opener(NoRedirect()).open(req, timeout=10) as response:
-        data = response.read(limit + 1)
-        if len(data) > limit:
-            raise ValueError("Oversized response")
-        return data
+    start=time.monotonic()
+    try:
+        with build_opener(NoRedirect()).open(req, timeout=10) as response:
+            data = response.read(limit + 1)
+            if len(data) > limit:
+                raise ValueError("Oversized response")
+            note("Commons","Spořič", "OK",start,getattr(response,"status",200))
+            return data
+    except (OSError,ValueError) as exc:
+        note("Commons","Spořič",error_name(exc),start,getattr(exc,"code",None))
+        raise
 
 
 def prepare(data):

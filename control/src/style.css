@@ -231,3 +231,12 @@ h2{font-size:20px;font-weight:550;line-height:1.3}
 .queue-toast{position:fixed;right:16px;bottom:16px;z-index:6;max-width:calc(100vw - 32px);display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--panel);box-shadow:0 8px 24px #0008;overflow-wrap:anywhere}
 .queue-toast>.icon{color:#60bf92;flex:none}.queue-toast button{padding:4px;flex:none}
 .queue-save-error{color:#ff9696;margin:0}.dialog input[aria-invalid=true]{border-color:#dc5353}
+.article{overflow-wrap:anywhere;line-height:1.55}
+.article footer:not(:empty){border-top:1px solid var(--line);font-size:.84em;color:var(--muted)}
+.article a,.article summary,.info-content summary{color:var(--gold);cursor:pointer}
+.article p{margin:5px 0 12px}
+.article details,.info-content details{margin-block:10px}
+.article button{max-width:100%;white-space:normal}
+.compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+@media(max-width:980px){.top nav a{padding:9px 7px;font-size:14px}}
+@media(max-width:480px){.top nav a{font-size:13px;padding:8px 3px}.top nav .icon{display:none}}

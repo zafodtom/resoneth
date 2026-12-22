@@ -96,12 +96,20 @@ def studio_router(store):
         return store.all("""SELECT g.*,count(*) n FROM genre_map g JOIN track_genres USING(alias)
             GROUP BY alias ORDER BY sort_text(main),sort_text(sub),sort_text(alias),alias""")
 
+    @router.get('/genre-summary')
+    def genre_summary():
+        return store.one("""SELECT count(DISTINCT CASE WHEN g.assigned=1 THEN track_id END) mapped,
+            count(DISTINCT CASE WHEN g.assigned=0 THEN track_id END) pending
+            FROM track_genres JOIN genre_map g USING(alias)""")
+
     @router.get('/genre-tree')
     def tree():
         return store.all("""WITH nodes AS (
             SELECT main,sub FROM genre_tree UNION SELECT main,'' FROM genre_map
             UNION SELECT main,sub FROM genre_map)
-            SELECT n.main,n.sub,count(DISTINCT t.track_id) n FROM nodes n
+            SELECT n.main,n.sub,count(DISTINCT t.track_id) n,
+              EXISTS(SELECT 1 FROM genre_tree x WHERE x.main=n.main AND x.sub=n.sub)
+                OR max(coalesce(g.assigned,0)) managed FROM nodes n
             LEFT JOIN genre_map g ON g.main=n.main AND (n.sub='' OR g.sub=n.sub)
             LEFT JOIN track_genres t ON t.alias=g.alias
             GROUP BY n.main,n.sub ORDER BY sort_text(n.main),sort_text(n.sub),n.main,n.sub""")
@@ -149,7 +157,7 @@ def studio_router(store):
     def catalog(view:Literal['artists','albums','releases','tracks','history']='tracks',
                 q:str=Query('',max_length=200),artist:str|None=None,album:str|None=None,
                 release:str|None=None,genre:str|None=None,codec:str|None=None,
-                letter:str=Query('',pattern='^[A-Z#]?$'),sub:str|None=None,
+                compilation:bool=False,letter:str=Query('',pattern='^[A-Z#]?$'),sub:str|None=None,
                 status:Literal['all','available','missing','issues','no_dr','liked','disliked']='all',
                 sort:Literal['name','count','duration','artist','disc','recent','album','codec','dr']='name',
                 desc:bool=False,offset:int=Query(0,ge=0),limit:int=Query(40,ge=1,le=100)):
@@ -163,6 +171,8 @@ def studio_router(store):
             source += ' JOIN tracks_fts ON tracks_fts.rowid=t.rowid'
             conditions.append('tracks_fts MATCH ?')
             args.append(' AND '.join('"'+term+'"*' for term in terms))
+        if compilation:
+            conditions.append('c.compilation=1')
         if artist is not None:
             conditions.append('(t.artist=? OR a.artist=?)')
             args.extend([artist,artist])

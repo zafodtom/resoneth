@@ -7,6 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
 from . import providers as p
+from .communication import Temporary, note
 
 JOB = 'info-batch'
 REVIEW = 'info-review:'
@@ -46,6 +47,7 @@ def enrich(store,kind,entity,batch=False):
     mbid = json.loads(current['data'])['mbid']
     article = image = None
     notices = []
+    failures = []
     def attempt(label,fn,*params):
         try:
             result = external(fn,*params)
@@ -53,16 +55,17 @@ def enrich(store,kind,entity,batch=False):
                 notices.append(label+' nenalezeno')
             return result
         except HTTPException as exc:
-            if batch and exc.status_code in (429,502):
-                raise
+            if batch and exc.status_code in (429,502,503):
+                failures.append(exc)
             notices.append(label+' · '+str(exc.detail))
     if kind=='release':
         image = attempt('Obal',p.cover,mbid)
     else:
         item = attempt('Wikidata',p.wikidata,kind,mbid)
         if item:
-            article = attempt('Článek',p.biography,item)
-            if kind=='artist':
+            if not batch or not store.one("SELECT 1 FROM articles WHERE kind=? AND entity=? AND source='Wikipedia'",args):
+                article = attempt('Článek',p.biography,item)
+            if kind=='artist' and (not batch or not store.one('SELECT 1 FROM settings WHERE key=?',(image_key(*args),))):
                 image = attempt('Fotografie',p.portrait,item)
     with store.connect() as c:
         c.execute('BEGIN IMMEDIATE')
@@ -82,6 +85,8 @@ def enrich(store,kind,entity,batch=False):
             c.executemany('INSERT OR REPLACE INTO settings VALUES(?,?)',
                           [(key,raw),(key+':credit',json.dumps(dict(credit,updated=time.time())))])
             notices.append('Obrázek uložen')
+    if failures:
+        raise failures[0]
     if batch:
         return 'linked' if article or image else 'skipped'
     return ' · '.join(notices)
@@ -154,10 +159,15 @@ def identify(store,release,automatic):
     return 'linked'
 
 
+def wait_for_retry(interrupted,delay):
+    return interrupted.wait(delay)
+
+
 def batch_router(store):
     api = APIRouter(prefix='/api/v1/discovery')
     lock = threading.Lock()
     running = False
+    interrupted = threading.Event()
 
     def state():
         row = store.one('SELECT value FROM settings WHERE key=?',(JOB,))
@@ -188,7 +198,7 @@ def batch_router(store):
                         AND source='MusicBrainz') ORDER BY r.id LIMIT 1""",(job['cursor'],))
                 if not row:
                     with lock:
-                        save(dict(job,state='done'))
+                        save(dict(job,state='done',error='',retry_at=0))
                     return
                 release = row['id']
                 try:
@@ -196,6 +206,20 @@ def batch_router(store):
                         status = external(enrich,store,row['kind'],row['entity'],True)
                     else:
                         status = external(identify,store,release,job['automatic'])
+                except Temporary as exc:
+                    attempts=job.get('attempts',0)+1
+                    delay=max(exc.retry,15*2**min(6,attempts-1))
+                    with lock:
+                        if state()['state']!='running':
+                            return
+                        if attempts>6:
+                            save(dict(job,state='paused',error=exc.detail,retry_at=0))
+                            return
+                        save(dict(job,error=exc.detail,attempts=attempts,retry_at=time.time()+delay))
+                    note('Core','Dávka','Čekám na opakování',retry=delay)
+                    if wait_for_retry(interrupted,delay):
+                        return
+                    continue
                 except HTTPException as exc:
                     if exc.status_code in (429,502):
                         with lock:
@@ -206,7 +230,11 @@ def batch_router(store):
                     store.execute("INSERT OR IGNORE INTO settings VALUES(?,'[]')",(REVIEW+release,))
                 with lock:
                     job[status]+=1
-                    save(dict(job,cursor=release,state=state()['state']))
+                    if status=='review':
+                        entry=store.one('SELECT value FROM settings WHERE key=?',(REVIEW+release,))
+                        if entry and entry['value']=='[]':
+                            job['unmatched']=job.get('unmatched',0)+1
+                    save(dict(job,cursor=release,state=state()['state'],attempts=0,retry_at=0,error=''))
         except Exception:
             with lock:
                 save(dict(state(),state='paused',error='Úloha přerušena. Zkontrolujte data a pokračujte.'))
@@ -225,10 +253,15 @@ def batch_router(store):
             JOIN albums a ON a.id=r.album_id WHERE s.key GLOB 'info-review:*'
             AND EXISTS(SELECT 1 FROM catalog WHERE release_id=r.id)
             AND NOT EXISTS(SELECT 1 FROM articles WHERE kind='release' AND entity=r.id AND source='MusicBrainz')"""
-        items = store.all("""SELECT a.artist,a.title,r.id,(SELECT track_id FROM catalog
+        items = store.all("""SELECT a.artist,a.title,r.id,json_array_length(s.value) hits,(SELECT track_id FROM catalog
             WHERE release_id=r.id LIMIT 1) track"""+sql+' ORDER BY a.artist,a.title,r.id LIMIT 10 OFFSET ?',
                           (max(0,offset),))
         return dict(job,active=active,items=items,total=store.one('SELECT count(*) n'+sql)['n'])
+
+    @api.post('/defer/{release}')
+    def defer(release:str):
+        store.execute('DELETE FROM settings WHERE key=?',(REVIEW+release,))
+        return {'ok':True}
 
     @api.post('/{action}')
     def change(action:str):
@@ -236,15 +269,27 @@ def batch_router(store):
         with lock:
             job = state()
             if action=='pause' and running:
-                save(dict(job,state='paused'))
+                save(dict(job,state='paused',retry_at=0))
+                interrupted.set()
                 return {'ok':True}
             if running:
                 raise HTTPException(409,'Úloha ještě běží.')
             if action in ('start','suggest','enrich'):
                 job = dict(cursor='',enrich=action=='enrich',automatic=action=='start',linked=0,review=0,skipped=0)
+                if action=='enrich':
+                    job['planned']=store.one("""SELECT count(*) n FROM articles a
+                        WHERE source='MusicBrainz' AND kind IN ('artist','release','album')
+                        AND ((kind!='release' AND NOT EXISTS(SELECT 1 FROM articles w WHERE w.kind=a.kind
+                            AND w.entity=a.entity AND w.source='Wikipedia')) OR
+                        (kind!='album' AND NOT EXISTS(SELECT 1 FROM settings
+                            WHERE key='info-image:'||a.kind||':'||a.entity)))""")['n']
+                else:
+                    job['planned']=store.one("""SELECT count(*) n FROM releases r WHERE NOT EXISTS(
+                        SELECT 1 FROM articles WHERE kind='release' AND entity=r.id AND source='MusicBrainz')""")['n']
             elif action!='resume' or 'cursor' not in job or job['state']=='done':
                 raise HTTPException(409,'Spusťte novou úlohu.')
-            save(dict(job,state='running',error=''))
+            interrupted.clear()
+            save(dict(job,state='running',error='',attempts=0,retry_at=0))
             running = True
             threading.Thread(target=worker,daemon=True).start()
         return {'ok':True}

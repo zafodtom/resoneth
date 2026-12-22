@@ -2,8 +2,8 @@ import {useEffect,useState} from "react";
 import {api} from "./api";
 import {Article} from "./Article";
 
-type Job={enrich?:boolean;automatic?:boolean;state:string;active:boolean;linked:number;review:number;skipped:number;error?:string;
-  total:number;items:{id:string;track:string;title:string;artist:string}[]};
+type Job={planned?:number;retry_at?:number;attempts?:number;unmatched?:number;enrich?:boolean;automatic?:boolean;state:string;active:boolean;linked:number;review:number;skipped:number;error?:string;
+  total:number;items:{hits:number;id:string;track:string;title:string;artist:string}[]};
 
 export function Discovery(){
   const [job,set]=useState<Job>(),[offset,page]=useState(0),[message,say]=useState(""),
@@ -14,9 +14,9 @@ export function Discovery(){
       try{
         const result=await api<Job>("/discovery?offset="+offset);
         if(!live)return;
-        set(result);
+        set(result);say("");
         if(result.active)timer=window.setTimeout(read,2500);
-      }catch(e){if(live)say(String(e));}
+      }catch(e){if(live){say(String(e));timer=window.setTimeout(read,5000);}}
     }
     void read();
     return ()=>{live=false;clearTimeout(timer);};
@@ -26,6 +26,8 @@ export function Discovery(){
     try{await api("/discovery/"+action,"POST");refresh(x=>x+1);}
     catch(e){say(String(e));}finally{wait(false);}
   }
+  const done=job?.linked!=null?job.linked+job.review+job.skipped:0;
+  const [chosen,select]=useState("");
   return <section className="panel studio-panel">
     <h2>Identifikace vydání</h2>
     <p>Core odešle MusicBrainz názvy alb a interpretů u nepropojených vydání. Skladby porovná místně. Pozastavení dokončí rozpracované vydání.</p>
@@ -40,10 +42,19 @@ export function Discovery(){
           {job.state==="paused"&&<button disabled={busy} onClick={()=>change("resume")}>Pokračovat v původním režimu</button>}</>}
         <button onClick={()=>refresh(x=>x+1)}>Obnovit seznam</button>
       </div>
-      {job.state!=="idle"&&<p role="status">{job.state==="done"?"Dokončeno":job.state==="paused"?"Pozastaveno":"Probíhá"} · {job.enrich?"doplněno":job.automatic?"automaticky propojeno":"propojeno ručně v dávce"} {job.linked} · k revizi {job.review} · přeskočeno {job.skipped} {job.error}</p>}
+      {job.state!=="idle"&&<>
+        <p role="status">{job.state==="done"?"Dokončeno":job.state==="paused"?"Pozastaveno":job.retry_at?"Čekání":"Probíhá"} · {done} / {job.planned??"—"}
+          {" · "}{job.enrich?"doplněno":"propojeno"} {job.linked} · k revizi {job.review} (bez shody {job.unmatched||0}) · přeskočeno {job.skipped}</p>
+        {!!job.planned&&<progress value={done} max={Math.max(done,job.planned)} style={{width:"100%"}}/>}
+        {job.error&&<p className="warning">{job.error} {!!job.retry_at&&job.active&&<>Opakování {job.attempts}/6 · {new Date(job.retry_at*1000).toLocaleString("cs")}</>}</p>}
+      </>}
       <h3>K ruční kontrole ({job.total})</h3>
-      {job.items.map(item=><div key={item.id}><strong>{item.artist} · {item.title}</strong>
-        <Article track={item.track} initialKind="release" edit/></div>)}
+      <div className="data-wrap"><table className="data-grid"><thead><tr><th>Interpret</th><th>Album</th><th>Kandidáti</th><th>Kontrola</th></tr></thead><tbody>
+      {job.items.map(item=><tr key={item.id}><td>{item.artist}</td><td>{item.title}</td><td>{item.hits||"Bez shody"}</td>
+        <td><button onClick={()=>select(item.id===chosen?"":item.id)}>{item.id===chosen?"Zavřít":"Porovnat"}</button>
+        <button title="Vrátí se při novém hledání" onClick={async()=>{try{await api("/discovery/defer/"+item.id,"POST");refresh(x=>x+1);}catch(e){say(String(e));}}}>Odložit</button></td></tr>)}
+      </tbody></table></div>
+      {job.items.filter(item=>item.id===chosen).map(item=><div key={item.id}><details><summary>Samostatně propojit interpreta</summary><Article track={item.track} direct initialKind="artist" edit/></details><details><summary>Samostatně propojit album</summary><Article track={item.track} direct initialKind="album" edit/></details><Article track={item.track} direct initialKind="release" edit onMatched={()=>refresh(x=>x+1)}/></div>)}
       <div className="s-tools">
         {offset>0&&<button onClick={()=>page(offset-10)}>Předchozí</button>}
         {offset+10<job.total&&<button onClick={()=>page(offset+10)}>Další</button>}

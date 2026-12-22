@@ -252,7 +252,7 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(assign(aliases).status_code,200)
         self.assertEqual(catalog(genre='Rock',sub='Art')['total'],3)
         self.assertEqual(catalog(genre='Rock',sub='Other')['total'],0)
-        self.assertIn({'main':'Rock','sub':'Art','n':3},client.get(API+'genre-tree').json())
+        self.assertIn({'main':'Rock','sub':'Art','n':3,'managed':1},client.get(API+'genre-tree').json())
         self.index(full=True)
         self.assertEqual(catalog(genre='Rock')['total'],3)
         self.assertEqual(assign(aliases,True).status_code,200)
@@ -786,3 +786,102 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(self.batch(c,'start')['review'],1)
         self.assertEqual(self.store.one('SELECT count(*) n FROM articles')['n'],1)
         self.assertEqual(c.get(url+'artist').json()['rows'][0]['data']['mbid'],mbid)
+
+    def test_external_log_redaction_retry_and_clear(self):
+        from core import providers as p
+        from core.communication import events, note, Temporary, delay_for
+        from urllib.error import HTTPError
+        c=self.app()
+        url='/api/v1/system/communication'
+        self.addCleanup(events,True)
+        events(True)
+        endpoint='https://musicbrainz.org/ws/2/release?query=PrivateSong'
+        error=HTTPError(endpoint,429,'PrivateSong',{'Retry-After':'42'},None)
+        with patch.dict(p._cooldown,{},clear=True),patch.dict(p._next,{},clear=True),patch('core.providers.build_opener') as build:
+            build.return_value.open.side_effect=error
+            for _ in range(2):
+                with self.assertRaises(Temporary):
+                    p.fetch(endpoint)
+            build.return_value.open.assert_called_once()
+        response=c.get(url)
+        self.assertNotIn('PrivateSong',response.text)
+        self.assertNotIn('https',response.text)
+        wait,failed=response.json()
+        self.assertEqual(wait['outcome'],'Čekání v Core')
+        self.assertIsNone(wait['status'])
+        self.assertEqual((failed['status'],failed['retry']),(429,42))
+        with patch('core.communication.time.time',return_value=0):
+            self.assertEqual(delay_for('Thu, 01 Jan 1970 00:01:00 GMT'),61)
+        for _ in range(251):
+            note('Core','Test','OK')
+        self.assertEqual(len(c.get(url).json()),250)
+        self.assertEqual(TestClient(c.app).request('DELETE',url,json={}).status_code,403)
+        self.assertEqual(c.request('DELETE',url,json={}).json(),[])
+        self.assertEqual(c.get(url).json(),[])
+
+    def test_calendar_boundary_and_device_names(self):
+        self.legacy()
+        c=self.app()
+        self.store.execute("UPDATE history SET started=1704065400")
+        path='/api/v1/system/statistics?group=month&zone='
+        self.assertEqual(c.get(path+'Europe/Prague').json()[0]['label'],'2024-01')
+        self.assertEqual(c.get(path+'UTC').json()[0]['label'],'2023-12')
+        self.assertEqual(c.get(path+'No/Such').status_code,422)
+        self.assertNotIn('name',c.get('/api/v1/system/overview').json()['devices'][0])
+        self.assertEqual(c.get('/api/v1/system/overview?named=true').json()['devices'][0]['name'],'Test')
+
+    def test_retry_same_item_and_review(self):
+        from core.communication import Temporary
+        c,url,remote=self.discovery_fixture()
+        with patch('core.discovery.wait_for_retry',return_value=False) as wait,patch('core.providers.request',
+                side_effect=[Temporary('MusicBrainz','DNS',30),{'count':1,'releases':[remote]}]):
+            report=self.batch(c,'suggest')
+        self.assertEqual(wait.call_args.args[1],30)
+        self.assertEqual((report['state'],report['review'],report['planned']),('done',1,1))
+        release=report['items'][0]['id']
+        for kind,value in [('release',release),('artist','Band'),('album',self.store.one('SELECT album_id FROM identities')['album_id'])]:
+            track=c.get('/api/v1/info/resolve',params=dict(kind=kind,value=value)).json()['track']
+            self.assertEqual(c.get('/api/v1/info/'+track+'/'+kind).status_code,200)
+        self.assertEqual(len(c.get(url+'release').json()['local']),2)
+        self.assertEqual(c.post('/api/v1/discovery/defer/'+release,json={}).status_code,200)
+        self.assertEqual(c.get('/api/v1/discovery').json()['total'],0)
+        with patch('core.discovery.wait_for_retry',return_value=False) as wait,patch('core.providers.request',
+                side_effect=Temporary('MusicBrainz','DNS',10)):
+            self.assertEqual(self.batch(c,'suggest')['state'],'paused')
+        self.assertEqual([x.args[1] for x in wait.call_args_list],[15,30,60,120,240,480])
+
+    def test_shorter_title_is_never_an_automatic_match(self):
+        from core import providers as p
+        row=dict(artist='Band',album_artist='Band',album='Record (Deluxe Edition)')
+        with patch('core.providers.request',side_effect=[{'count':0,'releases':[]},
+                {'count':1,'releases':[{'title':'Record','id':uid()}]}]) as req:
+            hits,unique=p.search('release',row)
+        self.assertIn('release:"Record"',req.call_args.kwargs['query'])
+        self.assertFalse(unique)
+        self.assertTrue(hits[0]['alternative'])
+
+    def test_discard_only_current_preview(self):
+        c,url,remote=self.discovery_fixture()
+        with patch('core.encyclopedia.request',return_value=remote):
+            first,second=[c.post(url+'release/match',json={'mbid':remote['id']}).json() for _ in range(2)]
+        self.assertIn('Song 2',second['data']['listing'])
+        for preview,expected in [(first,1),(second,0)]:
+            data=dict(mbid=remote['id'],confirm=preview['confirm'])
+            self.assertEqual(c.request('DELETE',url+'release/match',json=data).status_code,200)
+            self.assertEqual(self.store.one("SELECT count(*) n FROM articles WHERE source='pending'")['n'],expected)
+
+    def test_partial_article_survives_temporary_image_failure(self):
+        from core.communication import Temporary
+        from core.discovery import enrich
+        c,url,remote=self.discovery_fixture()
+        with patch('core.providers.request',side_effect=[{'count':1,'releases':[remote]},remote]):
+            self.batch(c,'start')
+        entity=self.store.one("SELECT entity FROM articles WHERE kind='artist'")['entity']
+        with patch('core.providers.wikidata',return_value={'id':'Q1'}), patch(
+                'core.providers.biography',return_value=('cs','Text','https://cs.wikipedia.org/')) as article, patch(
+                'core.providers.portrait',side_effect=[Temporary('Commons','DNS',30),(b'photo',{})]):
+            with self.assertRaises(Temporary):
+                enrich(self.store,'artist',entity,True)
+            self.assertTrue(any(x['source']=='Wikipedia' for x in c.get(url+'artist').json()['rows']))
+            self.assertEqual(enrich(self.store,'artist',entity,True),'linked')
+            article.assert_called_once()

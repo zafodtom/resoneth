@@ -47,3 +47,11 @@ Budoucí zápis tagů / Future write-back (design only). Require separate NAS wr
 - POST /api/v1/info/{track}/{kind}/search, /enrich (artist, album, release), /track/lyrics under the track ID. HTTP no-store for external lyrics. Replacing a confirmed ID clears dependent external content. SQLite v4 articles and settings hold the separate sources, media, review candidates and progress. One Core process, bounded HTTPS downloads, 1.15 seconds between calls per host, no network in playback handlers.
 - GET /api/v1/discovery?offset=0 and POST /api/v1/discovery/{suggest,start,enrich,pause,resume}. One worker, checkpoint per entity. After restart resume explicitly. A new task replaces paused progress, retaining confirmed links and cached data.
 - `/api/v1/system` exposes selected status values, optional latest-release lookup and history aggregates. Optional build reporting travels in the protocol 1 state envelope. SQLite snapshot and restore are local administrative commands. See [operating procedure and constraints](docs/ACCEPTANCE_0.7-0.9.md).
+
+## 0.9.0-alpha.6 · Control / external calls
+
+Web routes /, /library and /studio share a single application. The selected player slug is kept in the URL and local storage. A one-off queue request reads the target revision before posting. Statistics group timestamps in the requested IANA time zone without changing stored history.
+
+Studio → Komunikace čte GET /api/v1/system/communication po 3 s. DELETE s běžnou ochranou zápisu vyčistí společný kruhový protokol. V paměti procesu je nejvýše 250 událostí. Záznam obsahuje pevné označení operace a služby, čas, odezvu, HTTP stav, kategorii výsledku a čekání. Dotazy, URL, hlavičky, výjimky a těla odpovědí se do něj neukládají. Restart ho zahodí. Export obsahuje pouze právě zobrazený výběr.
+
+Provider cooldown is independent per service. The discovery worker saves its cursor in SQLite and waits outside transactions. Temporary network or throttling failures retry the same item up to six times with exponential delays starting at 15 seconds, respecting longer provider delays. Pause interrupts the wait. Manual requests report the cooldown. Simplified edition titles only produce suggestions.

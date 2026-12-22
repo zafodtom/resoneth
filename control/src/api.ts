@@ -1,5 +1,5 @@
 export type Track = {id:string;title:string;artist:string;album:string;album_artist:string;genre:string;codec:string;duration:number|null;sample_rate:number|null;bits:number|null;channels:number|null;disc?:number;track?:number;dr?:string|null;album_dr?:string|null;preference?:number;entry_id?:string;position?:number};
-export type Player = {id:string;slug:string;name:string;online:boolean;state?:string;mpd?:string;storage?:string;audio?:string};
+export type Player = {created?:number;id:string;slug:string;name:string;online:boolean;state?:string;mpd?:string;storage?:string;audio?:string};
 export type Now = {queue_unlocked?:boolean;online:boolean;state?:string;mpd?:string;storage?:string;audio?:string;error?:string;elapsed?:number;duration?:number;format?:Record<string,string>;track:Track|null;cursor:number;total:number;mode:string;revision?:number};
 export type Queue = {revision:number;cursor:number;total:number;items:Track[];mode:string};
 export type Job = {id:string;state:string;scanned:number;changed:number;errors:number;message:string;total?:number;ended?:number;elapsed:number};
@@ -16,5 +16,5 @@ export function record(action:string,screen:"playback"|"studio",playerId?:string
   // No network or local identifier until opt-in. Events have fixed action names, no user text.
   if(localStorage.getItem("resoneth.analytics")!=="1")return;
   let client=localStorage.getItem("resoneth.client");if(!client){client=id();localStorage.setItem("resoneth.client",client);}
-  void api("/analytics/events","POST",[{id:id(),timestamp:Date.now()/1000,client_id:client,session_id:session,player_id:playerId??null,action,screen,ui_version:"0.9.0-alpha.5"}]).catch(()=>{});
+  void api("/analytics/events","POST",[{id:id(),timestamp:Date.now()/1000,client_id:client,session_id:session,player_id:playerId??null,action,screen,ui_version:"0.9.0-alpha.6"}]).catch(()=>{});
 }

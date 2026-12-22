@@ -159,3 +159,9 @@ Vlastník při probíhajícím ladění řady 0.7–0.9 připomíná dřívějš
 Při pozdějším schvalování realizace nejprve porovnat aktuální navigaci a umístění existujících funkcí s tímto cílem, identifikovat nejmenší potřebné změny a připravit praktické testy dvou souběžných klientů a dvou nezávislých přehrávačů, jednorázového cílení, nedostupného cíle, zachování filtrů a všech tří frontových operací. Není předem stanovena verze ani termín.
 
 **EN summary:** Owner provisionally agreed on a three-part web UI: Player (current device and queue), Library (shared catalog with playback actions targeting the selected device), Studio (device-independent library and system administration). A hybrid action menu allows a one-off alternative target without changing client selection. Preserve independent client context, existing queue semantics and shared components; no silent target fallback. Mini player and other expansions deferred. This is a design/acceptance observation only, not implementation authorization or a change to the active batch scope.
+
+## 2026-12-22 · alpha.6 · první vlna / first pass
+
+Po akceptaci alpha.5 uživatel schválil společnou úpravu Core a webu. Předchozí poznatek o rozhraní se tím v tomto rozsahu mění na rozhodnutí. Knihovna slouží k poslechu, Studio ke správě nezávislé na zařízení. Statistiky jsou dostupné v obou. Cíl v Knihovně a Přehrávači je společný. Výjimka platí pro jediné odeslání. Nedostupný cíl se automaticky nenahrazuje. Změny klientů, tlačítka a spořiče zůstávají odložené.
+
+Approved Core/web split and shared client target with explicit one-off overrides. Temporary provider tracing uses bounded memory and no request bodies. Revisit retention after field diagnosis. No native client deployment or release approval.

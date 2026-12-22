@@ -23,7 +23,7 @@ def check(page):
     page.locator('.s-stats').wait_for()
     nav=page.get_by_role('navigation',name='Hlavní navigace')
     assert nav.get_by_role('link',name='Studio',exact=True).get_attribute('aria-current')=='page'
-    assert nav.locator('svg').count()==2
+    assert nav.locator('svg').count()==3
     assert page.locator('.top .brand .mark svg').count()==1
     original=page.viewport_size
     for width in (320,600,1024,1440):
@@ -80,6 +80,7 @@ def check(page):
     assert page.locator('.s-stream').evaluate('el => el.scrollTop > 0')
     page.set_viewport_size({'width':390,'height':844})
     assert page.evaluate('document.body.scrollWidth <= innerWidth')
+    nav.get_by_role('link',name='Knihovna',exact=True).click()
     tab('Skladby')
     page.get_by_placeholder('Hledat v knihovně').fill('Track 999')
     page.get_by_text('Celkem 1',exact=True).wait_for()
@@ -118,7 +119,7 @@ def check(page):
     page.unroute('**/api/v1/studio/catalog?*',hold_selection)
     page.get_by_placeholder('Hledat v knihovně').fill('Track 999')
     page.get_by_label('Vybrat Track 999',exact=True).wait_for()
-    page.route('**/api/v1/players', lambda route: route.fulfill(json=[{'id':'fixture','slug':'fixture','name':'Fixture','online':True}]))
+    page.route('**/api/v1/players', lambda route: route.fulfill(json=[{'id':'fixture','slug':'fixture','name':'Fixture','online':True},{'id':'other','name':'Other','slug':'other','online':True}]))
     page.get_by_label('Vybrat Track 999',exact=True).check()
     from playwright.sync_api import expect
     expect(trigger).to_be_enabled(timeout=10000)
@@ -135,6 +136,14 @@ def check(page):
             requests.append(route.request.post_data_json)
         route.fulfill(json={'revision':1,'cursor':0,'total':100,'items':[],'mode':'sequential'})
     page.route('**/api/v1/players/fixture/queue*',queue_fixture)
+    page.route('**/api/v1/players/other/queue*',queue_fixture)
+    trigger.click()
+    menu.get_by_role('combobox').select_option('other')
+    with page.expect_response(lambda r:'/other/queue' in r.url and r.request.method=='POST'):
+        hit('Přidat do fronty')
+    assert page.locator('.zone select').input_value()=='fixture'
+    assert page.get_by_label('Vybrat Track 999',exact=True).is_checked()
+    assert requests[-1]['operation']=='append' and not requests[-1].get('start')
     tab('Výběr hudby')
     for operation,label in [('append','Přidat do fronty'),('insert','Přehrát jako další'),('replace','Vyčistit a přidat')]:
         page.get_by_role('button',name='Fronta · Náhodný výběr',exact=True).click()
@@ -145,6 +154,7 @@ def check(page):
         assert not requests[-1].get('start',False)
     page.unroute('**/api/v1/players/fixture/queue*')
     page.unroute('**/api/v1/players')
+    nav.get_by_role('link',name='Studio',exact=True).click()
     tips=[]
     def tip_fixture(route):
         tips.append(1)
@@ -174,6 +184,7 @@ def check(page):
     page.get_by_label('rock',exact=True).check()
     page.get_by_label('Hlavní žánr',exact=True).select_option(label='Music')
     page.get_by_label('Podžánr',exact=True).select_option(label='Guitar')
+    page.once('dialog',lambda dialog:dialog.accept())
     hit('Přiřadit')
     page.get_by_text('Přiřazení uloženo').wait_for()
     page.get_by_text('Music / Guitar',exact=True).wait_for()
@@ -199,8 +210,12 @@ def check(page):
     page.locator('.pair-code').wait_for()
     tab("Systém")
     page.get_by_text("Stav systému",exact=True).wait_for()
+    tab("Komunikace")
+    hit("Pozastavit zobrazení")
+    hit("Živý přehled")
+    tab("Statistiky poslechu")
     page.get_by_text("Za zvolené období nejsou žádné záznamy.",exact=True).wait_for()
-    tab("Údržba")
+    tab("Duplicity")
     page.get_by_text("Shodné otisky",exact=True).wait_for()
 
 
@@ -245,17 +260,25 @@ def main(root):
             page.locator("aside").get_by_text("Skladby",exact=True).click()
             page.get_by_placeholder("Hledat v knihovně").fill("Track 987")
             page.get_by_text("Celkem 1",exact=True).wait_for()
+            checkbox=page.get_by_label("Vybrat Track 987",exact=True)
+            before=checkbox.bounding_box()
+            checkbox.check()
+            assert checkbox.bounding_box()==before
+            page.get_by_role("button",name="Upravit metadata",exact=True).click()
+            page.locator(".entity-dialog").wait_for()
+            page.keyboard.press("Escape")
+            assert checkbox.is_checked()
             page.locator(".s-title").first.click()
             detail=page.locator(".s-detail")
             detail.get_by_text("Hudební encyklopedie a text",exact=True).click()
             page.route("**/info/987/track/lyrics",lambda route:route.fulfill(json={"text":"[00:02]Synthetic line"}))
             detail.get_by_role("button",name="Vyhledat text v LRCLIB").click()
-            detail.get_by_text("[00:02]Synthetic line",exact=True).wait_for()
+            detail.get_by_text("Synthetic line",exact=True).wait_for()
             page.route("**/info/987/track/search",lambda route:route.fulfill(json=[
                 {"name":"Fixture recording","detail":"Studio","mbid":"15052112-3082-49e3-942c-5f6b2b26c109"}]))
             detail.get_by_text("Propojit s MusicBrainz",exact=True).click()
             detail.get_by_role("button",name="Vyhledat podle knihovny").click()
-            detail.get_by_role("button",name="Fixture recording · Studio").wait_for()
+            detail.get_by_role("button",name="Fixture recording").wait_for()
             detail.get_by_text("Ruční údaje a poznámky",exact=True).click()
             detail.get_by_label("Osobní poznámky").fill("Offline fixture")
             detail.get_by_role("button",name="Uložit ruční údaje").click()

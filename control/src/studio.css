@@ -157,3 +157,19 @@
 .ambient-options input[type=number]{width:105px}
 .ambient-options img{max-width:100%;border-radius:8px}
 .ambient-options a{color:var(--gold);overflow-wrap:anywhere}
+.entity-dialog{background:var(--panel);color:inherit;width:min(760px,94vw);max-height:88dvh;border:1px solid var(--line);border-radius:14px;padding:18px;overflow:auto;overflow-wrap:anywhere}
+.entity-dialog::backdrop{background:#000a}
+.s-tiles .entity-info{position:absolute;bottom:7px;left:8px;padding:5px 9px;color:var(--gold)}
+.s-queue-menu select{width:100%;min-width:0}
+.service-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:8px;margin-block:16px}
+.service-grid button{display:grid;text-align:left;align-content:start;gap:6px;overflow-wrap:anywhere}
+.service-grid button[aria-pressed=true]{border-color:var(--gold);color:var(--gold)}
+.data-wrap{max-width:100%;overflow:auto}
+.data-grid{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.data-grid :is(th,td){text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+.data-grid th{color:var(--gold);white-space:nowrap}
+.data-grid th button{padding:0;border:0;background:none;color:inherit;text-align:inherit}
+.stats :is(th,td):not(:first-child){text-align:right;white-space:nowrap}
+.genre-branch{border-left:2px solid var(--line);padding-left:12px;margin:10px 0}
+progress{accent-color:var(--gold)}
+.new-group{border-top:1px solid var(--line);padding-top:12px}

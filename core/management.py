@@ -166,8 +166,8 @@ def router(store):
     def duplicates():
         return store.all("""WITH d AS (SELECT digest FROM sources WHERE digest IS NOT NULL
             GROUP BY digest HAVING count(*)>1 ORDER BY digest LIMIT 100)
-            SELECT digest,t.title,t.artist,t.path,u.since FROM d JOIN sources s USING(digest)
-            JOIN tracks t ON t.id=s.track_id LEFT JOIN unavailable u ON u.track_id=t.id
+            SELECT digest,t.title,t.artist,t.album,t.codec,t.dr,c.year,c.edition,t.path,u.since FROM d JOIN sources s USING(digest)
+            JOIN tracks t ON t.id=s.track_id LEFT JOIN catalog c ON c.track_id=t.id LEFT JOIN unavailable u ON u.track_id=t.id
             ORDER BY digest,path LIMIT 500""")
 
     @api.get('/quality')

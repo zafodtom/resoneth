@@ -20,7 +20,7 @@ from .transfer import handoff
 from .studio import studio_router, full_scan
 from protocol.messages import media_path, MAX_QUEUE, VERSION
 
-APP_VERSION="0.9.0-alpha.5"
+APP_VERSION="0.9.0-alpha.6"
 def studio_selection(store,body):
     """Expand a Studio shortcut using one read snapshot, retaining playlist duplicates."""
     if body.operation not in ('append','insert','replace') or body.start or body.mode!='sequential' or (not body.value and body.scope!='random_sample'):
@@ -569,6 +569,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
         app.mount("/assets",StaticFiles(directory=web/"assets"),name="assets")
         @app.get("/")
         @app.get("/playback")
+        @app.get("/library")
         @app.get("/studio")
         def ui(): return FileResponse(web/"index.html")
     return app

@@ -11,6 +11,7 @@ from protocol.messages import media_path
 from .providers import request, search, lyrics
 from .discovery import external, image_key, clear_extra, enrich, REVIEW
 from .models import Model
+from .catalog import identity, key as name_key
 
 KINDS={'artist':'artist','album':'release-group','release':'release','track':'recording'}
 Kind=Literal['artist','album','release','track']
@@ -24,7 +25,7 @@ FIELDS={
 
 def lookup(kind,mbid):
     endpoint=KINDS[kind]
-    inc={'artist':'release-groups+artist-rels','release':'labels+artist-credits+artist-rels','album':'artist-credits','track':'artist-credits+artist-rels+work-rels+work-level-rels'}
+    inc={'artist':'release-groups+artist-rels','release':'labels+artist-credits+artist-rels+recordings+release-groups','album':'artist-credits','track':'artist-credits+artist-rels+work-rels+work-level-rels'}
     try:
         row=request(endpoint+'/'+mbid,inc=inc[kind])
         if row['id']!=mbid:
@@ -44,6 +45,8 @@ def lookup(kind,mbid):
         if kind=='artist':
             data['members']=names([r for r in relations if r.get('direction')=='backward'],{'member of band'})
         if kind=='release':
+            data['listing']='\n'.join(str(m.get('position',1))+'.'+str(t['position'])+' '+t['title']
+                                     for m in row.get('media',[]) for t in m.get('tracks',[]))
             data['producer']=names(relations,{'producer','executive producer'})
         if kind=='track':
             data['performers']=names(relations,{'instrument','vocal','performer','conductor'}) or data['credits']
@@ -96,7 +99,27 @@ class Match(Model):
 def router(store,music):
     api=APIRouter(prefix='/api/v1/info')
 
+    @api.get('/resolve')
+    def resolve(kind:Literal['artist','album','release'],value:str):
+        if kind=='artist':
+            row=store.one("""SELECT CASE WHEN t.artist=? THEN id ELSE 'credit-'||id END track
+                FROM tracks t JOIN identities i ON i.track_id=t.id
+                WHERE t.artist=? OR t.album_artist=? ORDER BY t.artist=? DESC,t.id LIMIT 1""",(value,)*4)
+        else:
+            field='album_id' if kind=='album' else 'release_id'
+            row=store.one(f"SELECT track_id track FROM identities WHERE {field}=? ORDER BY track_id LIMIT 1",(value,))
+        if not row:
+            raise HTTPException(409,'Pro tento záznam je potřeba dokončit indexaci.')
+        return row
+
     def context(track,kind):
+        if track.startswith('credit-') and kind=='artist':
+            row=store.one('SELECT album_artist FROM tracks WHERE id=?',(track[7:],))
+            if not row or not row['album_artist']:
+                raise HTTPException(404)
+            name=name_key(row['album_artist'])
+            saved=store.one('SELECT artist_id FROM artist_names WHERE name=?',(name,))
+            return saved['artist_id'] if saved else identity('artist',name),None
         row=store.one("""SELECT t.path,t.id,i.artist_id,i.album_id,i.release_id,t.artist,t.album
             FROM tracks t JOIN identities i ON i.track_id=t.id WHERE t.id=?""",(track,))
         if not row:
@@ -108,7 +131,9 @@ def router(store,music):
     @api.post('/{track}/{kind}/search')
     def find(track:str,kind:Kind):
         context(track,kind)
-        row=store.one('SELECT title,artist,album,album_artist FROM tracks WHERE id=?',(track,))
+        row=store.one('SELECT title,artist,album,album_artist FROM tracks WHERE id=?',(track.removeprefix('credit-'),))
+        if track.startswith('credit-'):
+            row['artist']=row['album_artist']
         return external(search,kind,row)[0]
 
     @api.post('/{track}/track/lyrics')
@@ -126,6 +151,8 @@ def router(store,music):
     def photo(track:str):
         _,path=context(track,'artist')
         try:
+            if not path:
+                raise ValueError()
             file=media_path(music,str(PurePosixPath(path).with_name('artist.jpg')))
             with file.open('rb') as src:
                 raw=src.read(4194305)
@@ -173,7 +200,10 @@ def router(store,music):
                 background.add_task(refresh,kind,entity,r['data']['mbid'],r['updated'])
         credit=store.one('SELECT value FROM settings WHERE key=?',(image_key(kind,entity)+':credit',))
         candidates=store.one('SELECT value FROM settings WHERE key=?',(REVIEW+entity,)) if kind=='release' else None
-        return dict(rows=rows,candidates=json.loads(candidates['value']) if candidates else [],automatic=enabled,credit=json.loads(credit['value']) if credit else None,
+        local=store.all("""SELECT t.title,t.track,t.disc,t.duration,t.album,t.album_artist,c.year
+            FROM tracks t JOIN catalog c ON t.id=c.track_id WHERE c.release_id=?
+            ORDER BY t.disc,t.track,t.id""",(entity,)) if kind=='release' else []
+        return dict(rows=rows,local=local,candidates=json.loads(candidates['value']) if candidates else [],automatic=enabled,credit=json.loads(credit['value']) if credit else None,
                     lyrics=local_lyrics(music,path) if kind=='track' else None)
 
     @api.put('/{track}/{kind}')
@@ -189,6 +219,13 @@ def router(store,music):
                 raise HTTPException(409,'Novější zápis. Znovu otevřete detail.')
             c.execute('INSERT OR REPLACE INTO articles VALUES(?,?,?,?,?,?)',
                       (*args,time.time(),json.dumps({k:v for k,v in body.data.items() if v.strip()})))
+        return {'ok':True}
+
+    @api.delete('/{track}/{kind}/match')
+    def discard(track:str,kind:Kind,body:Match):
+        entity,_=context(track,kind)
+        store.execute("""DELETE FROM articles WHERE kind=? AND entity=? AND source='pending'
+                      AND updated=? AND json_extract(data,'$.mbid')=?""",(kind,entity,body.confirm,str(body.mbid)))
         return {'ok':True}
 
     @api.post('/{track}/{kind}/match')

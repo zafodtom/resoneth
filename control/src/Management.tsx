@@ -4,7 +4,7 @@ import {api} from "./api";
 const labels={title:"Název",artist:"Interpret",album:"Album",album_artist:"Interpret alba",genre:"Žánr",disc:"Disk",track:"Číslo skladby"};
 type Preview={token:string;rows:{id:string;title:string;before:Record<string,string>;after:Record<string,string>;manual:Record<string,number>}[]};
 
-export function Editor({ids,done,edition=false}:{ids:string[];done:()=>void;edition?:boolean}){
+export function Editor({ids,done,edition=false,expanded=false,artworkOnly=false}:{ids:string[];done:()=>void;edition?:boolean;expanded?:boolean;artworkOnly?:boolean}){
   const [field,setField]=useState("title"),[value,setValue]=useState(""),[reset,setReset]=useState(false);
   const [preview,setPreview]=useState<Preview>(),[error,setError]=useState(""),[busy,setBusy]=useState(false);
   const [image,choose]=useState("");
@@ -20,8 +20,8 @@ export function Editor({ids,done,edition=false}:{ids:string[];done:()=>void;edit
       setPreview(undefined);done();
     }catch(e){setPreview(undefined);setError(String(e));}finally{setBusy(false);}
   }
-  return <details className="studio-panel"><summary>Upravit v knihovně · {ids.length}</summary>
-    {ids.length>200?<p>Vyberte nejvýše 200 skladeb.</p>:<>
+  return <details className="studio-panel" open={expanded||artworkOnly}><summary>{artworkOnly?"Obal a předvolba vydání":"Upravit v knihovně · "+ids.length}</summary>
+    {artworkOnly?null:ids.length>200?<p>Vyberte nejvýše 200 skladeb.</p>:<>
     <div className="s-tools"><select aria-label="Pole" disabled={busy} value={field} onChange={e=>{setField(e.target.value);setPreview(undefined);}}>
       {Object.entries(labels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
       <input placeholder="Nová hodnota" value={value} disabled={reset||busy} onChange={e=>{setValue(e.target.value);setPreview(undefined);}}/>
@@ -43,26 +43,26 @@ export function Editor({ids,done,edition=false}:{ids:string[];done:()=>void;edit
     {error&&<p role="alert">{error}</p>}</details>;
 }
 
-type Duplicate={path:string;title:string;digest:string;since:number|null};
-export function Management({done}:{done:()=>void}){
+type Duplicate={path:string;title:string;artist:string;album:string;year:string;edition:string;codec:string;dr:string;digest:string;since:number|null};
+export function Management({duplicates}:{duplicates:boolean}){
   const [rows,setRows]=useState<Duplicate[]>(),[msg,setMsg]=useState("");
   const [quality,report]=useState<{path:string;problems:string}[]>();
-  useEffect(()=>{api<{path:string;problems:string}[]>("/manage/quality").then(report).catch(e=>setMsg(String(e)));},[]);
-  const [main,setMain]=useState(""),[target,setTarget]=useState("");
-  useEffect(()=>{api<Duplicate[]>("/manage/duplicates").then(setRows).catch(e=>setMsg(String(e)));},[]);
-  return <section className="panel studio-panel"><h2>Přejmenovat nebo sloučit hlavní žánr</h2>
-    <div className="s-tools"><input placeholder="Přesný název" value={main} onChange={e=>setMain(e.target.value)}/>
-    <input placeholder="Cílový žánr" value={target} onChange={e=>setTarget(e.target.value)}/>
-    <button disabled={!main.trim()||!target.trim()} onClick={async()=>{
-      if(!window.confirm("Přesunout všechny aliasy a podžánry z "+main+" do "+target+"?"))return;
-      try{const r=await api<{aliases:number}>("/manage/genres","POST",{main,target});setMsg("Přesunuto aliasů · "+r.aliases);done();}catch(e){setMsg(String(e));}
-    }}>Přesunout</button></div><p role="status">{msg}</p>
-    <details><summary>Kontrola po ručních úpravách · prvních 100 chyb</summary>
+  useEffect(()=>{
+    const request=duplicates?api<Duplicate[]>("/manage/duplicates").then(setRows):api<{path:string;problems:string}[]>("/manage/quality").then(report);
+    request.catch(e=>setMsg(String(e)));
+  },[duplicates]);
+  return <section className="panel studio-panel">
+    {msg&&<p role="alert">{msg}</p>}
+    {!duplicates?<><h2>Kontrola po ručních úpravách · prvních 100 chyb</h2>
       {quality?.length===0&&<p>Bez zjištěných chyb.</p>}
-      {quality?.map(r=><p style={{overflowWrap:"anywhere"}} key={r.path}>{r.path} · <b>{r.problems}</b></p>)}
-    </details>
+      {quality?.map(r=><p key={r.path}>{r.path} · <b>{r.problems}</b></p>)}
+    </>:<>
     <h2>Shodné otisky</h2><p>Prvních 100 skupin, nejvýše 500 položek. Soubory zůstávají beze změny.</p>
     {rows?.length===0&&<p>Žádné shody v indexovaných souborech.</p>}
-    {rows?.map((r,i)=><div key={r.path} style={{overflowWrap:"anywhere"}}>{rows[i-1]?.digest!==r.digest&&<h3>{r.title}</h3>}{r.path} {r.since?"· nedostupné":""}</div>)}
+    <div className="data-wrap"><table className="data-grid"><thead><tr>{["Skladba","Interpret","Album","Vydání","Formát","DR"].map(h=><th key={h}>{h}</th>)}</tr></thead>
+    <tbody>{rows?.map((r,i)=><tr className={rows[i-1]?.digest!==r.digest?"new-group":""} key={r.path}>
+      <td><details><summary>{r.title}</summary>{r.path}</details>{r.since&&"Nedostupné"}</td><td>{r.artist}</td><td>{r.album}</td>
+      <td>{[r.year,r.edition].filter(Boolean).join(" · ")||"—"}</td><td>{r.codec}</td><td>{r.dr||"—"}</td></tr>)}</tbody></table></div>
+    </>}
   </section>;
 }

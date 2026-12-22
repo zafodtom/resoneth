@@ -1,6 +1,26 @@
 # Resoneth 0.7–0.9 · souhrnná akceptace / combined acceptance
 
-**Kandidát pro izolovaný test · 0.9.0-alpha.5** na dev. [Rozsah a hranice schválení](PLAN_0.7-0.9.md). Žádné nasazení, sloučení do main ani vydání. Praktické testy této dávky čekají na provedení.
+**0.9.0-alpha.6 · Core a web na dev** · [Schválený rozsah / scope](PLAN_0.7-0.9.md). Schéma 4 a protokol 1 zůstávají. Akceptace na NAS čeká na uživatele.
+
+## Alpha.6 · první test / first checks
+
+**Lokální ověření alpha.6** · 116 testů Pythonu, 6 Node, TypeScript/Vite a scénář Studio/Touch v Chromiu prošly. Poskytovatelé byli simulováni. Živý NAS a vzdálené služby s alpha.6 zatím neověřeny.
+
+1. Zachovat oddělená data, zálohu a vlastní .env. Sestavit a znovu vytvořit pouze službu core. Ověřit verzi v Systému. Bez vynucené úplné indexace.
+2. Studio → Komunikace. Zopakovat jeden problémový dotaz v Encyklopedii nebo v detailu interpreta. Vrátit se k protokolu, zastavit zobrazení a exportovat JSON ještě před restartem. Ponechat všechny služby pro zachycení návazných volání. Zkontrolovat rozdíl mezi HTTP 429/503, čekáním Core, DNS, TLS a chybějící shodou.
+3. Na malém vzorku ověřit Pokračovat, pauzu při čekání, náhled vydání a jeho odmítnutí, fotografii a zdroje. Před spuštěním nové dávky dokončit případnou původní úlohu.
+4. Knihovna → album → ⓘ → Upravit ve Studiu. Ověřit také interpreta, vydání, stabilitu výběru a rozložení žánrů. Zkontrolovat všechny tři akce fronty včetně jiného cíle, dlouhou frontu, offline stav, záložky přehrávače, synchronizaci LRC a přelom měsíce v místním čase.
+
+English · Rebuild Core only. Capture one failing request under Studio → Komunikace before restarting. Then verify retry, manual review, catalogue edits, one-off queue targets, playback and local calendar boundaries on the installation.
+
+## Alpha.5 · pozorování uživatele / field evidence
+
+- NAS a SQLite v4 naběhly. Úplná indexace 22 533 skladeb za přibližně 2 h 13 min bez chyb. Přírůstková kontrola 37 s bez opětovného čtení a chyb.
+- Fungovaly jednotlivé i hromadné opravy tří skladeb, obnovení hodnot, přiřazení a reset dvou aliasů žánru. Uložení interpreta, českého životopisu, jednoduché shody alba a načtení časovaného textu se podařilo.
+- Název s edicí zůstal bez shody po chybách. Fotografie a její zdroj nebyly potvrzeny. Historii alba se nepodařilo načíst. Dávka se opakovaně zastavila po dvou položkách ke kontrole, u jedné zůstalo deset návrhů. Příčina nedostupnosti služeb zatím nepotvrzena.
+- Zobrazen přehled systému, kontrola vydání a skupiny statistik. Nahlášen běh jednoho fyzického přehrávače. Neověřeny přesnost statistik, časování textu, transport, další klienti, předávání, formáty, obnova zálohy, identity, preference vydání, obaly a úplný automatický průchod.
+
+English · Scan, sample edits, genre reset and selected lookups succeeded. Repeated discovery pauses and incomplete media need diagnosis. Device availability does not establish playback acceptance.
 
 ## Alpha.5 · postup pro izolovaný test
 
