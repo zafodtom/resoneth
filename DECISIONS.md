@@ -165,3 +165,10 @@ Při pozdějším schvalování realizace nejprve porovnat aktuální navigaci a
 Po akceptaci alpha.5 uživatel schválil společnou úpravu Core a webu. Předchozí poznatek o rozhraní se tím v tomto rozsahu mění na rozhodnutí. Knihovna slouží k poslechu, Studio ke správě nezávislé na zařízení. Statistiky jsou dostupné v obou. Cíl v Knihovně a Přehrávači je společný. Výjimka platí pro jediné odeslání. Nedostupný cíl se automaticky nenahrazuje. Změny klientů, tlačítka a spořiče zůstávají odložené.
 
 Approved Core/web split and shared client target with explicit one-off overrides. Temporary provider tracing uses bounded memory and no request bodies. Revisit retention after field diagnosis. No native client deployment or release approval.
+
+
+## 2026-12-22 · cílová koncepce nové generace GUI S01–S09
+
+Vlastník schválil koncepční směr a vizuální reference S01 rev. 2 a S02; autoritativní [specifikace S01–S09](docs/UI_NEXT_S01-S09.md) obsahuje rozhodnutí, širší globální navigaci, objektový editor, volitelný přenos hodnot, ruční porovnání externích dat, redukci žánrů a pevný Přehled. Pro cílovou budoucí navigaci rozvíjí a nahrazuje odpovídající organizační část staršího koncepčního poznatku Player/Library/Studio výše; realizovaná alpha.6, hybridní cílení a bezpečnostní kontrakty zůstávají platné. Návrhové etapy E01–E06 nejsou schválenou implementací. Aktuální dávka 0.7–0.9/EXT-01–09 se nemění. Žádné datum, verze, nasazení ani release nebyly schváleny.
+
+EN: Approved future UI concept and two visual references recorded; proposed implementation stages require separate approval. No change to active development scope or current contracts.

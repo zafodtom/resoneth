@@ -2,6 +2,10 @@
 
 **dev · 0.9.0-alpha.6** · [approved scope](docs/PLAN_0.7-0.9.md) · [implementation, CI, open limitations and practical checks](docs/ACCEPTANCE_0.7-0.9.md). Trimenor integrated. Stable baseline on main remains 0.6.0. No promotion or deployment. Alpha.5 NAS scan and sample edits verified by owner. Next verify the alpha.6 web split, trace one failing external request, then test playback, enrichment and identity cases. Keep [previous Windows gaps](docs/ACCEPTANCE_0.6.md) open.
 
+## Future UI concept / budoucí koncepce GUI
+
+[Resoneth S01–S09](docs/UI_NEXT_S01-S09.md) – odsouhlasený cílový návrh, makety S01 rev. 2 a S02, koncepční revize. E01–E06 jsou návrh další realizace bez přidělené verze a bez schválení zahájení. Aktivní dávka a akceptace výše mají přednost. / Approved design direction only; no implementation authorization.
+
 ## Historical roadmap / původní plán
 
 Earlier proposals and stage priorities below are historical. The current plan and recorded acceptance take precedence.
