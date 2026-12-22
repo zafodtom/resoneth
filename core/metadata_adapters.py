@@ -96,3 +96,16 @@ def audiodb(kind,row):
     except (KeyError,TypeError,ValueError):
         return Result('invalid')
     return Result('review',hits) if hits else Result('missing')
+
+
+def configured_manager():
+    """Secrets supplied by Core environment, never by browser or catalog."""
+    import os
+    from .metadata_manager import MetadataManager
+    adapters = {'MusicBrainz':musicbrainz}
+    token = os.environ.get('RESONETH_DISCOGS_TOKEN','').strip()
+    if token:
+        adapters['Discogs'] = discogs(token)
+    if os.environ.get('RESONETH_AUDIODB_ENABLED') == '1':
+        adapters['TheAudioDB'] = audiodb
+    return MetadataManager(adapters, {name:30 for name in adapters})
