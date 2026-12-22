@@ -4,7 +4,8 @@
 - Confirmed Discogs, TheAudioDB and iTunes IDs can load bounded text details on demand in Encyclopedia and Studio, with provider attribution and direct source links. iTunes album/digital-edition candidates can be reviewed and manually confirmed.
 - Provider payloads stay transient and never replace manual articles or saved enrichment. Core shares request limiting and outage protection across discovery and on-demand details.
 - Studio shows provider configuration and offers connection tests with fixed non-library queries. API tests return status only; credentials remain in private Core environment configuration. Provider priority editing is still open.
-- Integration coverage verifies iTunes provider checks without secret disclosure, candidate confirmation, confirmed-ID display, attribution, omitted artwork and non-persistence. Full EXT-01–09 verification and owner acceptance remain in progress.
+- Integration coverage verifies iTunes provider checks without secret disclosure, candidate confirmation, confirmed-ID display, attribution, omitted artwork and non-persistence.
+- Communication diagnostics persist a bounded privacy-safe history across Core restarts; Studio shows the latest 250 entries and can clear the persisted log. Full EXT-01–09 verification and owner acceptance remain in progress.
 
 ## 0.9.0-alpha.6 · Web a diagnostika / Web and diagnostics
 
