@@ -16,6 +16,20 @@ record Config(string Host,string Root,Guid Id,string Secret,string Device,bool E
 {
     public static readonly string Home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Resoneth");
     public static readonly string FileName=Path.Combine(Home,"settings.json");
+    public static Config? Load(string path)=>File.Exists(path)?JsonSerializer.Deserialize<Config>(File.ReadAllBytes(path)):null;
+    public void SaveVerified(string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temp=path+".tmp";
+        try
+        {
+            File.WriteAllBytes(temp,JsonSerializer.SerializeToUtf8Bytes(this));
+            if(Load(temp)!=this)throw new IOException("Settings verification failed");
+            File.Move(temp,path,true);
+            if(Load(path)!=this)throw new IOException("Settings readback failed");
+        }
+        finally {if(File.Exists(temp))File.Delete(temp);}
+    }
     public static HttpClient Client(string host)
     {
         var http=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseProxy=false})
@@ -44,6 +58,23 @@ public partial class App : Application
                 throw new InvalidOperationException("Seek template regression");
             if(System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!)==null)
                 throw new InvalidOperationException("Missing executable icon");
+            var clock=new PlaybackClock();
+            clock.Sync("a",10,100,true,0);
+            if(clock.Read(.5)!=10.5)throw new InvalidOperationException("Clock interpolation");
+            clock.Sync("a",12,100,false,2);
+            if(clock.Read(3)!=12)throw new InvalidOperationException("Clock pause");
+            clock.Sync("b",0,100,true,3);
+            if(clock.Read(3)!=0)throw new InvalidOperationException("Clock track change");
+            var temp=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".json");
+            try
+            {
+                var sample=new Config("http://localhost/","C:\\Music",Guid.NewGuid(),"test","",false,500,10,true);
+                sample.SaveVerified(temp);
+                var changed=sample with {Host="http://other/",Capacity=700};
+                changed.SaveVerified(temp);
+                if(Config.Load(temp)!=changed)throw new InvalidOperationException("Settings roundtrip");
+            }
+            finally {File.Delete(temp);}
             Shutdown();
             return;
         }
@@ -51,7 +82,7 @@ public partial class App : Application
         try
         {
             Directory.CreateDirectory(Config.Home);
-            Config? cfg=File.Exists(Config.FileName)?JsonSerializer.Deserialize<Config>(File.ReadAllBytes(Config.FileName)):null;
+            Config? cfg=Config.Load(Config.FileName);
             if(cfg==null)
             {
                 var setup=new Setup(null);
@@ -135,14 +166,15 @@ public partial class Setup : Window
                 socket.Abort();
             }
             Result=new(url.AbsoluteUri,Root.Text,id,secret,(string)Device.SelectedValue,Exclusive.IsChecked==true,mb,ahead,Auto.IsChecked==true);
-            File.WriteAllBytes(Config.FileName+".tmp",JsonSerializer.SerializeToUtf8Bytes(Result));
-            File.Move(Config.FileName+".tmp",Config.FileName,true);
+            Result.SaveVerified(Config.FileName);
+            try {
             using var run=Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
             if(Result.Auto) run.SetValue("Resoneth",$"\"{Environment.ProcessPath}\" --tray");
             else run.DeleteValue("Resoneth",false);
+            } catch(Exception ex) {MessageBox.Show("Nastavení uloženo, ale automatické spuštění se nepodařilo změnit: "+ex.Message);}
             DialogResult=true;
         }
-        catch(Exception){ Error.Text="Zkontroluj dostupnost Core, párovací kód a práva k uložení."; }
+        catch(Exception ex){ Error.Text="Uložení se nezdařilo: "+ex.GetType().Name+". Zkontroluj adresu Core, párování a práva k souboru."; }
         finally { Save.IsEnabled=true; }
     }
 }

@@ -24,6 +24,10 @@ public partial class PlayerWindow : Window
     readonly CancellationTokenSource stop=new();
     readonly Forms.NotifyIcon tray=new();
     readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromSeconds(2)};
+    readonly DispatcherTimer animation=new(){Interval=TimeSpan.FromMilliseconds(50)};
+    readonly PlaybackClock clock=new();
+    bool snapClock;
+    static double Now=>System.Diagnostics.Stopwatch.GetTimestamp()/(double)System.Diagnostics.Stopwatch.Frequency;
     readonly Link link;
     readonly Task loop;
     readonly LibraryCache cache;
@@ -80,6 +84,8 @@ public partial class PlayerWindow : Window
         Seek.Committed+=EndSeek;
         timer.Tick+=(_,_)=>Refresh();
         timer.Start();
+        animation.Tick+=(_,_)=>PaintPosition();
+        animation.Start();
         try
         {
             media=new MediaPlayer();
@@ -128,7 +134,19 @@ public partial class PlayerWindow : Window
     }
     Rect RestoreBoundsRect()=>WindowState==WindowState.Normal?new Rect(Left,Top,ActualWidth,ActualHeight):RestoreBounds;
     void Restore(){Show(); WindowState=WindowState.Normal; Activate();}
-    void Settings(object sender,RoutedEventArgs e)=>new Setup(cfg){Owner=this}.ShowDialog();
+    void Settings(object sender,RoutedEventArgs e)
+    {
+        var saved=Config.Load(Config.FileName)??cfg;
+        var setup=new Setup(saved){Owner=this};
+        if(setup.ShowDialog()==true)
+            MessageBox.Show(this,"Nastavení bylo uloženo. Pro použití změn ukonči přehrávač z oznamovací oblasti a znovu jej spusť.","Resoneth");
+    }
+    void PaintPosition()
+    {
+        if(!IsVisible || busy || view==null)return;
+        if(drag==null) Seek.Value=clock.Read(Now);
+        Elapsed.Text=Clock(Seek.Value);
+    }
     void ClosingWindow(object? sender,System.ComponentModel.CancelEventArgs e)
     {
         if(!exiting){SaveBounds();e.Cancel=true;Hide();}
@@ -140,6 +158,7 @@ public partial class PlayerWindow : Window
         SaveBounds();
         exiting=true;
         timer.Stop();
+        animation.Stop();
         stop.Cancel();
         tray.Dispose();
         http.Dispose();
@@ -184,8 +203,9 @@ public partial class PlayerWindow : Window
             if(drag==null && !busy)
             {
                 Seek.Maximum=Math.Max(1,(double?)v["duration"]??0);
-                Seek.Value=(double?)v["elapsed"]??0;
-                Elapsed.Text=Clock(Seek.Value);
+                clock.Sync((string?)v["entry_id"],(double?)v["elapsed"]??0,(double?)v["duration"]??0,ready && state=="play",Now,snapClock);
+                snapClock=false;
+                PaintPosition();
                 Duration.Text=Clock((double?)v["duration"]??0);
             }
             if(controls!=null)
@@ -207,7 +227,7 @@ public partial class PlayerWindow : Window
                 if(Guid.TryParse(id,out var track)) await Artwork(track);
             }
         }
-        catch(Exception){view=null; Status.Text="Core offline"; Bar.IsEnabled=Random.IsEnabled=Seek.IsEnabled=false;}
+        catch(Exception){clock.Freeze(Now);view=null; Status.Text="Core offline"; Bar.IsEnabled=Random.IsEnabled=Seek.IsEnabled=false;}
         finally {fetching=false;}
     }
 
@@ -251,6 +271,7 @@ public partial class PlayerWindow : Window
             "like" when rating==1=>"neutral","dislike" when rating== -1=>"neutral",_=>action
         };
         busy=true;
+        snapClock=true;
         try
         {
             using var result=await http.PostAsJsonAsync(path,new {action,revision=(int)v["revision"]!,
