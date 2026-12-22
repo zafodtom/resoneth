@@ -71,9 +71,9 @@ public partial class PlayerWindow : Window
         menu.Add("Přehrát / pauza",null,(_,_)=>Command("toggle"));
         menu.Add("Další",null,(_,_)=>Command("next"));
         menu.Add("Ukončit",null,(_,_)=>Quit());
-        tray.DoubleClick+=(_,_)=>Restore();
+        tray.MouseClick+=(_,e)=>{if(e.Button==Forms.MouseButtons.Left) Restore();};
         tray.Visible=true;
-        StateChanged+=(_,_)=>{if(WindowState==WindowState.Minimized) Hide();};
+        
         Seek.LostMouseCapture+=(_,_)=>Dispatcher.InvokeAsync(()=>{if(Mouse.LeftButton==MouseButtonState.Released) drag=null;});
         Seek.PreviewKeyUp+=(_,e)=>{if(e.Key is Key.Left or Key.Right or Key.Home or Key.End) Command("seek",Math.Max(0,Math.Min(Seek.Value,Seek.Maximum-.05)));};
         timer.Tick+=(_,_)=>Refresh();
@@ -124,7 +124,7 @@ public partial class PlayerWindow : Window
     }
 
     static string Clock(double seconds)=>TimeSpan.FromSeconds(seconds).ToString(seconds>=3600?@"h\:mm\:ss":@"m\:ss");
-    static void Highlight(Button button,bool selected)=>button.Foreground=selected?Brushes.Goldenrod:Brushes.WhiteSmoke;
+    static void Highlight(Button button,bool selected)=>{ button.Background=selected?new SolidColorBrush(Color.FromRgb(201,173,125)):new SolidColorBrush(Color.FromRgb(41,46,53)); button.Foreground=selected?Brushes.Black:Brushes.WhiteSmoke; }
 
     async void Refresh()
     {
@@ -154,10 +154,10 @@ public partial class PlayerWindow : Window
             Highlight(Dislike,(int?)t?["preference"]==-1);
             if(drag==null)
             {
-                Seek.Maximum=(double?)v["duration"]??0;
+                Seek.Maximum=Math.Max(1,(double?)v["duration"]??0);
                 Seek.Value=(double?)v["elapsed"]??0;
                 Elapsed.Text=Clock(Seek.Value);
-                Duration.Text=Clock(Seek.Maximum);
+                Duration.Text=Clock((double?)v["duration"]??0);
             }
             if(controls!=null)
             try
@@ -198,7 +198,20 @@ public partial class PlayerWindow : Window
         catch(Exception) { Cover.Source=null; }
     }
 
-    void StartSeek(object sender,MouseButtonEventArgs e)=>drag=view;
+    void StartSeek(object sender,MouseButtonEventArgs e)
+    {
+        drag=view;
+        if(e.OriginalSource is DependencyObject source)
+        {
+            for(var p=source;p!=null && p!=Seek;p=VisualTreeHelper.GetParent(p))
+                if(p is System.Windows.Controls.Primitives.Thumb) return;
+        }
+        var snapshot=drag; drag=null;
+        var position=Math.Clamp(e.GetPosition(Seek).X/Math.Max(1,Seek.ActualWidth),0,1)*Seek.Maximum;
+        Seek.Value=position;
+        e.Handled=true;
+        Command("seek",Math.Max(0,Math.Min(position,Seek.Maximum-.05)),snapshot);
+    }
     void EndSeek(object sender,MouseButtonEventArgs e)
     {
         var initial=drag;
