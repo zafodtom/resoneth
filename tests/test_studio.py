@@ -402,7 +402,7 @@ class StudioTests(unittest.TestCase):
 
     def test_cancel_before_first_batch_commit(self):
         client=self.app()
-        self.assertEqual(client.get('/api/v1/health').json()['schema'],4)
+        self.assertEqual(client.get('/api/v1/health').json()['schema'],5)
         for i in range(10):
             (self.music/f'{i}.flac').touch()
         job=uid()
