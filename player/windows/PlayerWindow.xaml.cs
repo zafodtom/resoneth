@@ -53,6 +53,7 @@ public partial class PlayerWindow : Window
     {
         InitializeComponent();
         this.cfg=cfg;
+        LoadWindowBounds();
         http=Config.Client(cfg.Host);
         path=$"/api/v1/players/{cfg.Id}/touch";
         var folder=Path.Combine(Config.Home,"audio");
@@ -99,16 +100,43 @@ public partial class PlayerWindow : Window
         if(action!=null) Dispatcher.InvokeAsync(()=>Command(action));
     }
 
+    string BoundsFile=>Path.Combine(Config.Home,"window.json");
+    void LoadWindowBounds()
+    {
+        try
+        {
+            var b=System.Text.Json.JsonSerializer.Deserialize<double[]>(File.ReadAllText(BoundsFile));
+            if(b==null || b.Length!=4 || Array.Exists(b,x=>!double.IsFinite(x))) return;
+            var area=SystemParameters.WorkArea;
+            Width=Math.Clamp(b[2],MinWidth,Math.Max(MinWidth,area.Width));
+            Height=Math.Clamp(b[3],MinHeight,Math.Max(MinHeight,area.Height));
+            Left=Math.Clamp(b[0],area.Left,Math.Max(area.Left,area.Right-Width));
+            Top=Math.Clamp(b[1],area.Top,Math.Max(area.Top,area.Bottom-Height));
+            WindowStartupLocation=WindowStartupLocation.Manual;
+        }
+        catch(Exception) { }
+    }
+    void SaveBounds()
+    {
+        try
+        {
+            var b=RestoreBoundsRect();
+            File.WriteAllText(BoundsFile,System.Text.Json.JsonSerializer.Serialize(new[]{b.X,b.Y,b.Width,b.Height}));
+        }
+        catch(Exception) { }
+    }
+    Rect RestoreBoundsRect()=>WindowState==WindowState.Normal?new Rect(Left,Top,ActualWidth,ActualHeight):RestoreBounds;
     void Restore(){Show(); WindowState=WindowState.Normal; Activate();}
     void Settings(object sender,RoutedEventArgs e)=>new Setup(cfg){Owner=this}.ShowDialog();
     void ClosingWindow(object? sender,System.ComponentModel.CancelEventArgs e)
     {
-        if(!exiting){e.Cancel=true;Hide();}
+        if(!exiting){SaveBounds();e.Cancel=true;Hide();}
     }
 
     async void Quit()
     {
         if(exiting) return;
+        SaveBounds();
         exiting=true;
         timer.Stop();
         stop.Cancel();
