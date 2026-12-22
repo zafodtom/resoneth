@@ -111,9 +111,14 @@ def discogs(token):
         if isinstance(data,Result):
             return data
         try:
-            hits=[dict(provider='Discogs',external_id=str(int(x['id'])),name=x['title'],
-                       year=str(x.get('year') or ''),detail=str(x.get('format') or ''))
-                  for x in data['results'][:10]]
+            hits=[]
+            for x in data['results'][:10]:
+                title=x['title']
+                credit,separator,name=title.partition(' - ') if kind!='artist' else ('','',title)
+                hits.append(dict(provider='Discogs',external_id=str(int(x['id'])),
+                    name=name if separator else title,credit=credit if separator else '',
+                    year=str(x.get('year') or ''),detail=str(x.get('format') or ''),
+                    catalog_number=str(x.get('catno') or '') if kind=='release' else ''))
         except (KeyError,TypeError,ValueError):
             return Result('invalid')
         return Result('review',hits) if hits else Result('missing')
@@ -173,7 +178,8 @@ def audiodb(kind,row):
     try:
         items=data['artists' if kind=='artist' else 'album'] or []
         hits=[dict(provider='TheAudioDB',external_id=str(int(x['idArtist' if kind=='artist' else 'idAlbum'])),
-                   name=x['strArtist' if kind=='artist' else 'strAlbum'])
+                   name=x['strArtist' if kind=='artist' else 'strAlbum'],
+                   credit=x.get('strArtist') or '',year=str(x.get('intYearReleased') or ''))
               for x in items[:10]]
     except (KeyError,TypeError,ValueError):
         return Result('invalid')
@@ -217,7 +223,6 @@ def itunes(operation,row):
         if is_artist:
             add('name',match.get('artistName'))
             add('genre',match.get('primaryGenreName'))
-            add('date',match.get('artistLinkUrl'))
         else:
             add('name',match.get('collectionName'))
             add('date',match.get('releaseDate','')[:10] if isinstance(match.get('releaseDate'),str) else '')
@@ -230,7 +235,7 @@ def itunes(operation,row):
                     for i,x in enumerate(tracks) if x.get('trackName')),12000)
         return Result('ready',values)
     is_artist=operation=='artist'
-    artist=str(row.get('artist') or row.get('album_artist') or '')
+    artist=str((row.get('artist') if is_artist else row.get('album_artist') or row.get('artist')) or '')
     album=str(row.get('album') or '')
     term=artist if is_artist else ' '.join(x for x in (artist,album) if x)
     params={'term':term,'media':'music','entity':'musicArtist' if is_artist else 'album','country':'CZ','limit':10}
