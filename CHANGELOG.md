@@ -1,10 +1,10 @@
 # Changelog
 
-## 0.6.0-rc.1 — Windows Player
+## 0.6.0 — Windows Player
 - WPF Windows player, WASAPI shared/exclusive, disk cache, DSD-to-PCM, tray and media controls.
 - Custom smooth seek, readable tooltips and verified settings persistence.
 - Stable GitHub release checks at startup and from tray; user installs manually. Simple copyable diagnostics.
-- Alpha.4 practical audio and UI acceptance recorded in docs/ACCEPTANCE_0.6.md. Gapless and remaining resilience tests deferred; RC acceptance pending. No Core/Linux changes.
+- Alpha.4 practical audio and UI acceptance recorded in docs/ACCEPTANCE_0.6.md. Gapless and remaining resilience tests deferred; RC acceptance 6/6 OK. No Core/Linux changes.
 
 
 ## 0.5.0 — 2026-12-22 · Sokar Touch & Ambient

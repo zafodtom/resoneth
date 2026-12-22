@@ -1,4 +1,4 @@
-# Resoneth Windows Player · 0.6.0-rc.1
+# Resoneth Windows Player · 0.6.0
 
 Vývojová verze pro Windows 10 (19041+) a 11 x64. Základní praktická akceptace na Hermiodu dokončena v alpha.4.
 Core 0.5.0 a Linux Agent beze změny. Windows má vlastní identitu a frontu.
