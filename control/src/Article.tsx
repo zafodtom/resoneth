@@ -8,7 +8,8 @@ const fields={track:["authors","performers","versions","lyrics"],artist:["biogra
 const labels:Record<string,string>={matched:"Propojení",authors:"Autoři",performers:"Účinkující",versions:"Verze",lyrics:"Text / LRC",biography:"Životopis",origin:"Původ",members:"Členové",activity:"Aktivita",discography:"Diskografie",history:"Historie",date:"Datum",credits:"Spolupracovali",label:"Vydavatel",producer:"Producent",notes:"Osobní poznámky",external:"Externí ID",name:"Název",mbid:"MusicBrainz ID"};
 type Data=Record<string,string>;
 type Hit={mbid:string;name:string;detail:string;credit?:string;year?:string;count?:number;alternative?:boolean};
-type Result={local?:{disc:number;track:number;title:string;year:string;album:string;album_artist:string}[];candidates:Hit[];credit?:{source:string;author?:string;license:string;link?:string;updated:number};automatic:boolean;rows:{language:string;updated:number;source:string;data:Data}[];lyrics?:{text:string;source:string}};
+type ExternalSource={provider:string;external_id:string;state:string;url?:string;retry?:number;data?:Record<string,string>};
+type Result={external_ids?:{provider:string;external_id:string;state:string}[];local?:{disc:number;track:number;title:string;year:string;album:string;album_artist:string}[];candidates:Hit[];credit?:{source:string;author?:string;license:string;link?:string;updated:number};automatic:boolean;rows:{language:string;updated:number;source:string;data:Data}[];lyrics?:{text:string;source:string}};
 type Props={track:string;elapsed?:number;edit?:boolean;initialKind?:Kind;direct?:boolean;onMatched?:()=>void};
 export function Article(props:Props){
   const [kind,select]=useState<Kind>(props.initialKind||"track"),[open,toggle]=useState(false);
@@ -27,10 +28,10 @@ function Page({track,elapsed,edit,kind,onMatched}:Props&{kind:Kind}){
   const local=(r?:Result,l=lang)=>r?.rows.find(x=>x.language===l&&x.source==="manual");
   useEffect(()=>{let active=true;api<Result>(url).then(r=>{if(active){set(r);list(r.candidates||[]);draft(local(r)?.data||{});}}).catch(e=>say(e instanceof Error?e.message:String(e)));return ()=>{active=false;};},[url]);
   const merged=Object.assign({},...(result?.rows||[]).slice().reverse().map(r=>r.data)) as Data;
-  const [remote,setRemote]=useState(""),[hits,list]=useState<Hit[]>([]);
+  const [remote,setRemote]=useState(""),[hits,list]=useState<Hit[]>([]),[external,setExternal]=useState<ExternalSource[]>([]);
   const text=merged.lyrics||result?.lyrics?.text||remote;
   const credit=result?.credit;
-  async function load(action:"lyrics"|"search"|"enrich"){
+  async function load(action:"lyrics"|"search"|"enrich"|"external"){
     wait(true);say("");
     try{
       if(action==="lyrics"){
@@ -40,6 +41,9 @@ function Page({track,elapsed,edit,kind,onMatched}:Props&{kind:Kind}){
         preview(undefined);list([]);
         const r=await api<Hit[]>(url+"/search","POST");
         list(r);if(!r.length)say("Žádná shoda. Můžete zadat ID ručně.");
+      }else if(action==="external"){
+        const r=await api<{sources:ExternalSource[]}>(url+"/external","POST");
+        setExternal(r.sources);if(!r.sources.length)say("Pro tento záznam nejsou potvrzená externí ID.");
       }else{
         const r=await api<{message:string}>(url+"/enrich","POST");
         set(await api<Result>(url));say(r.message);
@@ -77,6 +81,18 @@ function Page({track,elapsed,edit,kind,onMatched}:Props&{kind:Kind}){
       ["members","discography"].includes(k)?<details key={k}><summary>{labels[k]}</summary><p style={{whiteSpace:"pre-line"}}>{v}</p></details>:
       <section key={k}><b>{labels[k]||k}</b><p style={{whiteSpace:"pre-wrap"}}>{v.slice(0,420)}</p>
       {v.length>420&&<details><summary>Číst dál</summary><p style={{whiteSpace:"pre-wrap"}}>{v.slice(420)}</p></details>}</section>)}
+    {result&&kind!=="track"&&!!result.external_ids?.length&&<section>
+      <b>Potvrzená externí ID</b>
+      <p className="muted">{result.external_ids.map(x=>x.provider+" · "+x.external_id).join(" · ")}</p>
+      <button disabled={busy} onClick={()=>load("external")}>Načíst údaje podle potvrzených ID</button>
+      {external.map((source,i)=><div key={source.provider+source.external_id+i} className="external-preview">
+        <h3>{source.provider} · {source.state==="ready"?"načteno":source.state}</h3>
+        {source.data&&Object.entries(source.data).map(([key,value])=><section key={key}>
+          <b>{labels[key]||key}</b><p style={{whiteSpace:"pre-wrap"}}>{value.slice(0,12000)}</p></section>)}
+        {source.url&&<p className="muted"><a href={source.url} target="_blank" rel="noreferrer">Zdroj a úplný záznam u poskytovatele</a>
+          {" · údaje se zobrazují pouze do zavření detailu a nepřepisují ruční ani uložené údaje"}</p>}
+      </div>)}
+    </section>}
     {result&&kind==="track"&&!text&&<><p className="muted">Na vyžádání odešle Core do LRCLIB název skladby, interpreta, album a délku. Text zůstane jen v otevřeném detailu.</p>
       <button disabled={busy} onClick={()=>load("lyrics")}>Vyhledat text v LRCLIB</button></>}
     {text&&<><h3>Text · {merged.lyrics?"ručně":result?.lyrics?.source||"LRCLIB"}</h3>
