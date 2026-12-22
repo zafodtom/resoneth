@@ -78,7 +78,7 @@ class Store:
         with self.connect(create=True) as c:
             c.execute("PRAGMA journal_mode=WAL")
             version = c.execute("PRAGMA user_version").fetchone()[0]
-            if version > 4:
+            if version > 5:
                 raise RuntimeError("Database is newer than this Core")
             migrate(c, self.path, SCHEMA, version)
             c.execute("UPDATE jobs SET state='interrupted',ended=? WHERE state IN ('running','cancelling')", (time.time(),))
