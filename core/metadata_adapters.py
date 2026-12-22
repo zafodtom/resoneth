@@ -126,7 +126,7 @@ def audiodb(kind,row):
         if not isinstance(item,dict): return Result('missing')
         values={}
         def add(name,value,limit=6000):
-            if isinstance(value,str) and value.strip(): values[name]=value.strip()[:limit]
+            if isinstance(value,(str,int,float)) and str(value).strip(): values[name]=str(value).strip()[:limit]
         add('name',item.get('strArtist' if is_artist else 'strAlbum'))
         add('genre',item.get('strGenre'))
         add('style',item.get('strStyle'))
