@@ -318,7 +318,7 @@ def batch_router(store,manager=None):
     default_orders={
         'artist':['MusicBrainz','Discogs','TheAudioDB'],
         'album':['Discogs','MusicBrainz','TheAudioDB','iTunes'],
-        'release':['Discogs','MusicBrainz','TheAudioDB','iTunes'],
+        'release':['Discogs','MusicBrainz','iTunes'],
     }
 
     def provider_order(kind):
