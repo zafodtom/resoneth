@@ -56,3 +56,6 @@ Dávka MusicBrainz eviduje výsledek jednotlivých polí v external_fields; nena
 
 ### EXT-06/07 – ověření alternativních vazeb
 Studio umožňuje ruční ověření uložených ID Discogs/TheAudioDB; výsledek se eviduje jako verification v external_fields, bez ukládání odpovědi. GET /api/v1/discovery/providers vrací pouze názvy a dostupnost konfigurace, nikoli tokeny. Dávkové využití a import obsahu nejsou dokončeny. Kandidát není připraven k akceptaci.
+
+### EXT-06 – alternativní vazby v dávce
+Výběr dávky zahrnuje i entity s potvrzeným Discogs/TheAudioDB ID bez MusicBrainz. Ověření respektuje platnost evidence; neukládá obsah odpovědi. Nedostupné vazby zůstávají zachovány. Čekající poskytovatel se zatím přeskočí do další dávky. Import obsahu a nezávislé plánování poskytovatelů zbývají.

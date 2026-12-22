@@ -48,6 +48,16 @@ def enrichment_filter(mode):
     return {'missing':missing,'incremental':'('+missing+' OR '+expired+')','retry':failed,'expired':expired,'refresh':'1'}[mode]
 
 
+def enrichment_entities(mode,providers):
+    # Include alternative-only identities; do not require a MusicBrainz article.
+    names=','.join("'"+name+"'" for name in ('Discogs','TheAudioDB') if name in providers) or "''"
+    alternatives="""SELECT l.kind,l.entity FROM external_links l WHERE l.state IN ('manual','automatic') AND l.provider IN ("""+names+""") AND l.kind IN ('artist','album','release')"""
+    due="1" if mode=='refresh' else """NOT EXISTS(SELECT 1 FROM external_fields f WHERE f.kind=l.kind AND f.entity=l.entity AND f.provider=l.provider AND f.field='verification' AND f.expires>CAST(strftime('%s','now') AS REAL))"""
+    if mode in ('retry','expired'):
+        due+=" AND EXISTS(SELECT 1 FROM external_fields f WHERE f.kind=l.kind AND f.entity=l.entity AND f.provider=l.provider AND f.field='verification'"+(" AND f.state IN ('failed','missing')" if mode=='retry' else "")+")"
+    return "SELECT kind,entity FROM articles a WHERE source='MusicBrainz' AND kind IN ('artist','release','album') AND ("+enrichment_filter(mode)+") UNION "+alternatives+" AND ("+due+")"
+
+
 def field_due(store,kind,entity,provider,field):
     row=store.one("SELECT state,expires FROM external_fields WHERE kind=? AND entity=? AND provider=? AND field=? AND language='und'",(kind,entity,provider,field))
     return not row or row['expires'] is None or row['expires']<=time.time() or row['state']=='failed'
@@ -326,7 +336,7 @@ def batch_router(store):
                 if job['state']!='running':
                     return
                 if job.get('enrich'):
-                    row = store.one("SELECT kind,entity,kind||':'||entity id FROM articles a WHERE source='MusicBrainz' AND kind IN ('artist','release','album') AND (kind,entity)>(?,?) AND ("+enrichment_filter(job.get('mode','missing'))+") ORDER BY kind,entity LIMIT 1",tuple(job['cursor'].partition(':')[::2]))
+                    row = store.one("SELECT kind,entity,kind||':'||entity id FROM ("+enrichment_entities(job.get('mode','missing'),manager.adapters)+") WHERE (kind,entity)>(?,?) ORDER BY kind,entity LIMIT 1",tuple(job['cursor'].partition(':')[::2]))
                 else:
                     row = store.one("""SELECT r.id FROM releases r WHERE r.id>?
                         AND NOT EXISTS(SELECT 1 FROM articles WHERE kind='release' AND entity=r.id
@@ -338,7 +348,14 @@ def batch_router(store):
                 release = row['id']
                 try:
                     if job.get('enrich'):
-                        status = external(enrich,store,row['kind'],row['entity'],True,job.get('mode','missing'))
+                        mode=job.get('mode','missing')
+                        results=verify_alternatives(store,manager,row['kind'],row['entity'],mode)
+                        if store.one("SELECT 1 FROM articles WHERE kind=? AND entity=? AND source='MusicBrainz'",(row['kind'],row['entity'])):
+                            status = external(enrich,store,row['kind'],row['entity'],True,mode)
+                        else:
+                            status='skipped'
+                        if any(x['state']=='ready' for x in results):
+                            status='linked'
                     else:
                         status = external(identify,store,release,job['automatic'],manager)
                 except Temporary as exc:
@@ -414,7 +431,7 @@ def batch_router(store):
                     raise HTTPException(422,'Neplatný režim aktualizace.')
                 job = dict(cursor='',mode=mode,enrich=action=='enrich',automatic=action=='start',linked=0,review=0,skipped=0)
                 if action=='enrich':
-                    job['planned']=store.one("SELECT count(*) n FROM articles a WHERE source='MusicBrainz' AND kind IN ('artist','release','album') AND ("+enrichment_filter(job['mode'])+")")['n']
+                    job['planned']=store.one("SELECT count(*) n FROM ("+enrichment_entities(job['mode'],manager.adapters)+")")['n']
                 else:
                     job['planned']=store.one("""SELECT count(*) n FROM releases r WHERE NOT EXISTS(
                         SELECT 1 FROM articles WHERE kind='release' AND entity=r.id AND source='MusicBrainz')""")['n']
