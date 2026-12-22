@@ -150,15 +150,40 @@ $("replace").onclick = () => {
   send("random", expected, {confirm:true});
 };
 
-seek.onpointerdown = () => { drag = current; };
-seek.oninput = () => { $("elapsed").textContent = seconds(Number(seek.value)); };
-seek.onchange = () => {
-  const expected = drag;
+// Preserve the requested value independently of polling and native change ordering.
+let seekTimer, requestedPosition;
+function finishSeek() {
+  clearTimeout(seekTimer);
+  const expected = drag, position = requestedPosition;
   drag = null;
-  if (expected) send("seek", expected, {position:Number(seek.value)});
+  requestedPosition = undefined;
+  if (expected && position !== undefined && same(expected, current))
+    send("seek", expected, {position});
+}
+seek.onpointerdown = () => {
+  clearTimeout(seekTimer);
+  drag = current;
+  requestedPosition = undefined;
 };
-seek.onpointercancel = () => { drag = null; progress(); };
-seek.onpointerup = () => setTimeout(() => { drag = null; }, 150);
+seek.oninput = () => {
+  if (!ready || busy) return;
+  if (!drag) drag = current;
+  requestedPosition = Number(seek.value);
+  $("elapsed").textContent = seconds(requestedPosition);
+  clearTimeout(seekTimer);
+  seekTimer = setTimeout(finishSeek, 700);
+};
+seek.onchange = finishSeek;
+seek.onpointerup = () => {
+  clearTimeout(seekTimer);
+  seekTimer = setTimeout(finishSeek, 100);
+};
+seek.onpointercancel = () => {
+  clearTimeout(seekTimer);
+  drag = null;
+  requestedPosition = undefined;
+  progress();
+};
 setInterval(progress, 500);
 controls();
 poll();
