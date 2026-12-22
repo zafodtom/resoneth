@@ -3,7 +3,7 @@ import json
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-from .communication import events, note, error_name
+from .communication import events, configure, note, error_name
 import re
 import shutil
 from typing import Literal
@@ -14,15 +14,16 @@ from .ambient import NoRedirect
 
 
 def router(store,music,players,version):
+    configure(store)
     api=APIRouter(prefix='/api/v1/system')
 
     @api.get('/communication')
     def communication():
-        return events()
+        return events(store=store)
 
     @api.delete('/communication')
     def clear():
-        return events(clear=True)
+        return events(clear=True,store=store)
 
     @api.get('/overview')
     async def overview(named:bool=False):
