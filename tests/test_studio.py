@@ -742,10 +742,10 @@ class StudioTests(unittest.TestCase):
 
     def test_provider_order_is_persisted_and_used_for_candidates(self):
         client,_url,_=self.discovery_fixture()
-        default=['Discogs','MusicBrainz','TheAudioDB','iTunes']
+        default=['Discogs','MusicBrainz','iTunes']
         path='/api/v1/discovery/providers/order/release'
         self.assertEqual(client.get(path).json()['order'],default)
-        order=['MusicBrainz','Discogs','iTunes','TheAudioDB']
+        order=['MusicBrainz','iTunes','Discogs']
         self.assertEqual(client.put(path,json={'order':order}).json()['order'],order)
         self.assertEqual(client.get(path).json()['order'],order)
         self.assertEqual(client.put(path,json={'order':['MusicBrainz']}).status_code,422)
