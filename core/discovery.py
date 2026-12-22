@@ -190,7 +190,7 @@ def identify(store,release,automatic,manager=None):
         rows = edition(c,release)
     if not rows or not rows[0]['album'].strip():
         return 'skipped'
-    if manager is None or set(manager.adapters) in ({'MusicBrainz'},{'MusicBrainz','iTunes'}):
+    if manager is None:
         hits,unique = p.search('release',rows[0])
     else:
         outcomes = manager.search(('Discogs','MusicBrainz','iTunes'),'release',rows[0])
@@ -204,6 +204,9 @@ def identify(store,release,automatic,manager=None):
             raise Temporary('Metadata Manager','Čekání na zdroj',
                             max(1,min((r.retry for _,r in outcomes if r.retry>0),default=60)))
         hits = mb.value if mb.state=='review' else []
+        if not hits and any(result.state=='review' for name,result in outcomes if name!='MusicBrainz'):
+            store.execute('INSERT OR IGNORE INTO settings VALUES(?,?)',(REVIEW+release,'[]'))
+            return 'review'
         # Preserve conservative confirmation: adapter search does not prove uniqueness.
         unique = len(hits)==1 and hits[0].get('unique') is True
     store.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',(REVIEW+release,json.dumps(hits)))
