@@ -35,8 +35,23 @@ def image_key(kind,entity):
 
 def clear_extra(c,kind,entity):
     c.execute("DELETE FROM articles WHERE kind=? AND entity=? AND source='Wikipedia'",(kind,entity))
+    c.execute('DELETE FROM external_fields WHERE kind=? AND entity=?',(kind,entity))
     key = image_key(kind,entity)
     c.execute('DELETE FROM settings WHERE key IN (?,?)',(key,key+':credit'))
+
+
+def field_due(store,kind,entity,provider,field):
+    row=store.one("SELECT state,expires FROM external_fields WHERE kind=? AND entity=? AND provider=? AND field=? AND language='und'",(kind,entity,provider,field))
+    return not row or row['expires'] is None or row['expires']<=time.time() or row['state']=='failed'
+
+
+def record_field(c,kind,entity,provider,field,state):
+    now=time.time()
+    ttl=30*86400 if state=='missing' else 180*86400 if state=='ready' else 0
+    c.execute("""INSERT INTO external_fields(kind,entity,provider,field,language,state,updated,expires)
+        VALUES(?,?,?,?,'und',?,?,?) ON CONFLICT(kind,entity,provider,field,language)
+        DO UPDATE SET state=excluded.state,updated=excluded.updated,expires=excluded.expires""",
+        (kind,entity,provider,field,state,now,now+ttl))
 
 
 def enrich(store,kind,entity,batch=False):
@@ -49,13 +64,19 @@ def enrich(store,kind,entity,batch=False):
     article = image = None
     notices = []
     failures = []
+    field_results = []
     def attempt(label,fn,*params):
+        provider,field = {'Obal':('Cover Art Archive','cover'),'Wikidata':('Wikidata','identity'),'Článek':('Wikipedia','article'),'Fotografie':('Commons','portrait')}[label]
+        if batch and not field_due(store,kind,entity,provider,field) and field!='identity':
+            return None
         try:
             result = external(fn,*params)
+            field_results.append((provider,field,'ready' if result else 'missing'))
             if not result:
                 notices.append(label+' nenalezeno')
             return result
         except HTTPException as exc:
+            field_results.append((provider,field,'missing' if exc.status_code==404 else 'failed'))
             if batch and exc.status_code in (429,502,503):
                 failures.append(exc)
             notices.append(label+' · '+str(exc.detail))
@@ -73,6 +94,8 @@ def enrich(store,kind,entity,batch=False):
         check = c.execute(sql,args).fetchone()
         if not check or dict(check)!=current:
             raise HTTPException(409,'Propojení se změnilo. Opakujte načtení.')
+        for provider,field,status in field_results:
+            record_field(c,kind,entity,provider,field,status)
         if article:
             lang,text,url = article
             data = {'biography' if kind=='artist' else 'history':text,'wiki':url}

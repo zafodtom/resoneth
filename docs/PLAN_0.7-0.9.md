@@ -50,3 +50,6 @@ Default search order: artist MB/Discogs/TheAudioDB/Wikidata; album Discogs/MB/Th
 - https://performance-partners.apple.com/search-api : catalog mapping supported; promotional artwork/previews restricted to store promotion. Identification only, no promotional media download/display.
 - Existing provider terms, exact free quotas and durable caching permissions still need review before enabling new bulk integrations.
 Status: approved plan recorded; implementation and CI not yet verified.
+
+### EXT-06 – dílčí implementace evidence polí
+Dávka MusicBrainz eviduje výsledek jednotlivých polí v external_fields; nenalezený údaj má 30denní interval, úspěšný 180denní, chyba zůstává ihned způsobilá k opakování. Změna identity ruší evidenci. Ruční načtení interval obchází. Nejde zatím o šest režimů ani obohacování alternativních ID. Existující články a obrázky dávka nadále nepřepisuje.
