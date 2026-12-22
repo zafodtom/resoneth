@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from protocol.messages import media_path
 from .providers import request, search, lyrics
 from .discovery import external, image_key, clear_extra, enrich, REVIEW
+from .metadata_adapters import configured_manager
 from .models import Model
 from .catalog import identity, key as name_key
 
@@ -96,8 +97,9 @@ class Match(Model):
     confirm:float=0
 
 
-def router(store,music):
+def router(store,music,manager=None):
     api=APIRouter(prefix='/api/v1/info')
+    manager=manager or configured_manager()
 
     @api.get('/resolve')
     def resolve(kind:Literal['artist','album','release'],value:str):
@@ -146,6 +148,33 @@ def router(store,music):
     def download(track:str,kind:Literal['artist','album','release']):
         entity,_=context(track,kind)
         return {'message':enrich(store,kind,entity)}
+
+    @api.post('/{track}/{kind}/external')
+    def external_details(track:str,kind:Literal['artist','album','release']):
+        entity,_=context(track,kind)
+        links=store.all("""SELECT provider,external_id FROM external_links
+            WHERE kind=? AND entity=? AND state IN ('manual','automatic')
+            AND provider IN ('Discogs','TheAudioDB') ORDER BY provider""",(kind,entity))
+        sources=[]
+        endpoints={
+            ('Discogs','artist'):'artist',('Discogs','album'):'master',('Discogs','release'):'release',
+            ('TheAudioDB','artist'):'artist',('TheAudioDB','album'):'album',('TheAudioDB','release'):'album'
+        }
+        for link in links:
+            provider=link['provider']; external_id=link['external_id']
+            if provider=='Discogs' and not external_id.isascii() or provider=='Discogs' and not external_id.isdigit():
+                sources.append(dict(provider=provider,external_id=external_id,state='invalid'))
+                continue
+            url='https://www.discogs.com/'+endpoints[(provider,kind)]+'/'+external_id if provider=='Discogs' else 'https://www.theaudiodb.com/'+endpoints[(provider,kind)]+'/'+external_id
+            if provider not in manager.adapters:
+                sources.append(dict(provider=provider,external_id=external_id,state='disabled',url=url))
+                continue
+            result=manager.attempt(provider,'detail',dict(kind=kind,external_id=external_id))
+            entry=dict(provider=provider,external_id=external_id,state=result.state,url=url,retry=result.retry)
+            if result.state=='ready' and isinstance(result.value,dict):
+                entry['data']=result.value
+            sources.append(entry)
+        return JSONResponse({'sources':sources},headers={'Cache-Control':'no-store'})
 
     @api.get('/{track}/photo/local')
     def photo(track:str):
