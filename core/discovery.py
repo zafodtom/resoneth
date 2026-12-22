@@ -174,7 +174,15 @@ def batch_router(store):
         return json.loads(row['value']) if row else {'state':'idle'}
 
     def save(job):
-        store.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',(JOB,json.dumps(job)))
+        with store.connect() as c:
+            payload = json.dumps(job)
+            c.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',(JOB,payload))
+            c.execute("""INSERT INTO external_jobs(id,mode,state,scope,checkpoint,updated)
+                VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET mode=excluded.mode,
+                state=excluded.state,scope=excluded.scope,checkpoint=excluded.checkpoint,
+                updated=excluded.updated""",
+                (JOB,'enrich' if job.get('enrich') else 'identify',job['state'],
+                 json.dumps({'automatic':job.get('automatic',False)}),payload,time.time()))
 
     def worker():
         nonlocal running
