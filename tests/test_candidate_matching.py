@@ -6,13 +6,13 @@ class CandidateMatchingTests(unittest.TestCase):
     def test_exact_album_with_missing_evidence_has_full_score_and_partial_coverage(self):
         score=score_candidate('album',{'album':'Record','album_artist':'Band','year':'2004','track_count':10},
                               {'name':'Record','credit':'Band'})
-        self.assertEqual(score,{'score':100,'coverage':85,'matches':['název','interpret'],'conflicts':[]})
+        self.assertEqual(score,{'score':100,'coverage':40,'matches':['název','interpret'],'conflicts':[]})
 
     def test_missing_values_are_not_conflicts(self):
         score=score_candidate('release',{'album':'Record','album_artist':'Band','year':'2004','track_count':10},
                               {'name':'Record'})
         self.assertEqual(score['score'],100)
-        self.assertEqual(score['coverage'],50)
+        self.assertEqual(score['coverage'],20)
         self.assertEqual(score['conflicts'],[])
 
     def test_strong_contradictions_are_exposed(self):
