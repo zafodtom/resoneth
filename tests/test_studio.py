@@ -733,6 +733,12 @@ class StudioTests(unittest.TestCase):
             self.assertNotIn('private-user',str(results))
             self.assertEqual(request.call_count,3)
             self.assertEqual(client.post('/api/v1/discovery/providers/unknown/test',json={}).status_code,422)
+            for i,state in enumerate(('ready','missing','failed','pending')):
+                self.store.execute("INSERT INTO external_fields VALUES(?,?,?,?,?,?,?,?,?)",
+                    ('artist','private-entity','Discogs',str(i),'und',state,None,1,None))
+            summary=client.get('/api/v1/discovery/completeness').json()['providers']
+            self.assertEqual(summary,[dict(provider='Discogs',total=4,ready=1,missing=1,failed=1)])
+            self.assertNotIn('private-entity',str(summary))
 
     def test_confirmed_external_details_are_temporary_and_attributed(self):
         from core.metadata_manager import Result
