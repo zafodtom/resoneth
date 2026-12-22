@@ -46,18 +46,18 @@
      <Image x:Name="Cover" Stretch="Uniform"/>
     </Grid>
    </Border>
-   <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
-    <TextBlock x:Name="Song" Text="Čekám na Core" FontSize="19" FontWeight="SemiBold"/>
-    <TextBlock x:Name="Artist" FontSize="15"/>
-    <TextBlock x:Name="Album" Foreground="#BDC2CA"/>
+   <Viewbox Grid.Column="1" Margin="14,0,0,0" Stretch="Uniform" StretchDirection="Both" HorizontalAlignment="Left" VerticalAlignment="Center"><StackPanel Width="260">
+    <TextBlock x:Name="Song" Text="Čekám na Core" FontSize="19" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+    <TextBlock x:Name="Artist" FontSize="15" TextTrimming="CharacterEllipsis"/>
+    <TextBlock x:Name="Album" TextTrimming="CharacterEllipsis" Foreground="#BDC2CA"/>
     <TextBlock x:Name="Genre" Foreground="#A7ABB2"/>
     <TextBlock x:Name="Format" Foreground="#C9AD7D"/>
-   </StackPanel>
+   </StackPanel></Viewbox>
   </Grid>
   <DockPanel Grid.Row="2" VerticalAlignment="Center">
    <TextBlock x:Name="Elapsed" Width="46" Text="0:00"/>
    <TextBlock x:Name="Duration" DockPanel.Dock="Right" Width="46" TextAlignment="Right" Text="0:00"/>
-   <Slider x:Name="Seek" Minimum="0" Maximum="1" Value="0" IsMoveToPointEnabled="True" PreviewMouseLeftButtonDown="StartSeek" PreviewMouseLeftButtonUp="EndSeek"/>
+   <Slider Foreground="#C9AD7D" x:Name="Seek" Minimum="0" Maximum="1" Value="0" IsMoveToPointEnabled="True" PreviewMouseLeftButtonDown="StartSeek" PreviewMouseLeftButtonUp="EndSeek"/>
   </DockPanel>
   <UniformGrid x:Name="Bar" Columns="7" Grid.Row="3" Button.Click="Transport" IsEnabled="False">
    <Button x:Name="Shuffle" Tag="shuffle" Content="&#xE8B1;" ToolTip="Náhodné pořadí"/>
