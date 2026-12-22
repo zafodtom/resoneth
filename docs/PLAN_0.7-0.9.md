@@ -80,3 +80,7 @@ Core nyní uchovává nejvýše 1 000 bezpečných událostí komunikace v datab
 
 ### EXT-07 – priority hledání kandidátů
 Studio umožňuje měnit pořadí poskytovatelů odděleně pro interpreta, album a vydání. Core validuje, že každý povolený zdroj je v pořadí právě jednou, a ukládá nastavení do databáze. Priorita mění pouze hledání kandidátů; automatické potvrzení MusicBrainz zůstává samostatné. Test pokrývá výchozí pořadí, validaci, trvalé uložení a skutečné předání pořadí hledání. Checks #294: Python a Node/build passed; Studio browser smoke is running.
+
+
+### EXT-05 – dílčí společné bodování kandidátů
+Kandidáti z providerů mají skóre, vážené pokrytí dostupných údajů, seznam potvrzujících polí a významných rozporů. Používají se plánované váhy pro interpreta/název/tracklist/počet/délku/rok/typ/katalogové ID. Chybějící údaje nevytvářejí rozpor ani srážku; skóre se normalizuje podle dostupného pokrytí. Výsledky se řadí uvnitř poskytovatele, potvrzení zůstává ruční. Tracklist, délka, typ a katalogové ID se zatím započtou jen tehdy, když oba zdroje potřebné hodnoty poskytují, což dnes u většiny providerů nenastává. Checks #314: Python tests passed; Node/build and Studio smoke pending.
