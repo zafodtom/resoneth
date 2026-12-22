@@ -28,8 +28,24 @@ jobs:
         env:
           PYTHONPATH: '.;player/linux'
       - run: dotnet publish player/windows/Resoneth.csproj -c Release -r win-x64 --self-contained true -o preview
+      - name: Load WPF resources and windows
+        run: |
+          $process = Start-Process .\preview\Resoneth.exe -ArgumentList '--check-ui' -PassThru
+          if (-not $process.WaitForExit(30000)) { $process.Kill(); throw "UI timeout" }
+          if ($process.ExitCode -ne 0) { throw "UI initialization failed" }
       - uses: actions/upload-artifact@v4
         with:
           name: Resoneth-Windows-x64-preview
           path: preview/
+          retention-days: 14
+      - name: Build per-user installer
+        run: |
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $compiler)) { choco install innosetup -y --no-progress }
+          & $compiler player\windows\Setup.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Resoneth-Windows-x64-installer
+          path: player/windows/Output/Resoneth-Setup-x64.exe
+          if-no-files-found: error
           retention-days: 14

@@ -146,7 +146,11 @@ sealed class Agent
             if((string?)cmd["action"]!="snapshot") error=null;
             Data.Replies[id]=new(){["ok"]=true,["result"]=Status()};
         }
-        catch(Exception) { error="Player command failed"; }
+        catch(Exception)
+        {
+            error=First!=null && Path.GetExtension(First.path).ToLowerInvariant() is ".dsf" or ".dff"
+                ? "DSD: zkontroluj FFmpeg a výstup" : "Příkaz selhal";
+        }
         Save();
         return Data.Replies[id];
     }

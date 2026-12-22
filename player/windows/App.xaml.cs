@@ -32,6 +32,13 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if(Array.IndexOf(e.Args,"--check-ui")>=0)
+        {
+            _=new Setup(null);
+            _=new PlayerWindow();
+            Shutdown();
+            return;
+        }
         if(!mutex.WaitOne(0)){ Shutdown(); return; }
         try
         {

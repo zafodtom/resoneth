@@ -20,10 +20,30 @@ void Check(bool ok,string test)
 var dir=Directory.CreateTempSubdirectory();
 try
 {
+    if(Environment.GetEnvironmentVariable("RESONETH_TEST_FFMPEG") is string tools)
+    {
+        // Stereo DSF, 16 blocks/channel, DSD silence pattern.
+        var dsf=Path.Combine(dir.FullName,"silent.dsf");
+        using(var writer=new BinaryWriter(File.Create(dsf)))
+        {
+            const int bytes=4096*16*2;
+            writer.Write("DSD "u8); writer.Write(28L); writer.Write(92L+bytes); writer.Write(0L);
+            writer.Write("fmt "u8); writer.Write(52L);
+            foreach(var value in new[]{1,0,2,2,2822400,1}) writer.Write(value);
+            writer.Write(bytes*4L); writer.Write(4096); writer.Write(0);
+            writer.Write("data"u8); writer.Write(bytes+12L);
+            writer.Write(Enumerable.Repeat((byte)0x69,bytes).ToArray());
+        }
+        using var pcm=new DsdReader(dsf,tools);
+        var buffer=new byte[6000];
+        Check(pcm.WaveFormat.SampleRate==88200 && pcm.Read(buffer,0,buffer.Length)==6000,"DSD to PCM");
+        pcm.CurrentTime=TimeSpan.FromSeconds(0.08);
+        Check(pcm.Read(buffer,0,buffer.Length)==6000 && pcm.CurrentTime.TotalSeconds>0.08,"DSD seek");
+    }
     var cache=new LibraryCache(dir.FullName,Path.Combine(dir.FullName,"audio"),10,20);
     var items=Enumerable.Range(0,3).Select(i=>new Item("e"+i,"t"+i,i+".flac",i)).ToArray();
     foreach(var item in items) File.WriteAllBytes(Path.Combine(dir.FullName,item.path),new byte[10]);
-    foreach(var key in new[]{"../x.flac","/x.wav",@"a\x.flac","C:x.wav","a/../b.mp3","x.exe","a//b.wav","a./x.wav"})
+    foreach(var key in new[]{"../x.flac","/x.wav",@"a\x.flac","C:x.wav","a/../b.mp3","x.exe","a//b.wav","a./x.wav","NUL.wav","foo/com1.flac"})
     {
         try { LibraryCache.Validate(key); throw new Exception(key); }
         catch(InvalidDataException){}

@@ -35,6 +35,20 @@ public partial class PlayerWindow : Window
     MediaPlayer? media;
     SystemMediaTransportControls? controls;
 
+    // Load both XAML trees in CI without pairing, accessing SMB or changing startup.
+    internal PlayerWindow()
+    {
+        cfg=null!;
+        http=null!;
+        link=null!;
+        loop=Task.CompletedTask;
+        cache=null!;
+        audio=null!;
+        path="";
+        InitializeComponent();
+        tray.Dispose();
+    }
+
     internal PlayerWindow(Config cfg)
     {
         InitializeComponent();
@@ -60,6 +74,8 @@ public partial class PlayerWindow : Window
         tray.DoubleClick+=(_,_)=>Restore();
         tray.Visible=true;
         StateChanged+=(_,_)=>{if(WindowState==WindowState.Minimized) Hide();};
+        Seek.LostMouseCapture+=(_,_)=>Dispatcher.InvokeAsync(()=>{if(Mouse.LeftButton==MouseButtonState.Released) drag=null;});
+        Seek.PreviewKeyUp+=(_,e)=>{if(e.Key is Key.Left or Key.Right or Key.Home or Key.End) Command("seek",Math.Max(0,Math.Min(Seek.Value,Seek.Maximum-.05)));};
         timer.Tick+=(_,_)=>Refresh();
         timer.Start();
         try
@@ -144,6 +160,7 @@ public partial class PlayerWindow : Window
                 Duration.Text=Clock(Seek.Maximum);
             }
             if(controls!=null)
+            try
             {
                 controls.PlaybackStatus=state switch {"play"=>MediaPlaybackStatus.Playing,"pause"=>MediaPlaybackStatus.Paused,_=>MediaPlaybackStatus.Stopped};
                 var display=controls.DisplayUpdater;
@@ -152,6 +169,7 @@ public partial class PlayerWindow : Window
                 display.MusicProperties.Artist=Artist.Text??"";
                 display.Update();
             }
+            catch(Exception) { controls=null; }
             string? id=(string?)t?["id"];
             if(coverId!=id)
             {

@@ -16,7 +16,7 @@ Core 0.5.0 a Linux Agent beze změny. Windows má vlastní identitu a frontu.
 Extract all published files, run Resoneth.exe and pair a new player using a Studio code.
 Enter the Core origin and Windows library root. Use read-only SMB and a trusted network.
 Start with Shared and a test queue. Close hides to tray. Exit via the tray to clear audio files.
-Disable sign-in startup before removing the preview. No installer or automatic update yet.
+Disable sign-in startup before removing the preview. Optional per-user installer via Windows CI. No automatic update yet.
 
 ## Build and verification / sestavení a testy
 
@@ -36,7 +36,7 @@ It does not verify physical playback, the WPF window or Windows media controls.
 
 - WP-00/01: .NET 10, WPF UI, NAudio WASAPI and Windows decoders for FLAC/MP3, WAV reader.
   Shared is default. No player gain or DSP. Decoders can change sample representation.
-  No bit-perfect guarantee, DSD or gapless acceptance. No native driver distribution.
+  No bit-perfect guarantee, native DSD or gapless acceptance. No native driver distribution.
 - WP-02: temporary original files under LocalAppData/Resoneth/audio. 500 decimal MB, 0–10 ahead.
   A cache miss can open SMB directly, so an active stream may still depend on SMB.
   Large tracks stream directly. No full-library copy. Exit clears audio, next launch removes leftovers.
@@ -45,9 +45,23 @@ It does not verify physical playback, the WPF window or Windows media controls.
   Offline continuation requires complete cached files. Controls depend on Core. Test transfers both ways before use.
 - WP-04/05: compact Sokar-style controls, touch endpoint, cover, ratings, seek, shuffle, random replace,
   tray, media buttons and optional sign-in launch. Verify on Windows, including scaling, long titles and DAC removal.
-- WP-07: self-contained test build only. Installer, signed updates and dependency review remain open.
+- WP-07: self-contained test build and unsigned Inno Setup preview. Signed updates and dependency review remain open.
 - Deferred: Mini Player, queue editor, Studio, Ambient, EQ, synchronized rooms.
 
 Další ověření: FLAC 16/24 bit, WAV, MP3, DSD→PCM s indikací, DoP podle DAC, gapless,
 výpadek Core a SMB zvlášť, přesuny oběma směry, historie bez duplicit, cache po pádu a výkon.
 Žádný z těchto fyzických testů se nepovažuje za úspěšný bez výsledku od vlastníka.
+
+## DSD → PCM (experimental / experimentální)
+
+Pro stereo DSF/DFF vyžaduje tato verze vlastní důvěryhodné nástroje
+`tools/ffmpeg.exe` a `tools/ffprobe.exe` vedle Resoneth.exe. Nejsou součástí balíčku.
+Výstup dekodéru je stereo PCM 24 bit / 88,2 kHz. Windows Shared může dále převzorkovat.
+Při posunu se dekodér spustí znovu. DoP ani přímý DSD výstup zatím nejsou hotové.
+
+Optional FFmpeg and FFprobe in the application tools directory enable stereo DSD conversion.
+To include the generated DSF fixture and seek checks, set RESONETH_TEST_FFMPEG to the directory
+containing both executables before running the .NET tests. This is a decoder test, not a DAC test.
+
+CI uploads a portable preview and unsigned Inno Setup installer separately. Close the tray application
+before upgrading or removing it. Uninstall retains user settings and pending history in LocalAppData/Resoneth.

@@ -24,7 +24,7 @@ sealed class Audio(string device,bool exclusive) : IAudio
     public string State => output?.PlaybackState switch {
         PlaybackState.Playing=>"play", PlaybackState.Paused=>"pause", _=>"stop"
     };
-    public string Output => failed?"Audio error":output==null?"WASAPI":exclusive?"WASAPI Exclusive":"WASAPI Shared";
+    public string Output => failed?"Audio error":output==null?"WASAPI":reader is DsdReader?"DSD → PCM 24/88,2":exclusive?"WASAPI Exclusive":"WASAPI Shared";
 
     public void Open(string source,double position)
     {
@@ -34,7 +34,9 @@ sealed class Audio(string device,bool exclusive) : IAudio
         {
             using var devices=new MMDeviceEnumerator();
             endpoint=device==""?devices.GetDefaultAudioEndpoint(DataFlow.Render,Role.Multimedia):devices.GetDevice(device);
-            reader=source.EndsWith(".wav",StringComparison.OrdinalIgnoreCase)?
+            reader=System.IO.Path.GetExtension(source).ToLowerInvariant() is ".dsf" or ".dff" ?
+                new DsdReader(source,System.IO.Path.Combine(AppContext.BaseDirectory,"tools")):
+                source.EndsWith(".wav",StringComparison.OrdinalIgnoreCase)?
                 new WaveFileReader(source):new MediaFoundationReader(source);
             var mode=exclusive?AudioClientShareMode.Exclusive:AudioClientShareMode.Shared;
             if(exclusive && !endpoint.AudioClient.IsFormatSupported(mode,reader.WaveFormat))

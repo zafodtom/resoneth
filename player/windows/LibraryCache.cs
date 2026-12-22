@@ -21,9 +21,15 @@ sealed class LibraryCache(string root, string folder, int ahead, long limit)
 
     public static void Validate(string key)
     {
+        static bool Reserved(string part)
+        {
+            var name=part.Split('.')[0].TrimEnd().ToUpperInvariant();
+            return name is "CON" or "NUL" or "AUX" or "PRN" or "CONIN$" or "CONOUT$"
+                || (name.Length==4 && (name.StartsWith("COM") || name.StartsWith("LPT")) && char.IsDigit(name[3]));
+        }
         if (string.IsNullOrEmpty(key) || key.Any(c => c < 32 || "\\:*?\"<>|".Contains(c))
-            || key.Split('/').Any(s => s.Length == 0 || s.EndsWith('.') || s.EndsWith(' '))
-            || !new[]{".mp3",".wav",".flac",".dsf",".dff"}.Contains(Path.GetExtension(key), StringComparer.OrdinalIgnoreCase))
+            || key.Split('/').Any(s => s.Length == 0 || Reserved(s) || s.EndsWith('.') || s.EndsWith(' '))
+            || !new[]{".mp3",".wav",".flac",".dsf",".dff",".aiff",".aif",".m4a",".ogg",".opus",".wv",".ape",".aac"}.Contains(Path.GetExtension(key), StringComparer.OrdinalIgnoreCase))
             throw new InvalidDataException("Invalid relative audio path");
     }
 
