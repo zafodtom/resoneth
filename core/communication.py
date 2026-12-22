@@ -3,6 +3,7 @@ from collections import deque
 from datetime import timezone
 from email.utils import parsedate_to_datetime
 import socket
+import sqlite3
 import ssl
 import threading
 import time
@@ -39,9 +40,12 @@ def note(service, operation, outcome, start=None, status=None, retry=0):
                    ms=round(1000*(time.monotonic()-start)) if start is not None else None)
         _events.appendleft(entry)
         if _store is not None:
-            _store.execute("INSERT INTO communication_events(at,service,operation,outcome,status,retry,ms) VALUES(?,?,?,?,?,?,?)",
-                           (entry['at'],service,operation,outcome,status,retry,entry['ms']))
-            _store.execute("DELETE FROM communication_events WHERE id NOT IN (SELECT id FROM communication_events ORDER BY id DESC LIMIT 1000)")
+            try:
+                _store.execute("INSERT INTO communication_events(at,service,operation,outcome,status,retry,ms) VALUES(?,?,?,?,?,?,?)",
+                               (entry['at'],service,operation,outcome,status,retry,entry['ms']))
+                _store.execute("DELETE FROM communication_events WHERE id NOT IN (SELECT id FROM communication_events ORDER BY id DESC LIMIT 1000)")
+            except (OSError,sqlite3.Error):
+                pass
 
 
 def events(clear=False, store=None):
