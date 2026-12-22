@@ -154,18 +154,19 @@ def router(store,music,manager=None):
         entity,_=context(track,kind)
         links=store.all("""SELECT provider,external_id FROM external_links
             WHERE kind=? AND entity=? AND state IN ('manual','automatic')
-            AND provider IN ('Discogs','TheAudioDB') ORDER BY provider""",(kind,entity))
+            AND provider IN ('Discogs','TheAudioDB','iTunes') ORDER BY provider""",(kind,entity))
         sources=[]
         endpoints={
             ('Discogs','artist'):'artist',('Discogs','album'):'master',('Discogs','release'):'release',
-            ('TheAudioDB','artist'):'artist',('TheAudioDB','album'):'album',('TheAudioDB','release'):'album'
+            ('TheAudioDB','artist'):'artist',('TheAudioDB','album'):'album',('TheAudioDB','release'):'album',
+            ('iTunes','artist'):'lookup',('iTunes','album'):'lookup',('iTunes','release'):'lookup'
         }
         for link in links:
             provider=link['provider']; external_id=link['external_id']
-            if provider=='Discogs' and not external_id.isascii() or provider=='Discogs' and not external_id.isdigit():
+            if provider in ('Discogs','iTunes') and (not external_id.isascii() or not external_id.isdigit()):
                 sources.append(dict(provider=provider,external_id=external_id,state='invalid'))
                 continue
-            url='https://www.discogs.com/'+endpoints[(provider,kind)]+'/'+external_id if provider=='Discogs' else 'https://www.theaudiodb.com/'+endpoints[(provider,kind)]+'/'+external_id
+            url=('https://www.discogs.com/'+endpoints[(provider,kind)]+'/'+external_id if provider=='Discogs' else 'https://www.theaudiodb.com/'+endpoints[(provider,kind)]+'/'+external_id if provider=='TheAudioDB' else 'https://itunes.apple.com/lookup?id='+external_id)
             if provider not in manager.adapters:
                 sources.append(dict(provider=provider,external_id=external_id,state='disabled',url=url))
                 continue
@@ -233,7 +234,7 @@ def router(store,music,manager=None):
             FROM tracks t JOIN catalog c ON t.id=c.track_id WHERE c.release_id=?
             ORDER BY t.disc,t.track,t.id""",(entity,)) if kind=='release' else []
         external_ids=store.all("""SELECT provider,external_id,state FROM external_links
-            WHERE kind=? AND entity=? AND state IN ('manual','automatic') AND provider IN ('Discogs','TheAudioDB')
+            WHERE kind=? AND entity=? AND state IN ('manual','automatic') AND provider IN ('Discogs','TheAudioDB','iTunes')
             ORDER BY provider""",(kind,entity)) if kind!='track' else []
         return dict(rows=rows,local=local,candidates=json.loads(candidates['value']) if candidates else [],automatic=enabled,credit=json.loads(credit['value']) if credit else None,
                     external_ids=external_ids,lyrics=local_lyrics(music,path) if kind=='track' else None)
