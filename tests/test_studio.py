@@ -718,6 +718,42 @@ class StudioTests(unittest.TestCase):
         self.assertIsNone(page['credit'])
         self.assertEqual([x['source'] for x in page['rows']],['manual','MusicBrainz'])
 
+    def test_confirmed_external_details_are_temporary_and_attributed(self):
+        from core.metadata_manager import Result
+        with patch.dict('os.environ',{'RESONETH_DISCOGS_TOKEN':'test-token','RESONETH_AUDIODB_ENABLED':'1'}):
+            c,url,_=self.discovery_fixture()
+            artist=self.store.one('SELECT artist_id FROM identities LIMIT 1')['artist_id']
+            empty=c.post(url+'artist/external',json={})
+            self.assertEqual(empty.status_code,200)
+            self.assertEqual(empty.json()['sources'],[])
+            self.store.execute("INSERT INTO external_links VALUES(?,?,?,?,?,?)",
+                ('artist',artist,'Discogs','123','manual',1))
+            self.store.execute("INSERT INTO external_links VALUES(?,?,?,?,?,?)",
+                ('artist',artist,'TheAudioDB','456','manual',1))
+            bodies=[
+                {'id':123,'name':'Band','profile':'Provider biography','images':[{'uri':'https://example.invalid/art.jpg'}]},
+                {'artists':[{'idArtist':'456','strArtist':'Band','strCountry':'CZ',
+                    'strBiographyEN':'Provider artist text','strGenre':'Rock',
+                    'strArtistThumb':'https://example.invalid/thumb.jpg'}]}
+            ]
+            with patch('core.metadata_adapters.request_json',side_effect=bodies) as request:
+                response=c.post(url+'artist/external',json={})
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(response.headers['cache-control'],'no-store')
+            sources=response.json()['sources']
+            self.assertEqual([x['state'] for x in sources],['ready','ready'])
+            self.assertEqual(sources[0]['data']['biography'],'Provider biography')
+            self.assertEqual(sources[1]['data']['biography'],'Provider artist text')
+            self.assertEqual(sources[0]['url'],'https://www.discogs.com/artist/123')
+            self.assertEqual(sources[1]['url'],'https://www.theaudiodb.com/artist/456')
+            self.assertNotIn('images',response.text)
+            self.assertNotIn('strArtistThumb',response.text)
+            self.assertEqual(request.call_count,2)
+            self.assertEqual(self.store.one('SELECT count(*) n FROM articles')['n'],0)
+            self.assertEqual(self.store.one('SELECT count(*) n FROM external_fields')['n'],0)
+            ids=c.get(url+'artist').json()['external_ids']
+            self.assertEqual(len(ids),2)
+
     def test_discovery_ambiguous_mismatch_and_review(self):
         c,url,remote=self.discovery_fixture()
         with patch('core.providers.request',return_value={'count':12,'releases':[remote]}) as fetch:
