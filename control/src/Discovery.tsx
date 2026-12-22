@@ -38,6 +38,8 @@ function ProviderCandidates({release,onConfirmed}:{release:string;onConfirmed:()
 export function Discovery(){
   const [job,set]=useState<Job>(),[offset,page]=useState(0),[message,say]=useState(""),
     [revision,refresh]=useState(0),[busy,wait]=useState(false),[automatic,enable]=useState(false);
+  const [liveProviders,setLiveProviders]=useState<{provider:string;disabled:boolean;active:boolean;failures:number;retry:number}[]>([]);
+  useEffect(()=>{let live=true;async function read(){try{const r=await api<typeof liveProviders>('/discovery/provider-status');if(live)setLiveProviders(r);}catch{}}void read();const timer=window.setInterval(read,2500);return ()=>{live=false;window.clearInterval(timer);};},[]);
   const [providers,setProviders]=useState<Provider[]>([]),[completeness,setCompleteness]=useState<Completeness[]>([]),
     [probes,setProbes]=useState<Record<string,Probe>>({}),[testing,setTesting]=useState("");
   useEffect(()=>{
@@ -92,6 +94,7 @@ export function Discovery(){
           Evidence · {completeness.find(item=>item.provider===provider.name)?.ready||0} úplných · {completeness.find(item=>item.provider===provider.name)?.missing||0} chybí · {completeness.find(item=>item.provider===provider.name)?.failed||0} chyb
         </small>}
       </div>)}
+      <div className="data-wrap"><table className="data-grid"><thead><tr><th>Poskytovatel</th><th>Aktuální stav</th><th>Selhání</th><th>Čekání</th></tr></thead><tbody>{liveProviders.map(p=><tr key={p.provider}><td>{p.provider}</td><td>{p.disabled?"Chyba autentizace":p.active?"Pracuje":p.retry>0?"Čeká":"Připraven"}</td><td>{p.failures}</td><td>{Math.ceil(p.retry)} s</td></tr>)}</tbody></table></div>
       <div className="provider-order">
         <label>Pořadí kandidátů pro <select value={orderKind} onChange={e=>setOrderKind(e.target.value as EntityKind)}>
           {Object.entries(entityLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}

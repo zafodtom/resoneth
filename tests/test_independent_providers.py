@@ -19,3 +19,16 @@ class IndependentProviders(unittest.TestCase):
         self.assertEqual(status['A']['retry'],15)
         self.assertEqual(status['B']['failures'],0)
         self.assertEqual(manager.attempt('A','detail',{}).state,'waiting')
+
+    def test_waiting_detail_is_persisted(self):
+        import tempfile
+        from pathlib import Path
+        from core.db import Store
+        from core.discovery import inspect_alternative_fields
+        with tempfile.TemporaryDirectory() as tmp:
+            store=Store(Path(tmp)/'core.sqlite')
+            store.execute("INSERT INTO external_links VALUES('album','a','Discogs','1','manual',1)")
+            manager=MetadataManager({'Discogs':lambda op,q:Result('temporary')},{'Discogs':30})
+            manager.attempt('Discogs','detail',{})
+            inspect_alternative_fields(store,manager,'album','a')
+            self.assertEqual(store.one("SELECT state FROM external_fields WHERE field='detail'")['state'],'pending')

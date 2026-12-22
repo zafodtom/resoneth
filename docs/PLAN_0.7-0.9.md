@@ -120,3 +120,6 @@ Potvrzené Wikidata QID lze získat bez MBID, článek CZ/EN s revizním odkazem
 
 #### EXT-03/08 – izolace transportu
 MetadataManager poskytuje omezené paralelní volání nezávislých poskytovatelů (max. 4), zachovává samostatný rate limit a circuit breaker. API provider-status vrací aktivitu, počet selhání a skutečnou zbývající čekací dobu bez tajných údajů. Trvalé fronty a integrace paralelního volání do dávky zatím zbývají.
+
+#### EXT-03/06/08 – paralelní detail a čekající evidence
+Obohacování alternativních potvrzených identit používá paralelní manager. Čekání se ukládá do external_fields jako pending s termínem dalšího pokusu, dočasná chyba respektuje retry. Další inkrementální dávka nebo režim opakování může položku znovu zpracovat; automatický plánovač opakování po dokončení dávky zatím chybí. Studio zobrazuje živé stavy a zbývající čekání. Test persistence doplněn, CI čeká.

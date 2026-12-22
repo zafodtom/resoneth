@@ -45,7 +45,7 @@ def enrichment_filter(mode):
     # Fixed SQL fragments only; never interpolate user input.
     missing = """((kind!='release' AND NOT EXISTS(SELECT 1 FROM articles w WHERE w.kind=a.kind AND w.entity=a.entity AND w.source='Wikipedia')) OR (kind!='album' AND NOT EXISTS(SELECT 1 FROM settings WHERE key='info-image:'||a.kind||':'||a.entity)))"""
     expired = """EXISTS(SELECT 1 FROM external_fields f WHERE f.kind=a.kind AND f.entity=a.entity AND f.expires<=CAST(strftime('%s','now') AS REAL))"""
-    failed = """EXISTS(SELECT 1 FROM external_fields f WHERE f.kind=a.kind AND f.entity=a.entity AND f.state IN ('failed','missing') AND f.expires<=CAST(strftime('%s','now') AS REAL))"""
+    failed = """EXISTS(SELECT 1 FROM external_fields f WHERE f.kind=a.kind AND f.entity=a.entity AND f.state IN ('failed','missing','pending') AND f.expires<=CAST(strftime('%s','now') AS REAL))"""
     return {'missing':missing,'incremental':'('+missing+' OR '+expired+')','retry':failed,'expired':expired,'refresh':'1'}[mode]
 
 
@@ -83,7 +83,7 @@ def verify_alternatives(store,manager,kind,entity,mode='incremental'):
             continue
         if mode!='refresh':
             previous=store.one("SELECT state FROM external_fields WHERE kind=? AND entity=? AND provider=? AND field='verification' AND language='und'",(kind,entity,provider))
-            if mode=='retry' and (not previous or previous['state'] not in ('failed','missing')):
+            if mode=='retry' and (not previous or previous['state'] not in ('failed','missing','pending')):
                 continue
             if mode=='expired' and not previous:
                 continue
@@ -114,6 +114,7 @@ def purge_expired_external_values(store):
 
 def inspect_alternative_fields(store,manager,kind,entity,mode='incremental'):
     results=[]
+    pending=[]
     for link in store.all("SELECT provider,external_id FROM external_links WHERE kind=? AND entity=? AND state IN ('manual','automatic') AND provider IN ('Discogs','TheAudioDB','iTunes')",(kind,entity)):
         provider=link['provider']
         if provider not in manager.adapters:
@@ -126,8 +127,18 @@ def inspect_alternative_fields(store,manager,kind,entity,mode='incremental'):
                 continue
             if not field_due(store,kind,entity,provider,'detail'):
                 continue
-        result=manager.attempt(provider,'detail',dict(kind=kind,external_id=link['external_id']))
-        if result.state in ('waiting','disabled'):
+        pending.append(link)
+    requests=[(link['provider'],'detail',dict(kind=kind,external_id=link['external_id'])) for link in pending]
+    # Keep compatibility with simple test adapters.
+    outcomes=manager.independent(requests) if callable(getattr(type(manager),'independent',None)) else [(name,manager.attempt(name,op,query)) for name,op,query in requests]
+    for link,(provider,result) in zip(pending,outcomes):
+        if result.state=='waiting':
+            with store.connect() as c:
+                record_field(c,kind,entity,provider,'detail','pending')
+                c.execute("UPDATE external_fields SET expires=? WHERE kind=? AND entity=? AND provider=? AND field='detail'",(time.time()+max(1,result.retry),kind,entity,provider))
+            results.append(dict(provider=provider,state='pending'))
+            continue
+        if result.state=='disabled':
             continue
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
@@ -137,6 +148,8 @@ def inspect_alternative_fields(store,manager,kind,entity,mode='incremental'):
             if status=='ready' and not isinstance(result.value,dict):
                 status='failed'
             record_field(c,kind,entity,provider,'detail',status)
+            if status=='failed' and result.retry:
+                c.execute("UPDATE external_fields SET expires=? WHERE kind=? AND entity=? AND provider=? AND field='detail'",(time.time()+result.retry,kind,entity,provider))
             if status=='ready':
                 for field in DETAIL_FIELDS[kind]:
                     record_field(c,kind,entity,provider,field,'ready' if result.value.get(field) else 'missing')
