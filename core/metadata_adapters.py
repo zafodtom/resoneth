@@ -6,6 +6,10 @@ from .metadata_manager import Result
 from . import providers
 
 def musicbrainz(operation, query):
+    if operation=='test':
+        data=request_json('MusicBrainz','https://musicbrainz.org/ws/2/artist',{'query':'artist:Coldplay','fmt':'json'},operation='Test připojení')
+        if isinstance(data,Result): return data
+        return Result('ready') if isinstance(data.get('artists'),list) else Result('invalid')
     try:
         hits, unique = providers.search(operation, query)
         return Result('review', [dict(hit, unique=unique) for hit in hits]) if hits else Result('missing')
@@ -58,6 +62,10 @@ def discogs(token):
     def search(kind, row):
         if not token:
             return Result('auth')
+        if kind=='test':
+            data=request_json('Discogs','https://api.discogs.com/oauth/identity',{}, {'Authorization':'Discogs token='+token},operation='Test připojení')
+            if isinstance(data,Result): return data
+            return Result('ready') if data.get('id') else Result('invalid')
         if kind=='detail':
             entity=row['kind']; key=str(row['external_id'])
             if entity not in ('artist','album','release') or not key.isascii() or not key.isdigit():
@@ -112,6 +120,10 @@ def discogs(token):
     return search
 
 def audiodb(kind,row):
+    if kind=='test':
+        data=request_json('TheAudioDB','https://www.theaudiodb.com/api/v1/json/123/search.php',{'s':'Coldplay'},operation='Test připojení')
+        if isinstance(data,Result): return data
+        return Result('ready') if isinstance(data.get('artists'),list) else Result('invalid')
     if kind=='detail':
         entity=row['kind']; key=str(row['external_id'])
         if entity not in ('artist','album','release') or not key.isascii() or not key.isdigit():
