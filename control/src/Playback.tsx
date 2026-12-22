@@ -1,3 +1,4 @@
+import {Article} from "./Article";
 import React,{useEffect,useLayoutEffect,useState,useCallback,useMemo,useRef} from "react";
 import {api,endpoint,clock,record,type Track,type Player,type Queue,type Now} from "./api";
 import {Artwork,Pager,usePolling,type Action} from "./ui";
@@ -302,6 +303,7 @@ export function Playback({player,players,run,busy,onTransferred}:{player:Player;
           <div className="rows">{!hasSearch?<p className="placeholder muted">Zadejte název skladby, interpreta nebo alba.</p>:searchLoading||resultKey!==searchKey?<p className="placeholder muted">Vyhledávání…</p>:searchError?<p className="warning">{searchError}</p>:library.items.length?library.items.map(searchRow):<p className="placeholder muted">Žádné odpovídající skladby.</p>}</div>
         </>:!track?<p className="placeholder muted">Vyberte skladbu z knihovny.</p>:tab==="track"?<div className="rows info-content">
           <h2>{track.title}</h2><p className="muted">{track.artist} · {track.album}</p>
+          <Article key={track.id} track={track.id} elapsed={now.elapsed}/>
           <dl><dt>Formát souboru</dt><dd>{sourceFormat(track)}</dd><dt>Délka</dt><dd>{clock(track.duration)}</dd><dt>Žánr</dt><dd>{track.genre||"—"}</dd><dt>Disk / skladba</dt><dd>{track.disc||"—"} / {track.track||"—"}</dd><dt>Dynamický rozsah</dt><dd>{track.dr||"—"}</dd><dt>Výstup ALSA</dt><dd>{format||"—"}</dd></dl>
         </div>:<>
           <div className="panel-head info-head"><div><h2>{tab==="artist"?artist:album}</h2><small>{tab==="artist"?"Alba v knihovně":albumArtist}</small></div><Pager page={infoPage} total={tab==="artist"?albums.total:albumTracks.total} size={size} onChange={setInfoPage}/></div>

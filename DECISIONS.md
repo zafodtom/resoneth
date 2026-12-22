@@ -120,3 +120,6 @@ All D-01–D-12 approved with D-03 amendment: read-only by default, prepare futu
 
 ## 0.7 · identity and edits / identita a opravy
 SQLite v4 retains track UUIDs and queue references. Compute SHA-256 in 1 MiB chunks on new/changed files or full scan. Exclude native FLAC metadata, DSF trailing tags and common MP3 ID3 blocks. Other formats use whole files. Match only a unique absent old path to a unique new signature. No guessing between copies. Establish baseline before moving files. Same path is assumed to be the same track. Studio keeps per-field edits over scanned source values and validates the preview again in one transaction. Raw issues still describe source tags.
+
+## 0.8 · sources / zdroje
+Core alone looks up an explicit MBID. Confirm a preview before displaying cached MusicBrainz data. Use selected core facts only ([license](https://musicbrainz.org/doc/About/Data_License), [API](https://musicbrainz.org/doc/MusicBrainz_API), reviewed 2026-12-22). Non-commercial use, descriptive User-Agent, single process, at least 1.1 s between calls. No ratings, annotations, third-party lyrics or remote photos. Manual Czech fields precede English and neutral external facts. Local artist.jpg and UTF-8 lyric sidecars next to audio. Keep lyrics private. Automatic discovery and additional providers pending.

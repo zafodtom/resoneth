@@ -464,3 +464,25 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(client.post('/api/v1/manage/edit',json=dict(ids=ids,changes={'track':'-1'})).status_code,422)
         self.assertEqual(client.post('/api/v1/manage/genres',json=dict(main='Pop',target='Rock')).json()['aliases'],1)
         self.assertEqual(client.put('/api/v1/manage/edition/'+ids[0]+'?action=prefer',json={}).status_code,200)
+
+    def test_info_offline_precedence_and_provider_errors(self):
+        client=self.app()
+        (self.music/'a.flac').write_bytes(b'frames')
+        (self.music/'a.lrc').write_text('[00:01]Line',encoding='utf8')
+        self.index()
+        url='/api/v1/info/'+self.store.one('SELECT id FROM tracks')['id']
+        self.assertEqual(client.get(url+'/track').json()['lyrics']['source'],'.lrc')
+        url+='/artist'
+        manual={'data':{'origin':'Manual','notes':'Private'}}
+        self.assertEqual(client.put(url,json=manual).status_code,200)
+        self.assertEqual(client.put(url,json=manual).status_code,409)
+        mbid=uid()
+        with patch('core.encyclopedia.request',return_value={'id':mbid,'name':'Band','country':'US'}):
+            choice=client.post(url+'/match',json={'mbid':mbid}).json()
+        self.assertEqual(len(client.get(url).json()['rows']),1)
+        self.assertEqual(client.post(url+'/match',json=dict(mbid=mbid,confirm=choice['confirm'])).status_code,200)
+        with patch('core.encyclopedia.request',side_effect=TimeoutError):
+            self.assertEqual(client.post(url+'/match',json={'mbid':mbid}).status_code,502)
+        rows=client.get(url).json()['rows']
+        self.assertEqual([x['data']['origin'] for x in rows],['Manual','US'])
+        self.assertEqual(client.post(url+'/match',json={'mbid':'../'}).status_code,422)

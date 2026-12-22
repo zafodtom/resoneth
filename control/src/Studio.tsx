@@ -1,3 +1,4 @@
+import {Article} from "./Article";
 import {Editor,Management} from "./Management";
 import React,{useCallback,useEffect,useLayoutEffect,useRef,useState} from "react";
 import {api,clock,endpoint,record,type Player,type Queue,type Job,type Track} from "./api";
@@ -296,6 +297,7 @@ export default function Studio(props:Props){
           "Poslech":detail.events+"× · "+duration(detail.listened),"Naposledy":detail.last&&date(detail.last)
         }).map(([k,v])=><React.Fragment key={k}><dt>{k}</dt><dd>{v||"—"}</dd></React.Fragment>)}</dl>
         {message&&<small>{message}</small>}
+        <Article key={"info"+detail.id} track={detail.id} edit/>
         <Editor key={detail.id} ids={[detail.id]} edition done={()=>{show(null);update();}}/>
         <details><summary>Původní tagy</summary>{detail.raw_tags?<dl>{Object.entries(detail.raw_tags).map(([k,v])=>
           <React.Fragment key={k}><dt>{k}</dt><dd>{v||"—"}</dd></React.Fragment>)}</dl>:<p>Pro doplnění spusťte úplnou indexaci.</p>}</details>

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.8.0-alpha.1 · Music Encyclopedia
+- Local CZ/EN articles and notes, MusicBrainz ID preview and offline copy, sidecar/embedded lyrics, synchronized web lines.
+
 ## 0.7.0-alpha.1 · Library Management
 - SQLite v4, incremental signatures, internal field previews and reset, genre merge, release and cover selection, duplicate report. First baseline scan required.
 
