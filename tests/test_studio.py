@@ -756,6 +756,21 @@ class StudioTests(unittest.TestCase):
             link=self.store.one("SELECT state FROM external_links WHERE kind='release' AND entity=? AND provider='iTunes'",(release,))
             self.assertEqual(link['state'],'manual')
 
+    def test_itunes_confirmed_id_is_verified_by_batch_endpoint(self):
+        with patch.dict('os.environ',{'RESONETH_DISCOGS_TOKEN':'','RESONETH_AUDIODB_ENABLED':'0'}):
+            client,_url,_=self.discovery_fixture()
+            release=self.store.one('SELECT release_id FROM identities LIMIT 1')['release_id']
+            self.store.execute("INSERT INTO external_links VALUES(?,?,?,?,?,?)",
+                ('release',release,'iTunes','99123','manual',1))
+            payload={'resultCount':1,'results':[{'wrapperType':'collection','collectionId':99123}]}
+            with patch('core.metadata_adapters.request_json',return_value=payload) as request:
+                response=client.post('/api/v1/discovery/verify-links/'+release+'/release')
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(response.json()['sources'],[{'provider':'iTunes','state':'ready','retry':0}])
+            self.assertEqual(request.call_count,1)
+            evidence=self.store.one("SELECT state FROM external_fields WHERE kind='release' AND entity=? AND provider='iTunes' AND field='verification'",(release,))
+            self.assertEqual(evidence['state'],'ready')
+
     def test_confirmed_external_details_are_temporary_and_attributed(self):
         from core.metadata_manager import Result
         with patch.dict('os.environ',{'RESONETH_DISCOGS_TOKEN':'test-token','RESONETH_AUDIODB_ENABLED':'1'}):
