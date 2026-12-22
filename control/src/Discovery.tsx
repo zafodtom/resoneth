@@ -9,6 +9,8 @@ type SourceResult={provider:string;state:string;retry:number;candidates:{name:st
 type Provider={name:string;enabled:boolean;configuration:string};
 type Completeness={provider:string;total:number;ready:number;missing:number;failed:number};
 type Probe={provider:string;state:string;retry:number};
+type EntityKind='artist'|'album'|'release';
+const entityLabels:Record<EntityKind,string>={artist:'Interpret',album:'Album',release:'Vydání'};
 const providerStates:Record<string,string>={ready:"Dostupný",waiting:"Čeká na limit",temporary:"Dočasná chyba",invalid:"Neplatná odpověď",auth:"Chyba přihlášení",disabled:"Vypnuto",missing:"Bez odpovědi"};
 function ProviderCandidates({release,onConfirmed}:{release:string;onConfirmed:()=>void}){
   const [kind,setKind]=useState("release"),[sources,setSources]=useState<SourceResult[]>([]),
@@ -42,6 +44,7 @@ export function Discovery(){
     let live=true,timer=0;
     api<{providers:Provider[]}>("/discovery/providers").then(r=>{if(live)setProviders(r.providers);}).catch(()=>{});
     api<{providers:Completeness[]}>("/discovery/completeness").then(r=>{if(live)setCompleteness(r.providers);}).catch(()=>{});
+    (['artist','album','release'] as EntityKind[]).forEach(kind=>api<{order:string[]}>("/discovery/providers/order/"+kind).then(r=>{if(live)setOrders(current=>({...current,[kind]:r.order}));}).catch(()=>{}));
     async function read(){
       try{
         const result=await api<Job>("/discovery?offset="+offset);
@@ -66,6 +69,15 @@ export function Discovery(){
     finally{setTesting("");}
   }
   const [chosen,select]=useState(""),[mode,setMode]=useState("incremental");
+  const [orderKind,setOrderKind]=useState<EntityKind>('release');
+  const [orders,setOrders]=useState<Record<EntityKind,string[]>>({artist:['MusicBrainz','Discogs','TheAudioDB'],album:['Discogs','MusicBrainz','TheAudioDB','iTunes'],release:['Discogs','MusicBrainz','TheAudioDB','iTunes']});
+  async function moveProvider(index:number,delta:number){
+    const order=orders[orderKind]||[];const target=index+delta;if(target<0||target>=order.length)return;
+    const next=[...order];[next[index],next[target]]=[next[target],next[index]];
+    setOrders(current=>({...current,[orderKind]:next}));
+    try{await api('/discovery/providers/order/'+orderKind,'PUT',{order:next});}
+    catch(e){setOrders(current=>({...current,[orderKind]:order}));say(String(e));}
+  }
   return <section className="panel studio-panel">
     <h2>Identifikace vydání</h2>
     <p>Core odešle MusicBrainz názvy alb a interpretů u nepropojených vydání. Skladby porovná místně. Pozastavení dokončí rozpracované vydání.</p>
@@ -80,6 +92,16 @@ export function Discovery(){
           Evidence · {completeness.find(item=>item.provider===provider.name)?.ready||0} úplných · {completeness.find(item=>item.provider===provider.name)?.missing||0} chybí · {completeness.find(item=>item.provider===provider.name)?.failed||0} chyb
         </small>}
       </div>)}
+      <div className="provider-order">
+        <label>Pořadí kandidátů pro <select value={orderKind} onChange={e=>setOrderKind(e.target.value as EntityKind)}>
+          {Object.entries(entityLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+        </select></label>
+        <ol>{(orders[orderKind]||[]).map((name,index)=><li key={name}><span>{index+1}. {name}</span>
+          <button type="button" aria-label={"Posunout "+name+" výš"} disabled={index===0} onClick={()=>void moveProvider(index,-1)}>↑</button>
+          <button type="button" aria-label={"Posunout "+name+" níž"} disabled={index===orders[orderKind].length-1} onClick={()=>void moveProvider(index,1)}>↓</button>
+        </li>)}</ol>
+        <small>Pořadí ovlivňuje hledání kandidátů. Automatické potvrzení zůstává vyhrazené MusicBrainz.</small>
+      </div>
       <p className="muted">Požadavky a čekání podle limitu sledujte v Studio → Komunikace.</p>
     </section>
     {job&&<>
