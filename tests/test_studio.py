@@ -894,13 +894,13 @@ class StudioTests(unittest.TestCase):
         release = self.store.one('SELECT release_id FROM identities')['release_id']
         base = '/api/v1/discovery/'
         confirm = base+'confirm/'+release+'/release/Discogs/'
-        self.assertEqual(c.post(confirm+'123').status_code,409)
+        self.assertEqual(c.post(confirm+'123',json={}).status_code,409)
         with patch('core.metadata_manager.MetadataManager.search',return_value=[
             ('Discogs',Result('review',[dict(external_id='123',name='OST'),dict(external_id='456',name='Other')]))]):
             response = c.get(base+'candidates/'+release+'/release')
         self.assertEqual(response.status_code,200)
-        self.assertEqual(c.post(confirm+'999').status_code,409)
-        self.assertEqual(c.post(confirm+'123').status_code,200)
-        self.assertEqual(c.post(confirm+'456').status_code,409)
+        self.assertEqual(c.post(confirm+'999',json={}).status_code,409)
+        self.assertEqual(c.post(confirm+'123',json={}).status_code,200)
+        self.assertEqual(c.post(confirm+'456',json={}).status_code,409)
         links = self.store.all('SELECT external_id,state FROM external_links')
         self.assertEqual([dict(x) for x in links],[dict(external_id='123',state='manual')])
