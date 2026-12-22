@@ -5,6 +5,29 @@ import {Article} from "./Article";
 type Job={planned?:number;retry_at?:number;attempts?:number;unmatched?:number;enrich?:boolean;automatic?:boolean;state:string;active:boolean;linked:number;review:number;skipped:number;error?:string;
   total:number;items:{hits:number;id:string;track:string;title:string;artist:string}[]};
 
+type SourceResult={provider:string;state:string;retry:number;candidates:{name:string;detail?:string;year?:string;external_id?:string;mbid?:string}[]};
+function ProviderCandidates({release}:{release:string}){
+  const [kind,setKind]=useState("release"),[sources,setSources]=useState<SourceResult[]>([]),
+    [busy,setBusy]=useState(false),[error,setError]=useState("");
+  async function search(){
+    setBusy(true);setError("");setSources([]);
+    try{const result=await api<{sources:SourceResult[]}>("/discovery/candidates/"+encodeURIComponent(release)+"/"+kind);setSources(result.sources);}
+    catch(e){setError(String(e));}finally{setBusy(false);}
+  }
+  return <section><h4>Porovnání externích zdrojů</h4>
+    <select value={kind} disabled={busy} onChange={e=>{setKind(e.target.value);setSources([]);}}>
+      <option value="release">Vydání</option><option value="album">Album</option><option value="artist">Interpret</option>
+    </select>
+    <button disabled={busy} onClick={()=>void search()}>{busy?"Vyhledávám…":"Vyhledat u poskytovatelů"}</button>
+    <p className="muted">Výsledky jsou dočasné. Potvrzení MusicBrainz je dostupné níže; ostatní zdroje zatím pouze k porovnání.</p>
+    {error&&<p role="alert">{error}</p>}
+    {sources.map(s=><div key={s.provider}><strong>{s.provider}</strong> · {({review:"K revizi",missing:"Bez shody",waiting:"Čekání",temporary:"Nedostupné",auth:"Chyba autentizace",disabled:"Vypnuto",invalid:"Neplatná odpověď"} as Record<string,string>)[s.state]||s.state}
+      {s.retry>0&&<> · {Math.ceil(s.retry)} s</>}
+      <ul>{s.candidates.map((c,i)=><li key={c.external_id||c.mbid||i}>{c.name} {c.year} {c.detail}</li>)}</ul>
+    </div>)}
+  </section>;
+}
+
 export function Discovery(){
   const [job,set]=useState<Job>(),[offset,page]=useState(0),[message,say]=useState(""),
     [revision,refresh]=useState(0),[busy,wait]=useState(false),[automatic,enable]=useState(false);
@@ -54,7 +77,7 @@ export function Discovery(){
         <td><button onClick={()=>select(item.id===chosen?"":item.id)}>{item.id===chosen?"Zavřít":"Porovnat"}</button>
         <button title="Vrátí se při novém hledání" onClick={async()=>{try{await api("/discovery/defer/"+item.id,"POST");refresh(x=>x+1);}catch(e){say(String(e));}}}>Odložit</button></td></tr>)}
       </tbody></table></div>
-      {job.items.filter(item=>item.id===chosen).map(item=><div key={item.id}><details><summary>Samostatně propojit interpreta</summary><Article track={item.track} direct initialKind="artist" edit/></details><details><summary>Samostatně propojit album</summary><Article track={item.track} direct initialKind="album" edit/></details><Article track={item.track} direct initialKind="release" edit onMatched={()=>refresh(x=>x+1)}/></div>)}
+      {job.items.filter(item=>item.id===chosen).map(item=><div key={item.id}><ProviderCandidates key={item.id} release={item.id}/><details><summary>Samostatně propojit interpreta</summary><Article track={item.track} direct initialKind="artist" edit/></details><details><summary>Samostatně propojit album</summary><Article track={item.track} direct initialKind="album" edit/></details><Article track={item.track} direct initialKind="release" edit onMatched={()=>refresh(x=>x+1)}/></div>)}
       <div className="s-tools">
         {offset>0&&<button onClick={()=>page(offset-10)}>Předchozí</button>}
         {offset+10<job.total&&<button onClick={()=>page(offset+10)}>Další</button>}
