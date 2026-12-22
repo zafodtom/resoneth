@@ -17,3 +17,6 @@ Hardware acceptance pending: idle, corners, drag, restart, audio independence.
 Stop/disable with sudo systemctl disable --now resoneth-touch-input.service.
 No boot config changes by installer. Bridge runs as root with restricted device
 access; kiosk remains separate. No kernel compilation.
+
+## Acceptance
+CI #50930716062 passed at 0d5ee27. User confirmed touch works before and after reboot. All five services active; no failed units; throttled=0x0; 605 MiB available RAM, zero swap used. Individual gesture and audio quality measurements not recorded. Keep the opt-in bridge and working display configuration unchanged.
