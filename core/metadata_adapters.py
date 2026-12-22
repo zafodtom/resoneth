@@ -154,7 +154,7 @@ def audiodb(kind,row):
         return Result('ready',values)
     if kind=='verify':
         entity=row['kind']; key=str(row['external_id'])
-        if entity not in ('artist','album') or not key.isascii() or not key.isdigit():
+        if entity not in ('artist','album','release') or not key.isascii() or not key.isdigit():
             return Result('invalid')
         endpoint='artist.php' if entity=='artist' else 'album.php'
         data=request_json('TheAudioDB','https://www.theaudiodb.com/api/v1/json/123/'+endpoint,{'i' if entity=='artist' else 'm':key},operation='Ověření ID')
