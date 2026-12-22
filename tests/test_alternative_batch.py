@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from core.db import Store
-from core.discovery import enrichment_entities,verify_alternatives
+from core.discovery import enrichment_entities,inspect_alternative_fields
 from core.metadata_manager import MetadataManager,Result
 
 class AlternativeBatch(unittest.TestCase):
@@ -13,11 +13,11 @@ class AlternativeBatch(unittest.TestCase):
             calls=[]
             def adapter(op,query):
                 calls.append(query)
-                return Result('ready')
+                return Result('ready',{'name':'Album'})
             manager=MetadataManager({'Discogs':adapter},{'Discogs':30})
             sql=enrichment_entities('incremental',manager.adapters)
             self.assertEqual(len(store.all(sql)),1)
-            verify_alternatives(store,manager,'album','a')
+            inspect_alternative_fields(store,manager,'album','a')
             self.assertEqual(calls,[{'kind':'album','external_id':'123'}])
             self.assertEqual(store.all(sql),[])
             self.assertEqual(len(store.all(enrichment_entities('refresh',manager.adapters))),1)
