@@ -6,7 +6,7 @@ type Job={planned?:number;retry_at?:number;attempts?:number;unmatched?:number;en
   total:number;items:{hits:number;id:string;track:string;title:string;artist:string}[]};
 
 type SourceResult={provider:string;state:string;retry:number;candidates:{name:string;detail?:string;year?:string;external_id?:string;mbid?:string}[]};
-function ProviderCandidates({release}:{release:string}){
+function ProviderCandidates({release,onConfirmed}:{release:string;onConfirmed:()=>void}){
   const [kind,setKind]=useState("release"),[sources,setSources]=useState<SourceResult[]>([]),
     [busy,setBusy]=useState(false),[error,setError]=useState("");
   async function search(){
@@ -24,7 +24,7 @@ function ProviderCandidates({release}:{release:string}){
     {error&&<p role="alert">{error}</p>}
     {sources.map(s=><div key={s.provider}><strong>{s.provider}</strong> · {({review:"K revizi",missing:"Bez shody",waiting:"Čekání",temporary:"Nedostupné",auth:"Chyba autentizace",disabled:"Vypnuto",invalid:"Neplatná odpověď"} as Record<string,string>)[s.state]||s.state}
       {s.retry>0&&<> · {Math.ceil(s.retry)} s</>}
-      <ul>{s.candidates.map((c,i)=><li key={c.external_id||c.mbid||i}>{c.name} {c.year} {c.detail} {c.external_id&&<button disabled={busy} onClick={async()=>{setBusy(true);setError("");try{await api("/discovery/confirm/"+[release,kind,s.provider,c.external_id!].map(encodeURIComponent).join("/"),"POST");setSources([]);setError("Identifikátor potvrzen.");}catch(e){setError(String(e));}finally{setBusy(false);}}}>Potvrdit ID</button>}</li>)}</ul>
+      <ul>{s.candidates.map((c,i)=><li key={c.external_id||c.mbid||i}>{c.name} {c.year} {c.detail} {c.external_id&&<button disabled={busy} onClick={async()=>{setBusy(true);setError("");try{await api("/discovery/confirm/"+[release,kind,s.provider,c.external_id!].map(encodeURIComponent).join("/"),"POST");setSources([]);setError("Identifikátor potvrzen.");onConfirmed();}catch(e){setError(String(e));}finally{setBusy(false);}}}>Potvrdit ID</button>}</li>)}</ul>
     </div>)}
   </section>;
 }
@@ -58,7 +58,7 @@ export function Discovery(){
     {job&&<>
       <label><input type="checkbox" checked={automatic} disabled={job.active} onChange={e=>enable(e.target.checked)}/>
         V nové dávce automaticky propojit jednoznačné shody včetně interpreta, alba a skladeb</label>
-      <p className="muted">Doplnění článků a obrázků použije už propojená ID pro Wikimedia a Cover Art Archive. Místní údaje zůstanou zachované.</p>
+      <p className="muted">Dávka ověřuje potvrzená ID Discogs a TheAudioDB. V detailu lze načíst jejich textové údaje do dočasného náhledu s odkazem na zdroj. Uložené a ruční údaje zůstávají nedotčené.</p>
       <div className="s-tools">
         {job.active?<button disabled={busy} onClick={()=>change("pause")}>Pozastavit</button>:<>
           <button disabled={busy} onClick={()=>change(automatic?"start":"suggest")}>{automatic?"Spustit automatické propojení":"Vyhledat k potvrzení"}</button>
@@ -81,7 +81,7 @@ export function Discovery(){
         <td><button onClick={()=>select(item.id===chosen?"":item.id)}>{item.id===chosen?"Zavřít":"Porovnat"}</button>
         <button title="Vrátí se při novém hledání" onClick={async()=>{try{await api("/discovery/defer/"+item.id,"POST");refresh(x=>x+1);}catch(e){say(String(e));}}}>Odložit</button></td></tr>)}
       </tbody></table></div>
-      {job.items.filter(item=>item.id===chosen).map(item=><div key={item.id}><ProviderCandidates key={item.id} release={item.id}/><details><summary>Samostatně propojit interpreta</summary><Article track={item.track} direct initialKind="artist" edit/></details><details><summary>Samostatně propojit album</summary><Article track={item.track} direct initialKind="album" edit/></details><Article track={item.track} direct initialKind="release" edit onMatched={()=>refresh(x=>x+1)}/></div>)}
+      {job.items.filter(item=>item.id===chosen).map(item=><div key={item.id}><ProviderCandidates key={item.id} release={item.id} onConfirmed={()=>refresh(x=>x+1)}/><details><summary>Samostatně propojit interpreta</summary><Article track={item.track} direct initialKind="artist" edit reload={revision}/></details><details><summary>Samostatně propojit album</summary><Article track={item.track} direct initialKind="album" edit reload={revision}/></details><Article track={item.track} direct initialKind="release" edit reload={revision} onMatched={()=>refresh(x=>x+1)}/></div>)}
       <div className="s-tools">
         {offset>0&&<button onClick={()=>page(offset-10)}>Předchozí</button>}
         {offset+10<job.total&&<button onClick={()=>page(offset+10)}>Další</button>}
