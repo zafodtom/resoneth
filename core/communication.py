@@ -1,4 +1,4 @@
-"""Ephemeral diagnostics. Only fixed labels and numeric timings are recorded."""
+"""Bounded privacy-safe communication diagnostics, persisted by Core."""
 from collections import deque
 from datetime import timezone
 from email.utils import parsedate_to_datetime
