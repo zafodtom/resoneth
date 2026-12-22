@@ -745,7 +745,6 @@ class StudioTests(unittest.TestCase):
             client,url,_=self.discovery_fixture()
             release=self.store.one('SELECT release_id FROM identities LIMIT 1')['release_id']
             responses=[
-                {'releases':[]},
                 {'resultCount':1,'results':[{'wrapperType':'collection','collectionId':99123,
                     'collectionName':'Record','artistName':'Band','releaseDate':'2004-01-03T00:00:00Z','trackCount':2}]}
             ]
