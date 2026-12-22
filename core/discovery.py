@@ -50,7 +50,7 @@ def enrichment_filter(mode):
 
 def enrichment_entities(mode,providers):
     # Include alternative-only identities; do not require a MusicBrainz article.
-    names=','.join("'"+name+"'" for name in ('Discogs','TheAudioDB') if name in providers) or "''"
+    names=','.join("'"+name+"'" for name in ('Discogs','TheAudioDB','iTunes') if name in providers) or "''"
     alternatives="""SELECT l.kind,l.entity FROM external_links l WHERE l.state IN ('manual','automatic') AND l.provider IN ("""+names+""") AND l.kind IN ('artist','album','release')"""
     due="1" if mode=='refresh' else """NOT EXISTS(SELECT 1 FROM external_fields f WHERE f.kind=l.kind AND f.entity=l.entity AND f.provider=l.provider AND f.field='verification' AND f.expires>CAST(strftime('%s','now') AS REAL))"""
     if mode in ('retry','expired'):
@@ -74,7 +74,7 @@ def record_field(c,kind,entity,provider,field,state):
 
 def verify_alternatives(store,manager,kind,entity,mode='incremental'):
     results=[]
-    for link in store.all("SELECT provider,external_id FROM external_links WHERE kind=? AND entity=? AND state IN ('manual','automatic') AND provider IN ('Discogs','TheAudioDB')",(kind,entity)):
+    for link in store.all("SELECT provider,external_id FROM external_links WHERE kind=? AND entity=? AND state IN ('manual','automatic') AND provider IN ('Discogs','TheAudioDB','iTunes')",(kind,entity)):
         provider=link['provider']
         if provider not in manager.adapters:
             continue
@@ -250,7 +250,7 @@ def batch_router(store,manager=None):
 
     @api.post('/confirm/{release}/{kind}/{provider}/{external_id}')
     def confirm(release:str,kind:str,provider:str,external_id:str):
-        if provider not in ('Discogs','TheAudioDB') or kind not in ('artist','album','release'):
+        if provider not in ('Discogs','TheAudioDB','iTunes') or kind not in ('artist','album','release'):
             raise HTTPException(422,'Nepodporované propojení.')
         with lock:
             evidence = previews.get((release,kind,provider,external_id))
@@ -281,7 +281,7 @@ def batch_router(store,manager=None):
             rows = edition(c,release)
         if not rows:
             raise HTTPException(404,'Vydání nenalezeno.')
-        order = ('MusicBrainz','Discogs','TheAudioDB') if kind=='artist' else ('Discogs','MusicBrainz','TheAudioDB')
+        order = ('MusicBrainz','Discogs','TheAudioDB') if kind=='artist' else ('Discogs','MusicBrainz','TheAudioDB','iTunes')
         outcomes = manager.search(order,kind,rows[0])
         with lock:
             now = time.monotonic()
@@ -289,7 +289,7 @@ def batch_router(store,manager=None):
                 if previews[key][0]<now or key[:2]==(release,kind):
                     previews.pop(key,None)
             for name,result in outcomes:
-                if name in ('Discogs','TheAudioDB') and result.state=='review':
+                if name in ('Discogs','TheAudioDB','iTunes') and result.state=='review':
                     for hit in result.value:
                         previews[(release,kind,name,hit['external_id'])]=(now+300,rows[0])
             while len(previews)>500:
@@ -313,7 +313,7 @@ def batch_router(store,manager=None):
     def provider_status():
         return {'providers':[dict(name=name,enabled=name in manager.adapters,
             configuration='environment' if name in ('Discogs','TheAudioDB') else 'built-in')
-            for name in ('MusicBrainz','Discogs','TheAudioDB')]}
+            for name in ('MusicBrainz','Discogs','TheAudioDB','iTunes')]}
 
     @api.get('/completeness')
     def provider_completeness():
@@ -326,7 +326,7 @@ def batch_router(store,manager=None):
 
     @api.post('/providers/{provider}/test')
     def test_provider(provider:str):
-        if provider not in ('MusicBrainz','Discogs','TheAudioDB'):
+        if provider not in ('MusicBrainz','Discogs','TheAudioDB','iTunes'):
             raise HTTPException(422,'Neznámý poskytovatel.')
         if provider not in manager.adapters:
             return dict(provider=provider,state='disabled',retry=0)
