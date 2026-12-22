@@ -1,6 +1,13 @@
 # Resoneth 0.7–0.9 · souhrnná akceptace / combined acceptance
 
-**0.9.0-alpha.6 · Core a web na dev** · [Schválený rozsah / scope](PLAN_0.7-0.9.md). Schéma 4 a protokol 1 zůstávají. Akceptace na NAS čeká na uživatele.
+**0.9.0-alpha.7 · Core a web na dev** · [Schválený rozsah / scope](PLAN_0.7-0.9.md). Schéma 5 a protokol 1. Akceptace na NAS čeká na uživatele.
+
+## Alpha.7 · automatická předakceptace / automated pre-acceptance
+
+- Přesná špička dev `804379e5fb5aa41fca4d2e8836b30dce300273ea` · [Checks #246 PASS](https://github.com/zafodtom/resoneth/actions/runs/51150212947). CI provedlo 128 Python testů, 6 Node testů, TypeScript/Vite build a Studio browser smoke test.
+- Zahrnutá regrese ověřuje načtení detailů z potvrzených ID Discogs/TheAudioDB, přímé zdroje, vynechání obrázků poskytovatelů a nulové zápisy do článků i evidence polí.
+- [Windows Player #54 PASS](https://github.com/zafodtom/resoneth/actions/runs/51150205285) proběhl během sjednocení verze Core. V posledním commitu se změnila pouze analytická verze webu.
+- Živá API, práva ke konkrétním záznamům, NAS a fyzické přehrávače ověřeny nebyly. Jde o vývojový build pro další akceptaci, nikoli vydání nebo potvrzení úplného rozsahu EXT-01–09.
 
 ## Alpha.6 · první test / first checks
 
