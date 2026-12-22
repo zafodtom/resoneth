@@ -108,3 +108,9 @@ Core owns the queue and prepares attributed images. No Agent, audio or touch inp
 
 ## 0.5.0 final acceptance
 Cog/WPE DRM and separate loopback HTTP service accepted. Tested clone DSI uses opt-in I2C/uinput bridge; preserve working boot configuration. Explicit pointer slider replaces native range event ordering. Ambient opt-in, Wikimedia Commons, one latest cached photo per display (Core and local), not the earlier proposed multi-image cache. Owner waived remaining ST-08F tests; see docs/ACCEPTANCE_0.5.md. No Agent, schema or protocol changes in final promotion.
+
+## Windows Player · WP-00
+Schváleno: C#/.NET, WPF + WPF UI, malé okno podle Sokar Touch, bez hlasitosti, režimy Shared/Exclusive.
+Cache 500 MB, nejvýše aktuální + 10, po ukončení smazat. Offline historie odděleně.
+Technical preview: NAudio + Windows Media Foundation, protocol v1. DSD and gapless remain open.
+See [Windows](docs/WINDOWS.md). No license grant or production deployment.

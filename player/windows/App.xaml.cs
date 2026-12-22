@@ -1,0 +1,115 @@
+using System;
+using System.IO;
+using System.Net.Http;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Windows;
+using Microsoft.Win32;
+using NAudio.CoreAudioApi;
+
+namespace Resoneth;
+
+record Config(string Host,string Root,Guid Id,string Secret,string Device,bool Exclusive,int Capacity,int Ahead,bool Auto)
+{
+    public static readonly string Home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Resoneth");
+    public static readonly string FileName=Path.Combine(Home,"settings.json");
+    public static HttpClient Client(string host)
+    {
+        var http=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseProxy=false})
+            {BaseAddress=new Uri(host),Timeout=TimeSpan.FromSeconds(30),MaxResponseContentBufferSize=1048576};
+        http.DefaultRequestHeaders.Add("X-Resoneth","1");
+        return http;
+    }
+    public string Token()=>Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(Secret),null,DataProtectionScope.CurrentUser));
+}
+
+public partial class App : Application
+{
+    readonly System.Threading.Mutex mutex=new(false,@"Local\Resoneth.Windows.Player");
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        if(!mutex.WaitOne(0)){ Shutdown(); return; }
+        try
+        {
+            Directory.CreateDirectory(Config.Home);
+            Config? cfg=File.Exists(Config.FileName)?JsonSerializer.Deserialize<Config>(File.ReadAllBytes(Config.FileName)):null;
+            if(cfg==null)
+            {
+                var setup=new Setup(null);
+                if(setup.ShowDialog()!=true){Shutdown();return;}
+                cfg=setup.Result!;
+            }
+            var window=new PlayerWindow(cfg);
+            MainWindow=window;
+            window.Show();
+            if(Array.IndexOf(e.Args,"--tray")>=0) window.Hide();
+        }
+        catch(Exception)
+        {
+            MessageBox.Show("Nelze načíst nastavení nebo spustit přehrávač.","Resoneth");
+            Shutdown(1);
+        }
+    }
+}
+
+public partial class Setup : Window
+{
+    readonly Config? old;
+    internal Config? Result;
+    internal Setup(Config? cfg)
+    {
+        InitializeComponent();
+        old=cfg;
+        Host.Text=cfg?.Host??"";
+        Host.IsReadOnly=cfg!=null;
+        Root.Text=cfg?.Root??"";
+        Pair.Visibility=cfg==null?Visibility.Visible:Visibility.Collapsed;
+        Capacity.Text=(cfg?.Capacity??500).ToString();
+        Ahead.Text=(cfg?.Ahead??10).ToString();
+        Auto.IsChecked=cfg?.Auto??true;
+        Exclusive.IsChecked=cfg?.Exclusive??false;
+        Device.Items.Add(new {Label="Výchozí zařízení Windows",Id=""});
+        using var devices=new MMDeviceEnumerator();
+        foreach(var endpoint in devices.EnumerateAudioEndPoints(DataFlow.Render,DeviceState.Active))
+            using(endpoint) Device.Items.Add(new {Label=endpoint.FriendlyName,Id=endpoint.ID});
+        Device.SelectedValue=cfg?.Device??"";
+        if(cfg!=null) Save.Content="Uložit pro příští spuštění";
+    }
+
+    async void Apply(object sender,RoutedEventArgs e)
+    {
+        if(!Uri.TryCreate(Host.Text.Trim(),UriKind.Absolute,out var url) || url.Scheme is not ("http" or "https")
+           || url.UserInfo!="" || url.PathAndQuery!="/" || url.Fragment!="" || !Path.IsPathFullyQualified(Root.Text)
+           || Root.Text.StartsWith(@"\\?\") || Root.Text.StartsWith(@"\\.\")
+           || !int.TryParse(Capacity.Text,out int mb) || mb<1 || !int.TryParse(Ahead.Text,out int ahead)
+           || ahead is <0 or >10 || Device.SelectedValue==null)
+        { Error.Text="Zkontroluj adresu, cestu, zvukové zařízení a limity.";return; }
+        Save.IsEnabled=false;
+        try
+        {
+            var id=old?.Id??Guid.Empty;
+            var secret=old?.Secret??"";
+            if(old==null)
+            {
+                using var http=Config.Client(url.AbsoluteUri);
+                using var res=await http.PostAsJsonAsync("/api/v1/players/pair",new {name=Player.Text.Trim(),code=Code.Password});
+                var data=await res.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonObject>();
+                id=Guid.Parse((string)data!["id"]!);
+                secret=Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes((string)data["token"]!),null,DataProtectionScope.CurrentUser));
+            }
+            Result=new(url.AbsoluteUri,Root.Text,id,secret,(string)Device.SelectedValue,Exclusive.IsChecked==true,mb,ahead,Auto.IsChecked==true);
+            File.WriteAllBytes(Config.FileName+".tmp",JsonSerializer.SerializeToUtf8Bytes(Result));
+            File.Move(Config.FileName+".tmp",Config.FileName,true);
+            using var run=Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
+            if(Result.Auto) run.SetValue("Resoneth",$"\"{Environment.ProcessPath}\" --tray");
+            else run.DeleteValue("Resoneth",false);
+            DialogResult=true;
+        }
+        catch(Exception){ Error.Text="Zkontroluj dostupnost Core, párovací kód a práva k uložení."; }
+        finally { Save.IsEnabled=true; }
+    }
+}

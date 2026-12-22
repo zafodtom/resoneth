@@ -53,3 +53,7 @@ Ověřit obnovu, pozici, shuffle, pauzu a GPIO na fyzických přehrávačích. D
 
 ## 0.5.0 · Sokar Touch & Ambient
 Functional acceptance complete; owner waived remaining ST-08F checks. See [acceptance](docs/ACCEPTANCE_0.5.md). Next iteration requires separate scope approval. Advanced Studio and intelligent playback remain backlog.
+
+## Windows Player · working target 0.6.0
+[WP-00–07](docs/WINDOWS.md) · vývojová verze, bez akceptace na Windows.
+Next: audio fidelity, offline recovery, hardware checks and packaging. Core stays at 0.5.0.

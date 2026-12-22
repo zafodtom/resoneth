@@ -1,0 +1,53 @@
+# Resoneth Windows Player · 0.6.0-alpha.1 preview
+
+Vývojová verze pro Windows 10 (19041+) a 11 x64. Bez akceptace na skutečném zařízení.
+Core 0.5.0 a Linux Agent beze změny. Windows má vlastní identitu a frontu.
+
+## Vyzkoušení / Try it
+
+1. Rozbal celý výstup publish do vlastní stabilní složky a spusť Resoneth.exe.
+2. Zadej adresu Core, cestu ke kořeni stejné hudební knihovny ve Windows a osmimístný kód ze Studia.
+   Použij sdílení pouze pro čtení, přístup řeší účet Windows. Pouze důvěryhodná LAN, přes HTTP není přenos šifrovaný.
+3. Pro první test ponech Shared. Spouštění po přihlášení je volitelné, výchozí zapnuto.
+   Začni malou testovací frontou přes web. Náhodný výběr po potvrzení nahradí frontu tohoto přehrávače a čeká na Play.
+4. Křížek skryje okno. Skutečné ukončení je v nabídce ikony. Změny nastavení se projeví po restartu.
+   Před přesunutím aplikace vypni automatické spouštění. V Exclusive nemusí fungovat systémová hlasitost.
+
+Extract all published files, run Resoneth.exe and pair a new player using a Studio code.
+Enter the Core origin and Windows library root. Use read-only SMB and a trusted network.
+Start with Shared and a test queue. Close hides to tray. Exit via the tray to clear audio files.
+Disable sign-in startup before removing the preview. No installer or automatic update yet.
+
+## Build and verification / sestavení a testy
+
+From repo root, .NET 10 SDK, Python dependencies from tests/requirements.txt.
+Set PYTHONPATH to the repo root and player/linux (Windows separator is a semicolon).
+
+```
+dotnet run --project player/windows/Tests
+python tests/windows_live.py
+dotnet publish player/windows/Resoneth.csproj -c Release -r win-x64 --self-contained true -o build/preview
+```
+
+The loopback test uses a real isolated Core and C# WebSocket agent with fake audio.
+It does not verify physical playback, the WPF window or Windows media controls.
+
+## Scope / stav
+
+- WP-00/01: .NET 10, WPF UI, NAudio WASAPI and Windows decoders for FLAC/MP3, WAV reader.
+  Shared is default. No player gain or DSP. Decoders can change sample representation.
+  No bit-perfect guarantee, DSD or gapless acceptance. No native driver distribution.
+- WP-02: temporary original files under LocalAppData/Resoneth/audio. 500 decimal MB, 0–10 ahead.
+  A cache miss can open SMB directly, so an active stream may still depend on SMB.
+  Large tracks stream directly. No full-library copy. Exit clears audio, next launch removes leftovers.
+- WP-03/06: REST pairing, DPAPI per-user secret, protocol v1, revision checks, pending listening events,
+  command replay protection, paused handoff, restart without autoplay. Core field mpd is a compatibility flag.
+  Offline continuation requires complete cached files. Controls depend on Core. Test transfers both ways before use.
+- WP-04/05: compact Sokar-style controls, touch endpoint, cover, ratings, seek, shuffle, random replace,
+  tray, media buttons and optional sign-in launch. Verify on Windows, including scaling, long titles and DAC removal.
+- WP-07: self-contained test build only. Installer, signed updates and dependency review remain open.
+- Deferred: Mini Player, queue editor, Studio, Ambient, EQ, synchronized rooms.
+
+Další ověření: FLAC 16/24 bit, WAV, MP3, DSD→PCM s indikací, DoP podle DAC, gapless,
+výpadek Core a SMB zvlášť, přesuny oběma směry, historie bez duplicit, cache po pádu a výkon.
+Žádný z těchto fyzických testů se nepovažuje za úspěšný bez výsledku od vlastníka.

@@ -1,0 +1,35 @@
+name: Windows Player
+on:
+  push:
+    branches: [dev, main]
+    paths:
+      - player/windows/**
+      - core/**
+      - protocol/**
+      - tests/windows_live.py
+      - .github/workflows/windows.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: dotnet run --project player/windows/Tests
+      - run: pip install -r tests/requirements.txt
+      - run: python tests/windows_live.py
+        env:
+          PYTHONPATH: '.;player/linux'
+      - run: dotnet publish player/windows/Resoneth.csproj -c Release -r win-x64 --self-contained true -o preview
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Resoneth-Windows-x64-preview
+          path: preview/
+          retention-days: 14
