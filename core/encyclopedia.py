@@ -1,17 +1,15 @@
 """Private articles, local lyrics and opt-in MusicBrainz core data."""
 import json
-import threading
 import time
 from pathlib import PurePosixPath
 from typing import Literal
-from urllib.parse import urlencode
-from urllib.request import build_opener, Request
 from uuid import UUID
 
 from fastapi import BackgroundTasks, APIRouter, HTTPException, Response
-from pydantic import Field
+from fastapi.responses import JSONResponse
 from protocol.messages import media_path
-from .ambient import NoRedirect
+from .providers import request, search, lyrics
+from .discovery import external, image_key, clear_extra, enrich, REVIEW
 from .models import Model
 
 KINDS={'artist':'artist','album':'release-group','release':'release','track':'recording'}
@@ -22,30 +20,11 @@ FIELDS={
     'release':('history','date','label','producer','credits'),
     'track':('authors','performers','versions','lyrics')
 }
-lock=threading.Lock()
-next_request=0.
-
-
-def request(path, **params):
-    global next_request
-    url='https://musicbrainz.org/ws/2/'+path+'?'+urlencode(dict(params,fmt='json'))
-    with lock:
-        if time.monotonic()<next_request:
-            raise HTTPException(429,'Opakujte za chvíli')
-        try:
-            req=Request(url,headers={'User-Agent':'Resoneth/0.9 ( https://github.com/zafodtom/resoneth )'})
-            with build_opener(NoRedirect()).open(req,timeout=6) as res:
-                raw=res.read(1024*1024+1)
-                if len(raw)>1024*1024:
-                    raise ValueError()
-                return json.loads(raw)
-        finally:
-            next_request=time.monotonic()+1.1
 
 
 def lookup(kind,mbid):
     endpoint=KINDS[kind]
-    inc={'artist':'release-groups','release':'labels','album':'artist-credits','track':'artist-credits'}
+    inc={'artist':'release-groups+artist-rels','release':'labels+artist-credits+artist-rels','album':'artist-credits','track':'artist-credits+artist-rels+work-rels+work-level-rels'}
     try:
         row=request(endpoint+'/'+mbid,inc=inc[kind])
         if row['id']!=mbid:
@@ -59,6 +38,17 @@ def lookup(kind,mbid):
             data['date']=row.get('date') or row.get('first-release-date')
             data['credits']=', '.join(x['name'] for x in row.get('artist-credit',[]))
             data['label']=', '.join(x['label']['name'] for x in row.get('label-info',[]) if x.get('label'))
+        relations=row.get('relations',[])
+        def names(rels,types):
+            return ', '.join(dict.fromkeys(r['artist']['name'] for r in rels if r.get('artist') and r.get('type') in types))
+        if kind=='artist':
+            data['members']=names([r for r in relations if r.get('direction')=='backward'],{'member of band'})
+        if kind=='release':
+            data['producer']=names(relations,{'producer','executive producer'})
+        if kind=='track':
+            data['performers']=names(relations,{'instrument','vocal','performer','conductor'}) or data['credits']
+            data['authors']=names([w for r in relations for w in r.get('work',{}).get('relations',[])],
+                                  {'writer','composer','lyricist'})
         if not isinstance(data['name'],str) or not data['name'].strip():
             raise ValueError()
         return {k:v for k,v in data.items() if isinstance(v,str) and v.strip()}
@@ -115,6 +105,23 @@ def router(store,music):
             raise HTTPException(409,'Nejdříve doplňte metadata')
         return row['id' if kind=='track' else kind+'_id'],row['path']
 
+    @api.post('/{track}/{kind}/search')
+    def find(track:str,kind:Kind):
+        context(track,kind)
+        row=store.one('SELECT title,artist,album,album_artist FROM tracks WHERE id=?',(track,))
+        return external(search,kind,row)[0]
+
+    @api.post('/{track}/track/lyrics')
+    def online(track:str):
+        context(track,'track')
+        row=store.one('SELECT title,artist,album,duration FROM tracks WHERE id=?',(track,))
+        return JSONResponse(external(lyrics,row),headers={'Cache-Control':'no-store'})
+
+    @api.post('/{track}/{kind}/enrich')
+    def download(track:str,kind:Literal['artist','album','release']):
+        entity,_=context(track,kind)
+        return {'message':enrich(store,kind,entity)}
+
     @api.get('/{track}/photo/local')
     def photo(track:str):
         _,path=context(track,'artist')
@@ -126,6 +133,10 @@ def router(store,music):
                 return Response(raw,media_type='image/jpeg',headers={'X-Content-Type-Options':'nosniff'})
         except (OSError,ValueError):
             pass
+        entity,_=context(track,'artist')
+        saved=store.one('SELECT value FROM settings WHERE key=?',(image_key('artist',entity),))
+        if saved:
+            return Response(saved['value'],media_type='image/jpeg',headers={'Cache-Control':'private, no-cache'})
         raise HTTPException(404)
 
     def auto_key(kind,entity):
@@ -160,7 +171,10 @@ def router(store,music):
             r['data']=json.loads(r['data'])
             if enabled and r['source']=='MusicBrainz' and time.time()-r['updated']>30*86400:
                 background.add_task(refresh,kind,entity,r['data']['mbid'],r['updated'])
-        return dict(rows=rows,automatic=enabled,lyrics=local_lyrics(music,path) if kind=='track' else None)
+        credit=store.one('SELECT value FROM settings WHERE key=?',(image_key(kind,entity)+':credit',))
+        candidates=store.one('SELECT value FROM settings WHERE key=?',(REVIEW+entity,)) if kind=='release' else None
+        return dict(rows=rows,candidates=json.loads(candidates['value']) if candidates else [],automatic=enabled,credit=json.loads(credit['value']) if credit else None,
+                    lyrics=local_lyrics(music,path) if kind=='track' else None)
 
     @api.put('/{track}/{kind}')
     def save(track:str,kind:Kind,body:Article):
@@ -193,6 +207,11 @@ def router(store,music):
                           (kind,entity,body.confirm)).fetchone()
             if not row or json.loads(row[0])['mbid']!=mbid:
                 raise HTTPException(409,'Obnovte náhled')
+            previous=c.execute("SELECT data FROM articles WHERE kind=? AND entity=? AND source='MusicBrainz'",(kind,entity)).fetchone()
+            if previous and json.loads(previous[0])['mbid']!=mbid:
+                clear_extra(c,kind,entity)
+            if kind=='release':
+                c.execute('DELETE FROM settings WHERE key=?',(REVIEW+entity,))
             c.execute("DELETE FROM settings WHERE key=?",(auto_key(kind,entity),))
             c.execute("DELETE FROM articles WHERE kind=? AND entity=? AND source='pending'",(kind,entity))
             c.execute("INSERT OR REPLACE INTO articles VALUES(?,?,'MusicBrainz','und',?,?)",

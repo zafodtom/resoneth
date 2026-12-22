@@ -16,5 +16,5 @@ export function record(action:string,screen:"playback"|"studio",playerId?:string
   // No network or local identifier until opt-in. Events have fixed action names, no user text.
   if(localStorage.getItem("resoneth.analytics")!=="1")return;
   let client=localStorage.getItem("resoneth.client");if(!client){client=id();localStorage.setItem("resoneth.client",client);}
-  void api("/analytics/events","POST",[{id:id(),timestamp:Date.now()/1000,client_id:client,session_id:session,player_id:playerId??null,action,screen,ui_version:"0.9.0-alpha.4"}]).catch(()=>{});
+  void api("/analytics/events","POST",[{id:id(),timestamp:Date.now()/1000,client_id:client,session_id:session,player_id:playerId??null,action,screen,ui_version:"0.9.0-alpha.5"}]).catch(()=>{});
 }

@@ -658,3 +658,131 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(self.store.one('SELECT * FROM identities'),row)
             for kind in ('album','artist','release'):
                 self.assertEqual(client.get(path+kind).json()['rows'][0]['data']['notes'],kind)
+
+    def discovery_fixture(self):
+        client=self.app()
+        for i in (1,2):
+            (self.music/f'{i}.flac').write_bytes(bytes([i]))
+        def tags(file,path):
+            return dict(title='Song '+file.stem,artist='Band',album_artist='Band',album='Record',
+                        genre='Rock',track=int(file.stem),disc=0,duration=120,codec='FLAC',
+                        raw_tags={'date':'2004-01-03','artist':'Band','album':'Record','tracknumber':file.stem})
+        self.assertEqual(self.index(tags),'completed')
+        row=self.store.one('SELECT * FROM identities')
+        remote={'id':uid(),'title':'Record','date':'2004-01-03',
+                'artist-credit':[{'name':'Band','artist':{'name':'Band','id':uid()}}],
+                'release-group':{'id':uid(),'title':'Record'},
+                'media':[{'position':1,'tracks':[{'position':i,'length':120000,'title':f'Song {i}',
+                'recording':{'title':f'Song {i}','id':uid()}} for i in (1,2)]}]}
+        return client,'/api/v1/info/'+row['track_id']+'/',remote
+
+    def batch(self,client,action):
+        import time
+        path='/api/v1/discovery'
+        self.assertEqual(client.post(path+'/'+action,json={}).status_code,200)
+        for _ in range(150):
+            report=client.get(path).json()
+            if not report['active']:
+                return report
+            time.sleep(.015)
+        self.fail('Worker did not stop')
+
+    def test_discovery_batch_resume_and_enrich(self):
+        c,url,remote=self.discovery_fixture()
+        with patch('core.providers.request',side_effect=TimeoutError):
+            self.assertEqual(self.batch(c,'start')['state'],'paused')
+        with patch('core.providers.request',side_effect=[{'count':1,'releases':[remote]},remote]):
+            report=self.batch(c,'resume')
+        self.assertEqual(report['linked'],1,report)
+        self.assertEqual(self.store.one('SELECT count(*) n FROM articles')['n'],5)
+        self.assertEqual(c.put(url+'artist',json={'data':{'biography':'Private'}}).status_code,200)
+        with patch('core.providers.wikidata',return_value={'id':'Q1'}), patch(
+                'core.providers.biography',return_value=('en','External','https://en.wikipedia.org/')), patch(
+                'core.providers.portrait',return_value=(b'photo',{'source':'Commons'})), patch(
+                'core.providers.cover',return_value=(b'cover',{'source':'CAA'})):
+            report=self.batch(c,'enrich')
+        self.assertEqual(report['linked'],3,report)
+        self.assertEqual(self.batch(c,'enrich')['linked'],0)
+        self.assertEqual(c.get(url+'photo/local').content,b'photo')
+        (self.music/'artist.jpg').write_bytes(b'\xff\xd8\xffuser')
+        self.assertTrue(c.get(url+'photo/local').content.endswith(b'user'))
+        self.assertEqual(c.get(url.replace('/info/','/tracks/')+'artwork').content,b'cover')
+        rows=c.get(url+'artist').json()['rows']
+        self.assertEqual(rows[0]['data']['biography'],'Private')
+        self.assertTrue(any(x['data'].get('biography')=='External' for x in rows))
+        new=uid()
+        with patch('core.encyclopedia.request',return_value={'id':new,'name':'Other'}):
+            choice=c.post(url+'artist/match',json={'mbid':new}).json()
+        self.assertEqual(c.post(url+'artist/match',json={'mbid':new,'confirm':choice['confirm']}).status_code,200)
+        page=c.get(url+'artist').json()
+        self.assertIsNone(page['credit'])
+        self.assertEqual([x['source'] for x in page['rows']],['manual','MusicBrainz'])
+
+    def test_discovery_ambiguous_mismatch_and_review(self):
+        c,url,remote=self.discovery_fixture()
+        with patch('core.providers.request',return_value={'count':12,'releases':[remote]}) as fetch:
+            self.assertEqual(self.batch(c,'start')['total'],1)
+            fetch.assert_called_once()
+        self.assertEqual(c.get(url+'release').json()['candidates'][0]['mbid'],remote['id'])
+        remote['media'][0]['tracks'][1]['length']=150000
+        with patch('core.providers.request',side_effect=[{'count':1,'releases':[remote]},remote]):
+            self.assertEqual(self.batch(c,'start')['review'],1)
+        self.assertFalse(self.store.one('SELECT * FROM articles'))
+        with patch('core.providers.request',return_value={'count':1,'releases':[remote]}):
+            self.assertEqual(self.batch(c,'suggest')['linked'],0)
+            self.assertEqual(c.post(url+'release/search',json={}).json()[0]['name'],'Record')
+
+    def test_discovery_lyrics_never_persist(self):
+        c,url,_=self.discovery_fixture()
+        title=self.store.one('SELECT title FROM tracks WHERE id=?',(url.split('/')[-2],))['title']
+        data=dict(trackName=title,artistName='Band',albumName='Record',duration=120,
+                  syncedLyrics='[00:04]Synthetic',plainLyrics='Plain')
+        with patch('core.providers.get',return_value=data) as get:
+            r=c.post(url+'track/lyrics',json={})
+            self.assertEqual(r.headers['cache-control'],'no-store')
+            self.assertEqual(r.json()['text'],data['syncedLyrics'])
+            self.assertNotIn('path',get.call_args.kwargs)
+            data['duration']=124
+            self.assertEqual(c.post(url+'track/lyrics',json={}).status_code,409)
+        self.assertIsNone(c.get(url+'track').json()['lyrics'])
+        self.assertFalse(self.store.one('SELECT * FROM articles'))
+
+    def test_discovery_providers(self):
+        from core import providers as p
+        item={'id':'Q1','sitelinks':{'cswiki':{'title':'A'},'enwiki':{'title':'B'}}}
+        def page(q):
+            return {'query':{'pages':[{'extract':'Text','lastrevid':2,'pageprops':{'wikibase_item':q}}]}}
+        with patch('core.providers.get',side_effect=[page('Q2'),page('Q1')]):
+            self.assertEqual(p.biography(item),('en','Text','https://en.wikipedia.org/w/index.php?oldid=2'))
+        with self.assertRaises(ValueError):
+            p.fetch('https://archive.org.example/file',archive=True)
+        with self.assertRaises(ValueError):
+            p.fetch('http://upload.wikimedia.org/file')
+        item['claims']={'P18':[{'rank':'normal','mainsnak':{'datavalue':{'value':'a.jpg'}}}]}
+        info={'thumburl':'https://upload.wikimedia.org/img','extmetadata':{'LicenseShortName':{'value':'CC BY 4.0'}}}
+        with patch('core.providers.get',return_value={'query':{'pages':[{'imageinfo':[info],'pageid':7}]}}):
+            self.assertIsNone(p.portrait(item))
+            info['extmetadata'].update(Artist={'value':'<b>Author</b>'},LicenseUrl={'value':'https://creativecommons.org/licenses/by/4.0/'})
+            import io
+            from PIL import Image
+            out=io.BytesIO()
+            Image.new('RGB',(16,16)).save(out,'PNG')
+            with patch('core.providers.fetch',return_value=out.getvalue()):
+                image,credit=p.portrait(item)
+            self.assertEqual(credit['author'],'Author')
+            self.assertTrue(image.startswith(b'\xff\xd8'))
+
+    def test_discovery_provider_urls_and_manual_conflict(self):
+        from core import providers as p
+        with patch('core.providers.fetch',return_value=b'{}') as fetch:
+            p.request('release/example',inc='recordings+artist-credits')
+            self.assertIn('inc=recordings+artist-credits',fetch.call_args.args[0])
+        c,url,remote=self.discovery_fixture()
+        mbid=uid()
+        with patch('core.encyclopedia.request',return_value={'id':mbid,'name':'Other'}):
+            choice=c.post(url+'artist/match',json={'mbid':mbid}).json()
+        c.post(url+'artist/match',json={'mbid':mbid,'confirm':choice['confirm']})
+        with patch('core.providers.request',side_effect=[{'count':1,'releases':[remote]},remote]):
+            self.assertEqual(self.batch(c,'start')['review'],1)
+        self.assertEqual(self.store.one('SELECT count(*) n FROM articles')['n'],1)
+        self.assertEqual(c.get(url+'artist').json()['rows'][0]['data']['mbid'],mbid)

@@ -1,3 +1,4 @@
+import {Discovery} from "./Discovery";
 import {System} from "./System";
 import {Article} from "./Article";
 import {Editor,Management} from "./Management";
@@ -195,6 +196,7 @@ export default function Studio(props:Props){
       {section==="home"&&<section className="panel studio-panel"><h2>Tip na album</h2>{tip?<div className="s-album-tip">{tip.cover&&cover(tip.cover)}<button className="s-tip-title" onClick={()=>go(initial("tracks",tip.artist+" · "+tip.name,{album:tip.id,release:tip.default_release!}),true)}><strong>{tip.name}</strong><small>{tip.artist}</small></button>{add(tip.name,operation=>enqueue("release",tip.default_release!,{},operation))}</div>:<p className="muted">{tipError||"Žádný dostupný tip."}</p>}</section>}
       {section==="selection"&&<section className="panel studio-panel"><h2>Náhodný výběr</h2><p>Vybere až 100 různých dostupných skladeb z knihovny bez automatického spuštění.</p><div className="s-tools">100 skladeb {add("Náhodný výběr",operation=>enqueue("random_sample","",{},operation))}</div></section>}
       {section==="system"&&<System key={refresh}/>}
+      {section==="manage"&&<Discovery/>}
       {section==="manage"&&<Management done={()=>tick(n=>n+1)}/> }
       {section==="devices"&&<Devices {...props}/>}
       {section==="jobs"&&<>

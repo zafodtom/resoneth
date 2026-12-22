@@ -1,6 +1,6 @@
 # Current approved roadmap
 
-**dev · 0.9.0-alpha.4** · [approved scope](docs/PLAN_0.7-0.9.md) · [implementation, CI, open limitations and practical checks](docs/ACCEPTANCE_0.7-0.9.md). Trimenor integrated. Stable baseline on main remains 0.6.0. No promotion or deployment. Next step is isolated verification of migration and playback, then review of outstanding identity and enrichment cases. Keep [previous Windows gaps](docs/ACCEPTANCE_0.6.md) open.
+**dev · 0.9.0-alpha.5** · [approved scope](docs/PLAN_0.7-0.9.md) · [implementation, CI, open limitations and practical checks](docs/ACCEPTANCE_0.7-0.9.md). Trimenor integrated. Stable baseline on main remains 0.6.0. No promotion or deployment. Next step is isolated verification of migration and playback, then review of outstanding identity and enrichment cases. Keep [previous Windows gaps](docs/ACCEPTANCE_0.6.md) open.
 
 ## Historical roadmap / původní plán
 

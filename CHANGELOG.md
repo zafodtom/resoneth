@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.9.0-alpha.5 · Hudební encyklopedie / Music discovery
+- Studio search, review queue, opt-in exact edition links, resumable enrichment, Wikipedia introductions, attributed portraits and fallback covers. On-demand LRCLIB text and LRC in Studio and web Playback. Schema 4 and player protocol 1 unchanged. No production acceptance.
+
 ## 0.9.0-alpha.4 · Identity regression fixes
 - Ignore validated MP3 Xing/Info seek frames. Preserve notes through complete manual artist and non-compilation album renames to unused names, including reset.
 

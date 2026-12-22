@@ -20,7 +20,7 @@ from .transfer import handoff
 from .studio import studio_router, full_scan
 from protocol.messages import media_path, MAX_QUEUE, VERSION
 
-APP_VERSION="0.9.0-alpha.4"
+APP_VERSION="0.9.0-alpha.5"
 def studio_selection(store,body):
     """Expand a Studio shortcut using one read snapshot, retaining playlist duplicates."""
     if body.operation not in ('append','insert','replace') or body.start or body.mode!='sequential' or (not body.value and body.scope!='random_sample'):
@@ -71,6 +71,8 @@ def create_app(db_path=None,music_root=None,web_root=None):
     app.include_router(management_router(store))
     from .encyclopedia import router as info_router
     app.include_router(info_router(store,music))
+    from .discovery import batch_router
+    app.include_router(batch_router(store))
     from .system import router as system_router
     app.include_router(system_router(store,music,players,APP_VERSION))
     app.state.store=store
@@ -181,6 +183,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
         saved=store.one("SELECT value FROM settings JOIN catalog ON key='cover:'||release_id WHERE track_id=?",(id,))
         if saved:
             return Response(saved['value'],media_type='image/jpeg',headers={'Cache-Control':'private, no-cache'})
+        original_id=id
         chosen=store.one("SELECT i.track_id FROM catalog c JOIN illustrations i USING(release_id) WHERE c.track_id=?",(id,))
         if chosen:
             id=chosen["track_id"]
@@ -205,6 +208,10 @@ def create_app(db_path=None,music_root=None,web_root=None):
                     return Response(pic.data,media_type=pic.mime,headers={"Cache-Control":"private, no-cache"})
         except Exception:
             pass
+        fallback=store.one("""SELECT value FROM settings JOIN catalog ON key='info-image:release:'||release_id
+            WHERE track_id=?""",(original_id,))
+        if fallback:
+            return Response(fallback['value'],media_type='image/jpeg',headers={'Cache-Control':'private, no-cache'})
         raise HTTPException(404,"No artwork")
 
     @app.get("/api/v1/tracks/{id}/touch-cover")

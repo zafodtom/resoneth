@@ -1,0 +1,251 @@
+"""One resumable, user-started worker per Core. No network inside transactions."""
+import json
+import threading
+import time
+from urllib.error import HTTPError
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException
+from . import providers as p
+
+JOB = 'info-batch'
+REVIEW = 'info-review:'
+FIELDS = """SELECT t.id,t.title,t.artist,t.album,t.album_artist,t.duration,t.disc,t.track,
+    i.release_id,i.artist_id,i.album_id,c.year,c.compilation,c.soundtrack
+    FROM tracks t JOIN identities i ON i.track_id=t.id JOIN catalog c ON c.track_id=t.id """
+AVAILABLE = " AND t.id NOT IN (SELECT track_id FROM unavailable)"
+
+
+def external(call,*args):
+    try:
+        return call(*args)
+    except HTTPError as exc:
+        if exc.code==404:
+            raise HTTPException(404,'Zdroj nemá odpovídající záznam.') from None
+        raise HTTPException(502,'Zdroj je dočasně nedostupný.') from None
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,IndexError,OverflowError):
+        raise HTTPException(502,'Zdroj je nedostupný nebo vrátil neplatná data.') from None
+
+
+def image_key(kind,entity):
+    return 'info-image:'+kind+':'+entity
+
+
+def clear_extra(c,kind,entity):
+    c.execute("DELETE FROM articles WHERE kind=? AND entity=? AND source='Wikipedia'",(kind,entity))
+    key = image_key(kind,entity)
+    c.execute('DELETE FROM settings WHERE key IN (?,?)',(key,key+':credit'))
+
+
+def enrich(store,kind,entity,batch=False):
+    args = (kind,entity)
+    sql = "SELECT data,updated FROM articles WHERE kind=? AND entity=? AND source='MusicBrainz'"
+    current = store.one(sql,args)
+    if not current:
+        raise HTTPException(409,'Nejprve potvrďte propojení.')
+    mbid = json.loads(current['data'])['mbid']
+    article = image = None
+    notices = []
+    def attempt(label,fn,*params):
+        try:
+            result = external(fn,*params)
+            if not result:
+                notices.append(label+' nenalezeno')
+            return result
+        except HTTPException as exc:
+            if batch and exc.status_code in (429,502):
+                raise
+            notices.append(label+' · '+str(exc.detail))
+    if kind=='release':
+        image = attempt('Obal',p.cover,mbid)
+    else:
+        item = attempt('Wikidata',p.wikidata,kind,mbid)
+        if item:
+            article = attempt('Článek',p.biography,item)
+            if kind=='artist':
+                image = attempt('Fotografie',p.portrait,item)
+    with store.connect() as c:
+        c.execute('BEGIN IMMEDIATE')
+        check = c.execute(sql,args).fetchone()
+        if not check or dict(check)!=current:
+            raise HTTPException(409,'Propojení se změnilo. Opakujte načtení.')
+        if article:
+            lang,text,url = article
+            data = {'biography' if kind=='artist' else 'history':text,'wiki':url}
+            c.execute("DELETE FROM articles WHERE kind=? AND entity=? AND source='Wikipedia'",args)
+            c.execute("INSERT INTO articles VALUES(?,?,'Wikipedia',?,?,?)",
+                      (*args,lang,time.time(),json.dumps(data)))
+            notices.append('Článek uložen')
+        if image:
+            raw,credit = image
+            key = image_key(*args)
+            c.executemany('INSERT OR REPLACE INTO settings VALUES(?,?)',
+                          [(key,raw),(key+':credit',json.dumps(dict(credit,updated=time.time())))])
+            notices.append('Obrázek uložen')
+    if batch:
+        return 'linked' if article or image else 'skipped'
+    return ' · '.join(notices)
+
+
+def exact_release(rows,remote):
+    first = rows[0]
+    artist = first['album_artist'] or first['artist']
+    year = (remote.get('date') or '')[:4]
+    if (len(rows)<2 or len({r['artist_id'] for r in rows})!=1 or not p.same(first['album'],remote['title'])
+            or len(remote['artist-credit'])!=1 or not p.same(artist,remote['artist-credit'][0]['name'])
+            or not year.isdigit() or len(year)!=4):
+        return False
+    tracks = [(int(m['position']),int(t['position']),t) for m in remote['media'] for t in m['tracks']]
+    if len(tracks)!=len(rows):
+        return False
+    for row,(disc,num,track) in zip(rows,tracks):
+        if (row['compilation'] or row['soundtrack'] or (row['year'] or '')[:4]!=year
+                or not p.same(artist,row['artist']) or not p.same(row['album'],first['album'])
+                or (row['disc'] or 1,row['track'])!=(disc,num) or not p.same(row['title'],track['title'])
+                or not row['duration'] or not track.get('length')
+                or abs(row['duration']-track['length']/1000)>2):
+            return False
+    return True
+
+
+def edition(c,release):
+    return [dict(r) for r in c.execute(FIELDS+'WHERE c.release_id=?'+AVAILABLE+
+                                        ' ORDER BY t.disc,t.track,t.id',(release,))]
+
+
+def identify(store,release,automatic):
+    with store.connect() as c:
+        rows = edition(c,release)
+    if not rows or not rows[0]['album'].strip():
+        return 'skipped'
+    hits,unique = p.search('release',rows[0])
+    store.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',(REVIEW+release,json.dumps(hits)))
+    if not hits or not unique or not automatic:
+        return 'review'
+    mbid = hits[0]['mbid']
+    remote = p.request('release/'+mbid,inc='recordings+artist-credits+release-groups+labels')
+    if remote['id']!=mbid or not exact_release(rows,remote):
+        return 'review'
+    artist = remote['artist-credit'][0]['artist']
+    group = remote['release-group']
+    first = rows[0]
+    links = [('release',release,mbid,remote['title']),('album',first['album_id'],group['id'],group['title']),
+             ('artist',first['artist_id'],artist['id'],artist['name'])]
+    recordings = [t['recording'] for m in remote['media'] for t in m['tracks']]
+    links.extend(('track',r['id'],rec['id'],rec['title']) for r,rec in zip(rows,recordings))
+    with store.connect() as c:
+        c.execute('BEGIN IMMEDIATE')
+        count = c.execute('SELECT count(*) FROM catalog WHERE release_id=?',(release,)).fetchone()[0]
+        if len(rows)!=count or edition(c,release)!=rows:
+            return 'review'
+        for kind,entity,key,name in links:
+            old = c.execute("""SELECT source,data FROM articles WHERE kind=? AND entity=?
+                AND source IN ('MusicBrainz','pending')""",(kind,entity)).fetchall()
+            if any(r['source']=='pending' or json.loads(r['data'])['mbid']!=key for r in old):
+                return 'review'
+        for kind,entity,key,name in links:
+            data = dict(mbid=str(UUID(key)),name=name,matched='Automaticky podle vydání')
+            if kind=='release':
+                data.update(date=remote.get('date'),credits=artist['name'],
+                            label=', '.join(x['label']['name'] for x in remote.get('label-info',[]) if x.get('label')))
+            c.execute("INSERT OR IGNORE INTO articles VALUES(?,?,'MusicBrainz','und',?,?)",
+                      (kind,entity,time.time(),json.dumps(data)))
+        c.execute('DELETE FROM settings WHERE key=?',(REVIEW+release,))
+    return 'linked'
+
+
+def batch_router(store):
+    api = APIRouter(prefix='/api/v1/discovery')
+    lock = threading.Lock()
+    running = False
+
+    def state():
+        row = store.one('SELECT value FROM settings WHERE key=?',(JOB,))
+        return json.loads(row['value']) if row else {'state':'idle'}
+
+    def save(job):
+        store.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',(JOB,json.dumps(job)))
+
+    def worker():
+        nonlocal running
+        try:
+            while True:
+                job = state()
+                if job['state']!='running':
+                    return
+                if job.get('enrich'):
+                    row = store.one("""SELECT kind,entity,kind||':'||entity id FROM articles a
+                        WHERE source='MusicBrainz' AND kind IN ('artist','release','album')
+                        AND (kind,entity)>(?,?) AND (
+                        (kind!='release' AND NOT EXISTS(SELECT 1 FROM articles w WHERE w.kind=a.kind
+                            AND w.entity=a.entity AND w.source='Wikipedia')) OR
+                        (kind!='album' AND NOT EXISTS(SELECT 1 FROM settings
+                            WHERE key='info-image:'||a.kind||':'||a.entity)))
+                        ORDER BY kind,entity LIMIT 1""",tuple(job['cursor'].partition(':')[::2]))
+                else:
+                    row = store.one("""SELECT r.id FROM releases r WHERE r.id>?
+                        AND NOT EXISTS(SELECT 1 FROM articles WHERE kind='release' AND entity=r.id
+                        AND source='MusicBrainz') ORDER BY r.id LIMIT 1""",(job['cursor'],))
+                if not row:
+                    with lock:
+                        save(dict(job,state='done'))
+                    return
+                release = row['id']
+                try:
+                    if job.get('enrich'):
+                        status = external(enrich,store,row['kind'],row['entity'],True)
+                    else:
+                        status = external(identify,store,release,job['automatic'])
+                except HTTPException as exc:
+                    if exc.status_code in (429,502):
+                        with lock:
+                            save(dict(job,state='paused',error=str(exc.detail)))
+                        return
+                    status = 'skipped' if job.get('enrich') else 'review'
+                if status=='review':
+                    store.execute("INSERT OR IGNORE INTO settings VALUES(?,'[]')",(REVIEW+release,))
+                with lock:
+                    job[status]+=1
+                    save(dict(job,cursor=release,state=state()['state']))
+        except Exception:
+            with lock:
+                save(dict(state(),state='paused',error='Úloha přerušena. Zkontrolujte data a pokračujte.'))
+        finally:
+            with lock:
+                running = False
+
+    @api.get('')
+    def report(offset:int=0):
+        with lock:
+            job = state()
+            active = running
+            if job['state']=='running' and not running:
+                job['state']='paused'
+        sql = """ FROM settings s JOIN releases r ON r.id=substr(s.key,length('info-review:')+1)
+            JOIN albums a ON a.id=r.album_id WHERE s.key GLOB 'info-review:*'
+            AND EXISTS(SELECT 1 FROM catalog WHERE release_id=r.id)
+            AND NOT EXISTS(SELECT 1 FROM articles WHERE kind='release' AND entity=r.id AND source='MusicBrainz')"""
+        items = store.all("""SELECT a.artist,a.title,r.id,(SELECT track_id FROM catalog
+            WHERE release_id=r.id LIMIT 1) track"""+sql+' ORDER BY a.artist,a.title,r.id LIMIT 10 OFFSET ?',
+                          (max(0,offset),))
+        return dict(job,active=active,items=items,total=store.one('SELECT count(*) n'+sql)['n'])
+
+    @api.post('/{action}')
+    def change(action:str):
+        nonlocal running
+        with lock:
+            job = state()
+            if action=='pause' and running:
+                save(dict(job,state='paused'))
+                return {'ok':True}
+            if running:
+                raise HTTPException(409,'Úloha ještě běží.')
+            if action in ('start','suggest','enrich'):
+                job = dict(cursor='',enrich=action=='enrich',automatic=action=='start',linked=0,review=0,skipped=0)
+            elif action!='resume' or 'cursor' not in job or job['state']=='done':
+                raise HTTPException(409,'Spusťte novou úlohu.')
+            save(dict(job,state='running',error=''))
+            running = True
+            threading.Thread(target=worker,daemon=True).start()
+        return {'ok':True}
+    return api
