@@ -66,16 +66,19 @@ def create_app(db_path=None,music_root=None,web_root=None):
     music=Path(music_root or os.environ.get("RESONETH_MUSIC","/music"))
     players=Players(store)
     app=FastAPI(title="Resoneth Core",version=APP_VERSION)
+    from .metadata_adapters import configured_manager
+    metadata_manager=configured_manager()
     app.include_router(studio_router(store))
     from .management import router as management_router
     app.include_router(management_router(store))
     from .encyclopedia import router as info_router
-    app.include_router(info_router(store,music))
+    app.include_router(info_router(store,music,metadata_manager))
     from .discovery import batch_router
-    app.include_router(batch_router(store))
+    app.include_router(batch_router(store,metadata_manager))
     from .system import router as system_router
     app.include_router(system_router(store,music,players,APP_VERSION))
     app.state.store=store
+    app.state.metadata_manager=metadata_manager
     app.state.players=players
     app.state.scan_task=None
     pair_attempts=[]
