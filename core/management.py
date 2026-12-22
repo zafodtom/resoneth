@@ -1,5 +1,8 @@
 """Transactional internal edits. Raw tags and audio remain independent."""
+import base64
+import io
 import hashlib
+from PIL import Image, ImageOps
 import json
 import time
 from fastapi import APIRouter, HTTPException
@@ -27,6 +30,26 @@ class Patch(BaseModel):
     ids: list[str] = Field(min_length=1,max_length=200)
     changes: dict[str,str|None]
     confirm: str = ''
+
+
+class Artwork(BaseModel):
+    image:str=Field(max_length=5_592_408)
+
+
+def normalize(image):
+    try:
+        raw=base64.b64decode(image,validate=True)
+        if len(raw)>4194304:
+            raise ValueError()
+        with Image.open(io.BytesIO(raw),formats=['JPEG','PNG','WEBP']) as picture:
+            if picture.width*picture.height>12_000_000:
+                raise ValueError()
+            picture.thumbnail((1400,1400))
+            output=io.BytesIO()
+            ImageOps.exif_transpose(picture).convert('RGB').save(output,'JPEG',quality=90)
+            return output.getvalue()
+    except (OSError,ValueError,Image.DecompressionBombError):
+        raise HTTPException(422,'Použijte JPG, PNG nebo WebP do 4 MiB a 12 Mpx') from None
 
 
 class Genre(BaseModel):
@@ -97,6 +120,33 @@ def router(store):
             JOIN tracks t ON t.id=s.track_id LEFT JOIN unavailable u ON u.track_id=t.id
             ORDER BY digest,path LIMIT 500""")
 
+    @api.get('/quality')
+    def quality():
+        return store.all("""SELECT * FROM (SELECT t.title,t.artist,t.path,
+            trim(CASE WHEN trim(t.title)='' THEN 'název, ' ELSE '' END ||
+                 CASE WHEN trim(t.artist)='' THEN 'interpret, ' ELSE '' END ||
+                 CASE WHEN trim(t.album)='' THEN 'album, ' ELSE '' END ||
+                 CASE WHEN trim(t.genre)='' THEN 'žánr, ' ELSE '' END ||
+                 CASE WHEN t.track<1 THEN 'číslo, ' ELSE '' END ||
+                 CASE WHEN coalesce(t.duration,0)<=0 THEN 'délka, ' ELSE '' END ||
+                 CASE WHEN t.track>0 AND count(*) OVER (PARTITION BY c.release_id,t.disc,t.track)>1
+                      THEN 'shodné číslo, ' ELSE '' END, ', ') AS problems
+            FROM tracks t JOIN catalog c ON t.id=c.track_id
+            WHERE t.id NOT IN (SELECT track_id FROM unavailable))
+            WHERE problems!='' ORDER BY problems,path LIMIT 100""")
+
+    @api.put('/image/{track}')
+    def upload(track:str,body:Artwork):
+        jpeg=normalize(body.image)
+        with store.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            row=c.execute('SELECT release_id FROM catalog WHERE track_id=?',(track,)).fetchone()
+            if not row:
+                raise HTTPException(404)
+            c.execute("INSERT OR REPLACE INTO settings VALUES(?,?)",('cover:'+row[0],jpeg))
+            c.execute('DELETE FROM illustrations WHERE release_id=?',(row[0],))
+        return {'ok':True}
+
     @api.put('/edition/{track}')
     def edition(track:str,action:str):
         with store.connect() as c:
@@ -106,7 +156,11 @@ def router(store):
             if not row:
                 raise HTTPException(404)
             album,release=row
-            if action=='prefer':
+            if action in ('cover','reset'):
+                c.execute('DELETE FROM settings WHERE key=?',('cover:'+release,))
+            if action=='unprefer':
+                c.execute('DELETE FROM choices WHERE album_id=?',(album,))
+            elif action=='prefer':
                 c.execute('INSERT OR REPLACE INTO choices VALUES(?,?)',(album,release))
             elif action=='cover':
                 c.execute('INSERT OR REPLACE INTO illustrations VALUES(?,?)',(release,track))

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.9.0-alpha.3 · Acceptance build
+- Internal edition cover uploads and reset, quality after overrides, browser editing flow, bulk rollback, preferred release and additional signature tests.
+
 ## 0.9.0-alpha.2 · Audit
 - Preserve edition identity on complete unambiguous directory moves. Protect native payload replacements. Opt-in refresh of confirmed MusicBrainz facts after 30 days. Include version helper in Windows test build.
 

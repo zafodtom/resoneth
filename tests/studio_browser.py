@@ -235,6 +235,29 @@ def main(root):
             page.set_default_timeout(10000)
             page.goto(f'http://127.0.0.1:{sock.getsockname()[1]}/studio')
             check(page)
+            # Exercise new Studio controls on a synthetic indexed row.
+            from core.management import project,FIELDS
+            import json
+            with app.state.store.connect() as db:
+                row=dict(db.execute("SELECT * FROM tracks WHERE id='987'").fetchone())
+                db.execute("INSERT INTO sources VALUES('987',NULL,?)",(json.dumps({k:row[k] for k in FIELDS}),))
+                project(db,row)
+            page.locator("aside").get_by_text("Skladby",exact=True).click()
+            page.get_by_placeholder("Hledat v knihovně").fill("Track 987")
+            page.get_by_text("Celkem 1",exact=True).wait_for()
+            page.locator(".s-title").first.click()
+            detail=page.locator(".s-detail")
+            detail.get_by_text("Hudební encyklopedie a text",exact=True).click()
+            detail.get_by_text("Ruční údaje a poznámky",exact=True).click()
+            detail.get_by_label("Osobní poznámky").fill("Offline fixture")
+            detail.get_by_role("button",name="Uložit ruční údaje").click()
+            detail.get_by_text("Uloženo",exact=True).first.wait_for()
+            detail.locator("summary").filter(has_text="Upravit v knihovně").click()
+            detail.get_by_placeholder("Nová hodnota").fill("Manual title")
+            detail.get_by_role("button",name="Náhled",exact=True).click()
+            detail.get_by_role("button",name="Potvrdit změny").click()
+            detail.wait_for(state="hidden")
+            assert app.state.store.one("SELECT title FROM tracks WHERE id='987'")['title']=='Manual title'
             # Use a real persisted offline queue, no physical agent required.
             app.state.store.execute("INSERT INTO devices VALUES('save-fixture','save-fixture','Save fixture','fixture',0)")
             app.state.store.execute("INSERT INTO queues VALUES('save-fixture',7,0,'sequential','{}')")

@@ -568,3 +568,58 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(client.get(url).json()['rows'][0]['data']['name'],'A')
             self.assertEqual(client.get(url).json()['rows'][0]['data']['name'],'Updated')
             fetch.assert_called_once_with('artist',mbid)
+
+    def test_internal_art_and_quality(self):
+        import base64,io
+        from PIL import Image
+        client=self.app()
+        for name in ['a.flac','b.flac']:
+            (self.music/name).write_bytes(b'frames')
+        self.index()
+        ids=[t['id'] for t in self.store.all('SELECT id FROM tracks')]
+        data=io.BytesIO()
+        Image.new('RGB',(90,90),'blue').save(data,'PNG')
+        url='/api/v1/manage/image/'+ids[0]
+        self.assertEqual(client.put(url,json={'image':'!'}).status_code,422)
+        self.assertEqual(client.put(url,json={'image':base64.b64encode(data.getvalue()).decode()}).status_code,200)
+        for endpoint in ['artwork','touch-cover']:
+            self.assertEqual(client.get('/api/v1/tracks/'+ids[1]+'/'+endpoint).headers['content-type'],'image/jpeg')
+        self.assertEqual(len(client.get('/api/v1/manage/quality').json()),2)
+        self.assertEqual(client.put('/api/v1/manage/edition/'+ids[0]+'?action=reset',json={}).status_code,200)
+        self.assertFalse(self.store.one("SELECT 1 FROM settings WHERE key LIKE 'cover:%'"))
+        self.assertEqual((self.music/'a.flac').read_bytes(),b'frames')
+
+    def test_bulk_atomicity_and_preferred_edition(self):
+        client=self.app()
+        for i in range(2):
+            directory=self.music/str(i)
+            directory.mkdir()
+            (directory/'a.flac').write_bytes(bytes([i]))
+        self.index()
+        rows=self.store.all('SELECT track_id,release_id FROM catalog ORDER BY release_id')
+        ids=[t['track_id'] for t in rows]
+        result=client.put('/api/v1/manage/edition/'+ids[1]+'?action=prefer',json={})
+        self.assertEqual(result.status_code,200)
+        album=client.get(API+'catalog?view=albums').json()['items'][0]
+        self.assertEqual(album['default_release'],rows[1]['release_id'])
+        url='/api/v1/manage/edit'
+        body=dict(ids=ids,changes={'genre':'Pop','disc':'3'})
+        preview=client.post(url,json=body).json()
+        self.assertEqual(client.post(url,json=dict(body,confirm='invalid')).status_code,409)
+        self.assertEqual(self.store.all("SELECT * FROM edits"),[])
+        self.assertEqual(client.post(url,json=dict(body,confirm=preview['token'])).status_code,200)
+        self.index(full=True)
+        self.assertEqual(self.store.one("SELECT count(*) n FROM tracks WHERE genre='Pop' AND disc=3")['n'],2)
+
+    def test_signature_dsf_and_mp3(self):
+        from core.identity import fingerprint
+        for ext,a,b in [
+            ('dsf',b'DSD '+bytes(16)+(32).to_bytes(8,'little')+b'dataA',
+                   b'DSD '+bytes(16)+(32).to_bytes(8,'little')+b'dataBC'),
+            ('mp3',b'ID3\x03\0\0\0\0\0\1Aframes',b'ID3\x03\0\0\0\0\0\2XYframes')
+        ]:
+            f=self.music/('sample.'+ext)
+            f.write_bytes(a)
+            before=fingerprint(f,lambda:None)
+            f.write_bytes(b)
+            self.assertEqual(before,fingerprint(f,lambda:None))

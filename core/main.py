@@ -20,7 +20,7 @@ from .transfer import handoff
 from .studio import studio_router, full_scan
 from protocol.messages import media_path, MAX_QUEUE, VERSION
 
-APP_VERSION="0.9.0-alpha.2"
+APP_VERSION="0.9.0-alpha.3"
 def studio_selection(store,body):
     """Expand a Studio shortcut using one read snapshot, retaining playlist duplicates."""
     if body.operation not in ('append','insert','replace') or body.start or body.mode!='sequential' or (not body.value and body.scope!='random_sample'):
@@ -178,6 +178,9 @@ def create_app(db_path=None,music_root=None,web_root=None):
 
     @app.get("/api/v1/tracks/{id}/artwork")
     def artwork(id:str):
+        saved=store.one("SELECT value FROM settings JOIN catalog ON key='cover:'||release_id WHERE track_id=?",(id,))
+        if saved:
+            return Response(saved['value'],media_type='image/jpeg',headers={'Cache-Control':'private, no-cache'})
         chosen=store.one("SELECT i.track_id FROM catalog c JOIN illustrations i USING(release_id) WHERE c.track_id=?",(id,))
         if chosen:
             id=chosen["track_id"]
@@ -189,7 +192,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
                 path=media_path(music,row["artwork"])
                 if path.suffix.lower() not in (".jpg",".jpeg",".png",".webp"):
                     raise ValueError()
-                return FileResponse(path,headers={"Cache-Control":"private, max-age=3600"})
+                return FileResponse(path,headers={"Cache-Control":"private, no-cache"})
             # Embedded artwork is loaded on demand, not during the initial scan.
             import mutagen
             audio=mutagen.File(media_path(music,row["path"]))
@@ -199,7 +202,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
             if pictures:
                 pic=pictures[0]
                 if pic.mime in ("image/jpeg","image/png","image/webp") and len(pic.data)<=16*1024*1024:
-                    return Response(pic.data,media_type=pic.mime,headers={"Cache-Control":"private, max-age=3600"})
+                    return Response(pic.data,media_type=pic.mime,headers={"Cache-Control":"private, no-cache"})
         except Exception:
             pass
         raise HTTPException(404,"No artwork")
