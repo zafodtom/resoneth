@@ -238,12 +238,12 @@ def wait_for_retry(interrupted,delay):
     return interrupted.wait(delay)
 
 
-def batch_router(store):
+def batch_router(store,manager=None):
     api = APIRouter(prefix='/api/v1/discovery')
     lock = threading.Lock()
     running = False
     interrupted = threading.Event()
-    manager = configured_manager()
+    manager = manager or configured_manager()
 
     # Short-lived server-side evidence; never persist third-party search payloads.
     previews = {}
