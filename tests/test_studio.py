@@ -764,7 +764,7 @@ class StudioTests(unittest.TestCase):
                 ('release',release,'iTunes','99123','manual',1))
             payload={'resultCount':1,'results':[{'wrapperType':'collection','collectionId':99123}]}
             with patch('core.metadata_adapters.request_json',return_value=payload) as request:
-                response=client.post('/api/v1/discovery/verify-links/'+release+'/release')
+                response=client.post('/api/v1/discovery/verify-links/'+release+'/release',json={})
             self.assertEqual(response.status_code,200)
             self.assertEqual(response.json()['sources'],[{'provider':'iTunes','state':'ready','retry':0}])
             self.assertEqual(request.call_count,1)
