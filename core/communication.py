@@ -57,7 +57,7 @@ def events(clear=False, store=None):
                 target.execute('DELETE FROM communication_events')
                 return []
         if target is not None:
-            return target.all('SELECT id,at,service,operation,outcome,status,retry,ms FROM communication_events ORDER BY id DESC LIMIT 1000')
+            return target.all('SELECT id,at,service,operation,outcome,status,retry,ms FROM communication_events ORDER BY id DESC LIMIT 250')
         return list(_events)
 
 
