@@ -124,7 +124,7 @@ def identify(store,release,automatic,manager=None):
         rows = edition(c,release)
     if not rows or not rows[0]['album'].strip():
         return 'skipped'
-    if manager is None:
+    if manager is None or set(manager.adapters)=={'MusicBrainz'}:
         hits,unique = p.search('release',rows[0])
     else:
         outcomes = manager.search(('Discogs','MusicBrainz','TheAudioDB'),'release',rows[0])
