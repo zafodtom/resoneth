@@ -70,7 +70,7 @@ export function Discovery(){
   }
   const [chosen,select]=useState(""),[mode,setMode]=useState("incremental");
   const [orderKind,setOrderKind]=useState<EntityKind>('release');
-  const [orders,setOrders]=useState<Record<EntityKind,string[]>>({artist:['MusicBrainz','Discogs','TheAudioDB'],album:['Discogs','MusicBrainz','TheAudioDB','iTunes'],release:['Discogs','MusicBrainz','TheAudioDB','iTunes']});
+  const [orders,setOrders]=useState<Record<EntityKind,string[]>>({artist:['MusicBrainz','Discogs','TheAudioDB'],album:['Discogs','MusicBrainz','TheAudioDB','iTunes'],release:['Discogs','MusicBrainz','iTunes']});
   async function moveProvider(index:number,delta:number){
     const order=orders[orderKind]||[];const target=index+delta;if(target<0||target>=order.length)return;
     const next=[...order];[next[index],next[target]]=[next[target],next[index]];
