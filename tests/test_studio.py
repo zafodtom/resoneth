@@ -885,3 +885,22 @@ class StudioTests(unittest.TestCase):
             self.assertTrue(any(x['source']=='Wikipedia' for x in c.get(url+'artist').json()['rows']))
             self.assertEqual(enrich(self.store,'artist',entity,True),'linked')
             article.assert_called_once()
+
+    def test_external_confirmation_requires_fresh_evidence_and_preserves_links(self):
+        from core.metadata_manager import Result
+        c = self.app()
+        (self.music/'A.flac').touch()
+        self.index()
+        release = self.store.one('SELECT release_id FROM identities')['release_id']
+        base = '/api/v1/discovery/'
+        confirm = base+'confirm/'+release+'/release/Discogs/'
+        self.assertEqual(c.post(confirm+'123').status_code,409)
+        with patch('core.metadata_manager.MetadataManager.search',return_value=[
+            ('Discogs',Result('review',[dict(external_id='123',name='OST'),dict(external_id='456',name='Other')]))]):
+            response = c.get(base+'candidates/'+release+'/release')
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(c.post(confirm+'999').status_code,409)
+        self.assertEqual(c.post(confirm+'123').status_code,200)
+        self.assertEqual(c.post(confirm+'456').status_code,409)
+        links = self.store.all('SELECT external_id,state FROM external_links')
+        self.assertEqual([dict(x) for x in links],[dict(external_id='123',state='manual')])
