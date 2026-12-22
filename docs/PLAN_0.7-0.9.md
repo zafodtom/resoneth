@@ -49,7 +49,7 @@ Default search order: artist MB/Discogs/TheAudioDB/Wikidata; album Discogs/MB/Th
 - https://www.theaudiodb.com/docs_terms_of_use.php and https://www.theaudiodb.com/free_music_api : free development API v1 key 123 documented; no app-store publication on free tier; third-party artwork requires rights, retain notices and attribution. Do not assume unlimited bulk access. Enable only documented free operations with conservative limits.
 - https://performance-partners.apple.com/search-api : catalog mapping supported; promotional artwork/previews restricted to store promotion. Identification only, no promotional media download/display.
 - Existing provider terms, exact free quotas and durable caching permissions still need review before enabling new bulk integrations.
-Status: approved plan recorded; implementation and CI not yet verified.
+Status: approved plan; partial implementation in progress. The most recent code tip passed Checks #246. The complete EXT-01–09 scope is not yet verified.
 
 ### EXT-06 – dílčí implementace evidence polí
 Dávka MusicBrainz eviduje výsledek jednotlivých polí v external_fields; nenalezený údaj má 30denní interval, úspěšný 180denní, chyba zůstává ihned způsobilá k opakování. Změna identity ruší evidenci. Ruční načtení interval obchází. Nejde zatím o šest režimů ani obohacování alternativních ID. Existující články a obrázky dávka nadále nepřepisuje.
@@ -62,4 +62,4 @@ Výběr dávky zahrnuje i entity s potvrzeným Discogs/TheAudioDB ID bez MusicBr
 
 
 ### EXT-06/07/08 – obsah potvrzených externích vazeb (průběžný stav)
-Studio a detail Encyklopedie načítají údaje na vyžádání z potvrzených ID Discogs a TheAudioDB. Náhled je označen poskytovatelem a přímým odkazem. Odpovědi jsou omezené na textová metadata a zůstávají pouze v běhu požadavku a otevřené stránce; neukládají se do článků, evidence úplnosti ani souborů. Obrázky poskytovatelů se nezobrazují. Core sdílí jeden správce požadavků pro kandidáty, ověření vazeb a náhledy, aby se uplatnila společná sazba a jistič. Přesná provozní CI a regrese ještě čekají na běh.
+Studio a detail Encyklopedie načítají údaje na vyžádání z potvrzených ID Discogs a TheAudioDB. Náhled je označen poskytovatelem a přímým odkazem. Odpovědi jsou omezené na textová metadata a zůstávají pouze v běhu požadavku a otevřené stránce; neukládají se do článků, evidence úplnosti ani souborů. Obrázky poskytovatelů se nezobrazují. Core sdílí jeden správce požadavků pro kandidáty, ověření vazeb a náhledy, aby se uplatnila společná sazba a jistič. Checks #246 passed on the code tip before this documentation-only update. The overall EXT-01–09 scope remains incomplete.
