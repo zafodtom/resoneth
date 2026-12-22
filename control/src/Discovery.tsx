@@ -5,7 +5,7 @@ import {Article} from "./Article";
 type Job={planned?:number;retry_at?:number;attempts?:number;unmatched?:number;enrich?:boolean;automatic?:boolean;state:string;active:boolean;linked:number;review:number;skipped:number;error?:string;
   total:number;items:{hits:number;id:string;track:string;title:string;artist:string}[]};
 
-type SourceResult={provider:string;state:string;retry:number;candidates:{name:string;detail?:string;year?:string;external_id?:string;mbid?:string;score?:number|null;coverage?:number;matches?:string[];conflicts?:string[]}[]};
+type SourceResult={provider:string;state:string;retry:number;candidates:{name:string;detail?:string;year?:string;external_id?:string;mbid?:string;score?:number|null;coverage?:number;matches:string[];conflicts:string[]}[]};
 type Provider={name:string;enabled:boolean;configuration:string};
 type Completeness={provider:string;total:number;ready:number;missing:number;failed:number};
 type Probe={provider:string;state:string;retry:number};
