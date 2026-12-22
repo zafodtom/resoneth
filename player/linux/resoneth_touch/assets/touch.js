@@ -26,6 +26,7 @@ function controls() {
       || (action === "shuffle" && current.total < 2);
   }
   seek.disabled = !active || !current.track || current.state === "stop" || current.duration <= 1;
+  seek.setAttribute("aria-disabled", String(seek.disabled));
 }
 
 function progress() {
@@ -33,7 +34,7 @@ function progress() {
   const delta = ready && current.state === "play" ? (performance.now() - stamp) / 1000 : 0;
   const elapsed = current.state === "stop" ? 0 : current.elapsed + delta;
   seek.max = Math.max(0, Math.ceil(current.duration) - 1);
-  seek.value = Math.floor(elapsed);
+  showSeek(Math.floor(elapsed));
   $("elapsed").textContent = seconds(Math.min(current.duration || elapsed, elapsed));
 }
 
@@ -44,7 +45,7 @@ function same(a, b) {
 function render(state, reason) {
   ready = Boolean(state?.ready);
   if (pending && (!ready || !same(pending, state))) dialog.close();
-  if (!ready || !same(drag, state)) drag = null;
+  if (drag && (!ready || !same(drag, state))) cancelSeek();
   $("connection").classList.toggle("warn", !ready);
   if (!ready) {
     $("connection").textContent = reason || (state?.online ? "Čekám na synchronizaci" : "Přehrávač offline");
@@ -150,39 +151,55 @@ $("replace").onclick = () => {
   send("random", expected, {confirm:true});
 };
 
-// Preserve the requested value independently of polling and native change ordering.
-let seekTimer, requestedPosition;
-function finishSeek() {
-  clearTimeout(seekTimer);
-  const expected = drag, position = requestedPosition;
-  drag = null;
-  requestedPosition = undefined;
-  if (expected && position !== undefined && same(expected, current))
-    send("seek", expected, {position});
+// Explicit pointer gesture; no native range input/change ordering.
+let pointerId = null, requestedPosition;
+function showSeek(value) {
+  seek.value = Math.max(0, Math.min(Number(seek.max) || 0, value));
+  seek.setAttribute("aria-valuemax", String(seek.max || 0));
+  seek.setAttribute("aria-valuenow", String(seek.value));
+  seek.querySelector("progress").max = Math.max(1, Number(seek.max) || 0);
+  seek.querySelector("progress").value = seek.value;
 }
-seek.onpointerdown = () => {
-  clearTimeout(seekTimer);
-  drag = current;
-  requestedPosition = undefined;
-};
-seek.oninput = () => {
-  if (!ready || busy) return;
-  if (!drag) drag = current;
-  requestedPosition = Number(seek.value);
+function previewSeek(event) {
+  const rect = seek.getBoundingClientRect();
+  requestedPosition = Math.round(Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)) * seek.max);
+  showSeek(requestedPosition);
   $("elapsed").textContent = seconds(requestedPosition);
-  clearTimeout(seekTimer);
-  seekTimer = setTimeout(finishSeek, 700);
-};
-seek.onchange = finishSeek;
-seek.onpointerup = () => {
-  clearTimeout(seekTimer);
-  seekTimer = setTimeout(finishSeek, 100);
-};
-seek.onpointercancel = () => {
-  clearTimeout(seekTimer);
+}
+function cancelSeek() {
+  const id = pointerId;
+  pointerId = null;
   drag = null;
   requestedPosition = undefined;
-  progress();
+  if (id !== null && seek.hasPointerCapture(id)) seek.releasePointerCapture(id);
+}
+seek.onpointerdown = event => {
+  if (seek.disabled || pointerId !== null || !event.isPrimary || event.button !== 0) return;
+  event.preventDefault();
+  drag = current;
+  pointerId = event.pointerId;
+  seek.setPointerCapture(pointerId);
+  previewSeek(event);
+};
+seek.onpointermove = event => {
+  if (event.pointerId === pointerId && drag) previewSeek(event);
+};
+seek.onpointerup = event => {
+  if (event.pointerId !== pointerId || !drag) return;
+  previewSeek(event);
+  const expected = drag, position = requestedPosition;
+  cancelSeek();
+  send("seek", expected, {position});
+};
+seek.onpointercancel = seek.onlostpointercapture = event => {
+  if (event.pointerId === pointerId) { cancelSeek(); progress(); }
+};
+seek.onkeydown = event => {
+  if (seek.disabled || drag || !["ArrowLeft","ArrowRight","Home","End"].includes(event.key)) return;
+  event.preventDefault();
+  const position = event.key === "Home" ? 0 : event.key === "End" ? seek.max :
+    Math.max(0, Math.min(seek.max, Number(seek.value) + (event.key === "ArrowRight" ? 5 : -5)));
+  send("seek", current, {position});
 };
 setInterval(progress, 500);
 controls();

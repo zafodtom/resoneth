@@ -43,10 +43,29 @@ def check_touch(browser):
             expect(page.locator("#status")).to_have_text("Přehrává se")
             page.locator("#seek").tap(position={"x":300,"y":20})
             expect(page.locator("#elapsed")).not_to_have_text("0:45")
+            assert commands[-1]["action"] == "seek"
+            box = page.locator("#seek").bounding_box()
+            assert abs(commands[-1]["position"] - round(300 / box["width"] * 119)) <= 1
+            # Hold across polling, move, release: exactly one final seek.
+            count = len(commands)
+            page.mouse.move(box["x"] + box["width"] * .2, box["y"] + 20)
+            page.mouse.down()
+            page.mouse.move(box["x"] + box["width"] * .8, box["y"] + 20)
+            page.clock.run_for(2000)
+            assert len(commands) == count
+            page.mouse.up()
+            expect(page.locator("#seek")).to_be_enabled()
+            assert len(commands) == count + 1 and abs(commands[-1]["position"] - 95) <= 1
+            # Cancel must not send a command.
+            page.mouse.move(box["x"] + 20, box["y"] + 20)
+            page.mouse.down()
+            page.locator("#seek").dispatch_event("pointercancel", {"pointerId":1})
+            page.mouse.up()
+            assert len(commands) == count + 1
             expect(page.locator("#seek")).to_be_enabled()
             page.locator('[data-action="random"]').tap()
             page.locator("#cancel").tap()
-            assert [c["action"] for c in commands] == ["play","seek"], commands
+            assert [c["action"] for c in commands] == ["play","seek","seek"], commands
             page.locator('[data-action="random"]').tap()
             page.locator("#replace").tap()
             expect(page.locator("#feedback")).to_contain_text("nahrazena")
@@ -60,7 +79,7 @@ def check_touch(browser):
             expect(page.locator("#seek")).to_be_disabled()
             state.update(ready=True, online=True)
             expect(page.locator("#seek")).to_be_enabled()
-            assert len(commands)==3 and not errors, (commands,errors)
+            assert len(commands)==4 and not errors, (commands,errors)
         finally:
             page.close()
             server.shutdown()
