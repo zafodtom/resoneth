@@ -133,12 +133,13 @@ def identify(store,release,automatic,manager=None):
             # Other providers' candidates are transient until their retention rules
             # and confirmation workflow are implemented. Never persist as MBIDs.
             if any(result.state=='review' for _,result in outcomes):
+                store.execute('INSERT OR IGNORE INTO settings VALUES(?,?)',(REVIEW+release,'[]'))
                 return 'review'
             raise Temporary('Metadata Manager','Čekání na zdroj',
                             max(1,min((r.retry for _,r in outcomes if r.retry>0),default=60)))
         hits = mb.value if mb.state=='review' else []
         # Preserve conservative confirmation: adapter search does not prove uniqueness.
-        unique = False
+        unique = len(hits)==1 and hits[0].get('unique') is True
     store.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',(REVIEW+release,json.dumps(hits)))
     if not hits or not unique or not automatic:
         return 'review'
