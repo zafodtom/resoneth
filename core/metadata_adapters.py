@@ -21,3 +21,78 @@ def musicbrainz(operation, query):
         return Result('temporary' if exc.status_code >= 500 else 'invalid')
     except (OSError, ValueError, KeyError, TypeError, IndexError):
         return Result('invalid')
+
+import json
+import time
+from urllib.parse import urlencode
+from urllib.request import Request, build_opener
+from .ambient import NoRedirect
+from .communication import note, delay_for
+
+def request_json(service, url, params, headers=None):
+    start = time.monotonic()
+    try:
+        req = Request(url+'?'+urlencode(params), headers={
+            'User-Agent': providers.UA, 'Accept':'application/json', **(headers or {})})
+        with build_opener(NoRedirect()).open(req, timeout=12) as response:
+            raw = response.read(1048577)
+            if len(raw)>1048576:
+                raise ValueError('Response too large')
+            data = json.loads(raw)
+            if not isinstance(data,dict):
+                raise ValueError('Invalid response')
+            note(service,'Hledání','OK',start,response.status)
+            return data
+    except HTTPError as exc:
+        status = exc.code
+        retry = delay_for(exc.headers.get('Retry-After')) if status in (429,503) else 0
+        exc.close()
+        state = 'auth' if status in (401,403) else 'missing' if status==404 else 'temporary' if status>=500 or status==429 else 'invalid'
+        note(service,'Hledání',state,start,status,retry)
+        return Result(state,retry=retry)
+    except (OSError,ValueError):
+        note(service,'Hledání','Neplatná nebo nedostupná odpověď',start)
+        return Result('temporary')
+
+def discogs(token):
+    def search(kind, row):
+        if not token:
+            return Result('auth')
+        if kind not in ('artist','album','release'):
+            return Result('missing')
+        params = {'type':{'artist':'artist','album':'master','release':'release'}[kind], 'per_page':10}
+        if kind=='artist':
+            params['q']=row['artist']
+        else:
+            params.update(artist=row['album_artist'] or row['artist'],release_title=row['album'])
+        data = request_json('Discogs','https://api.discogs.com/database/search',params,
+                            {'Authorization':'Discogs token='+token})
+        if isinstance(data,Result):
+            return data
+        try:
+            hits=[dict(provider='Discogs',external_id=str(int(x['id'])),name=x['title'],
+                       year=str(x.get('year') or ''),detail=str(x.get('format') or ''))
+                  for x in data['results'][:10]]
+        except (KeyError,TypeError,ValueError):
+            return Result('invalid')
+        return Result('review',hits) if hits else Result('missing')
+    return search
+
+def audiodb(kind,row):
+    if kind not in ('artist','album'):
+        return Result('missing')
+    endpoint = 'search.php' if kind=='artist' else 'searchalbum.php'
+    params={'s':row['artist'] if kind=='artist' else row['album_artist'] or row['artist']}
+    if kind=='album':
+        params['a']=row['album']
+    data=request_json('TheAudioDB','https://www.theaudiodb.com/api/v1/json/123/'+endpoint,params)
+    if isinstance(data,Result):
+        return data
+    try:
+        items=data['artists' if kind=='artist' else 'album'] or []
+        hits=[dict(provider='TheAudioDB',external_id=str(int(x['idArtist' if kind=='artist' else 'idAlbum'])),
+                   name=x['strArtist' if kind=='artist' else 'strAlbum'])
+              for x in items[:10]]
+    except (KeyError,TypeError,ValueError):
+        return Result('invalid')
+    return Result('review',hits) if hits else Result('missing')
