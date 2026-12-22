@@ -2,7 +2,7 @@
 
 Personal-first, local-first high-fidelity music system. Architecture approved 2026-12-19; Audio Foundation manual baseline verified; installer re-run verified on reference player. No dependency on Volumio. Public source is a convenience, not a commitment to support third parties.
 
-Česky: vlastní lehký hudební systém pro NAS, Raspberry Pi a později Windows. Prioritou je kvalita zvuku, stabilita a jednoduché používání.
+Česky: vlastní lehký hudební systém pro NAS, Raspberry Pi a Windows. Prioritou je kvalita zvuku, stabilita a jednoduché používání.
 
 Read [ARCHITECTURE.md](ARCHITECTURE.md), [DECISIONS.md](DECISIONS.md), [ROADMAP.md](ROADMAP.md), [AGENTS.md](AGENTS.md) and [docs/HARDWARE.md](docs/HARDWARE.md) before development. Czech specification is authoritative; maintain English documentation alongside implementation. License decision pending dependency review (Apache-2.0 preferred). See [Player setup](docs/PLAYER_SETUP.md) for verified baseline and remaining clean-install acceptance.
 
@@ -16,4 +16,4 @@ Previous version 0.5.0 · [Sokar Touch and optional Ambient](docs/SOKAR_TOUCH.md
 
 Stable baseline 0.6.0 · [Windows Player](docs/WINDOWS.md) — Windows x64. Functional acceptance completed; see [acceptance and deferred tests](docs/ACCEPTANCE_0.6.md).
 
-Vývoj / Development · [Roadmap](ROADMAP.md) · [Approved scope](docs/PLAN_0.7-0.9.md)
+Vývoj / Development · [0.9.0-alpha.4 · test a obnova / acceptance and recovery](docs/ACCEPTANCE_0.7-0.9.md) · [Roadmap](ROADMAP.md) · [Approved scope](docs/PLAN_0.7-0.9.md)

@@ -1,9 +1,10 @@
 # Current approved roadmap
 
-See [approved batch 0.7.0–0.9.0](docs/PLAN_0.7-0.9.md). Trimenor integration first; 0.7.0 Library Management, 0.8.0 Music Encyclopedia, 0.9.0 System Management. The following historical roadmap is retained for context; conflicting priorities and status statements are superseded by the current plan and acceptance records.
+**dev · 0.9.0-alpha.4** · [approved scope](docs/PLAN_0.7-0.9.md) · [implementation, CI, open limitations and practical checks](docs/ACCEPTANCE_0.7-0.9.md). Trimenor integrated. Stable baseline on main remains 0.6.0. No promotion or deployment. Next step is isolated verification of migration and playback, then review of outstanding identity and enrichment cases. Keep [previous Windows gaps](docs/ACCEPTANCE_0.6.md) open.
 
-# Roadmap / plán vývoje
-Stav: Stage 1 vývojová akceptace dokončena na Sokaru; čistá automatizovaná instalace odložena; poslech ověřen. Každou etapu ověřit prakticky před přechodem dál. Nepředbíhat odložené funkce.
+## Historical roadmap / původní plán
+
+Earlier proposals and stage priorities below are historical. The current plan and recorded acceptance take precedence.
 
 ## 1 Audio Foundation — development acceptance complete
 Čistá samostatná microSD, Raspberry Pi OS Lite, MPD, ALSA Allo Boss, SMB read-only. Zachovat původní Volumio SD nedotčenou. Zjistit skutečný OS/kernel/MPD a ověřit syntax konfigurace. Idempotentní instalační skript, dokumentace a základní diagnostika. Akceptace: FLAC běžné/hi-res bez zbytečné konverze, skutečný ALSA hw_params, DSD64 do PCM, gapless album, bez soft volume, stabilní playback, ověřit MPD input_cache a paměť, výpadek SMB/reconnect, restart bez autoplay. Neprovádět rozsáhlé benchmarky. Žádná závislost na Volumiu.

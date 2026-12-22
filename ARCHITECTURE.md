@@ -38,3 +38,10 @@ Raspberry Pi 3B+ ARM64, Debian 13, Cog 0.18.4, WPE WebKit 2.48.3, DRM plugin. Lo
 ## 0.7 · SQLite v4
 Tracks project effective fields for FTS, queues and players. sources stores scanned fields and signatures, catalog.raw_tags preserves supported tags, edits stores manual changes. Choices and illustrations refer to a catalog edition. Protocol v1 unchanged.
 Budoucí zápis tagů / Future write-back (design only). Require separate NAS write grant, explicit per-file/field consent and diff against a fresh signature. Reject unsupported formats. Validate FLAC blocks, ID3 encoding/size and DSF offsets separately. Back up originals and DB, stage on same volume, compare audio payload byte-for-byte, re-read tags, recheck source and UUID, then atomically replace and verify. Restore on mismatch. No write route or mount change.
+
+## 0.8–0.9 · implemented boundaries / rozhraní
+
+- Core mounts the Studio management, encyclopedia and system routers behind the same LAN origin and JSON mutation checks. Keep deployment private. No separate daemon or paid dependency.
+- `/api/v1/manage` projects edits for both playback and Studio. A preview digest guards a write transaction. Choice of edition and local artwork is per release or album. Uploaded covers are decoded, scaled and saved as internal JPEGs. Source metadata and effective quality reports intentionally answer different questions.
+- `/api/v1/info` resolves a track to artist, album, release or track identity. Articles are separate by entity, source and language. Confirmation binds a pending response to its timestamp and external UUID. Optional refresh uses the same confirmed UUID and a conditional update. Manual fields take precedence. Lyrics and photos stay on the LAN.
+- `/api/v1/system` exposes selected status values, optional latest-release lookup and history aggregates. Optional build reporting travels in the protocol 1 state envelope. SQLite snapshot and restore are local administrative commands. See [operating procedure and constraints](docs/ACCEPTANCE_0.7-0.9.md).

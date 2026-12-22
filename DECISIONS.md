@@ -126,3 +126,8 @@ Core alone looks up an explicit MBID. Confirm a preview before displaying cached
 
 ## 0.9 · operations / správa
 Optional build field on v1 state envelopes. Older players remain supported and unreported versions stay unknown. Explicit latest stable release check only. No remote installation. Diagnostics use an allowlist. Snapshot and restore require local operator access, never a public download or remote replacement. Synology backup remains necessary. Statistics aggregate event elapsed values, grouping combined mapped genres once per event and dates in UTC.
+
+## 2026-12-22 · audit 0.9.0-alpha.4
+- Při přebalení MP3 může FFmpeg změnit délku a obsah úvodního servisního rámce Info i při shodě dekódovaného zvuku. Po ověření hlavičky, délky, značky a dalšího rámce se Info/Xing vynechává. Starší vývojové otisky MP3 se při příštím skenu přepočítají.
+- Keep an edition key on exact membership moves. Keep manual group identity only for a complete unambiguous rename. No automatic transfer of notes between ambiguous matches. Edited fields survive reindexing. Uploaded images stay inside the Core backup. Confirmed MusicBrainz facts can optionally refresh on access after 30 days.
+- Pilot Trimenor used one continuous session. The earlier TR-03 audit was not found in repository commit search. No duplicate audit archive or runtime dependency added. Schema assertions in Python and Playwright and the standalone Windows project source list must change with their contracts. [Test evidence and limitations](docs/ACCEPTANCE_0.7-0.9.md).

@@ -1,0 +1,67 @@
+# Resoneth 0.7–0.9 · souhrnná akceptace / combined acceptance
+
+**Kandidát pro izolovaný test · 0.9.0-alpha.4** na [dev, 3897546](https://github.com/zafodtom/resoneth/commit/389754632408fdd78f370d7316f467b409f13b14). [Rozsah a hranice schválení](PLAN_0.7-0.9.md). Žádné nasazení, sloučení do main ani vydání. Praktické testy této dávky čekají na provedení.
+
+## Výsledky automatizace / evidence
+
+| Dev | Checks | Windows Player | Zjištění |
+|---|---|---|---|
+| 84036eaf · Trimenor | [PASS](https://github.com/zafodtom/resoneth/actions/runs/51059403693) | bez běhu | Pouze dokumentace |
+| 80fcbd2 · 0.7 | [FAIL](https://github.com/zafodtom/resoneth/actions/runs/51059956079) | [PASS](https://github.com/zafodtom/resoneth/actions/runs/51059956009) | Test přenosu očekával schéma v3 |
+| 2bf8b12 · 0.8 | [FAIL](https://github.com/zafodtom/resoneth/actions/runs/51060486272) | [PASS](https://github.com/zafodtom/resoneth/actions/runs/51060486188) | Prohlížeč čekal na text SQLite v3 |
+| fbcf9c7 · 0.9 alpha.1 | [PASS](https://github.com/zafodtom/resoneth/actions/runs/51060897880) | [FAIL](https://github.com/zafodtom/resoneth/actions/runs/51060897918) | Testovací projekt nezahrnoval Updates.cs |
+| e4a9099 · alpha.2 | [PASS](https://github.com/zafodtom/resoneth/actions/runs/51061551426) | [PASS](https://github.com/zafodtom/resoneth/actions/runs/51061551415) | Opravené sestavení |
+| fe00277 · alpha.3 | [PASS](https://github.com/zafodtom/resoneth/actions/runs/51061986776) | [PASS](https://github.com/zafodtom/resoneth/actions/runs/51061986740) | Prohlížeč ukládá poznámku i opravu názvu |
+| 3897546 · alpha.4 | [PASS](https://github.com/zafodtom/resoneth/actions/runs/51062517979) | [PASS](https://github.com/zafodtom/resoneth/actions/runs/51062517906) | MP3 Info/Xing a identita při ruční opravě |
+
+Lokálně 22. 12. 2026 prošlo 105 testů Pythonu a 6 testů Node. Výchozí stav měl 93 testů Pythonu. Ověřena záloha přes CLI, práva 0600 pro obnovenou databázi i konfiguraci a odmítnutí přepsání adresáře. Porovnání otisků po úpravě tagů pomocí FFmpeg s kopírováním zvuku prošlo u jednoho FLAC a sedmi párů MP3. První pokus u MP3 odhalil přepsání rámce Info. Výsledek platí po opravě. DSF má syntetický test. MusicBrainz a chyby sítě mají simulované odpovědi. Živý přístup k poskytovateli, skutečný NAS, Windows audio a fyzické přehrávače nebyly v této dávce testovány.
+
+## Příprava a návrat / staging and rollback
+
+1. Použij zdroj z přesného commitu uvedeného výše. Zachovej původní zdroj, privátní `.env`, zálohu Synology a oddělený datový svazek. Nezveřejňuj konfigurační soubory, snímky ani historii. Počítej s místem na snímek, obnovenou kopii, automatickou zálohu před migrací a WAL. Adresář s hudbou zůstává pouze pro čtení.
+2. Ze zdroje alpha.4 spusť na počítači s Pythonem 3.12 a lokální databází následující příkazy. Proměnné označují skutečný soubor databáze, soubor konfigurace, nový soukromý adresář snímku a jiný nový adresář obnovy. Pro běžící SQLite použij přímo místní svazek se soubory WAL. Nekopíruj osamocený soubor živé databáze přes SMB. Pro aktivní přechod nejprve zastav zápisy a Core.
+
+   ```bash
+   python -m core.backup snapshot "$DB" "$SNAPSHOT" --config "$CONFIG"
+   python -m core.backup restore "$SNAPSHOT" "$ISOLATED"
+   ```
+
+3. Oba příkazy musí skončit úspěšně. Obnova používá kontrolní součty, SQLite quick_check a kontrolu cizích klíčů. Obnovuj pouze důvěryhodný snímek. Novou testovací konfiguraci připrav podle `.env.example`. Původní obnovenou konfiguraci nepoužívej přímo, odkazuje na původní svazky. Nastav RESONETH_DATA_DIR na obnovenou kopii a ověř práva UID/GID. Zvol jiný port, dostupnost jen na důvěryhodném testovacím rozhraní a izolaci od skutečných přehrávačů. Core nemá uživatelské přihlášení. Pro test změn souborů použij zvláštní malou testovací knihovnu a novou databázi. Nespouštěj sken neúplné knihovny proti kopii plného katalogu.
+4. V samostatné složce sestav testovací projekt. V Container Manageru lze použít stejný compose.yaml. Uvedené příkazy jsou návod, v tomto běhu nebyly provedeny.
+
+   ```bash
+   docker compose --env-file "$TEST_ENV" -p resoneth-test build core
+   docker compose --env-file "$TEST_ENV" -p resoneth-test up -d core
+   docker compose --env-file "$TEST_ENV" -p resoneth-test ps
+   ```
+
+5. Ověř GET `/api/v1/health` se stavem ok, verzí 0.9.0-alpha.4, schema 4, protocol 1 a touch 1. Před změnami zkontroluj AC-01. Před přesuny spusť první indexaci v původním uspořádání. Vyčkej na dokončení. První vytvoření otisků přečte zvuková data. U běžné následné indexace ponech úplný sken vypnutý.
+6. Teprve po akceptaci a zvláštním souhlasu s produkcí zopakuj zálohu aktuálních dat a postup s produkční konfigurací. Aktualizuj nejdřív Core. Dosavadní hráči používají protokol 1. Nový Agent je volitelný pro hlášení verze. Po záloze stavu na Pi použij `sudo bash scripts/install-agent.sh` na Sokaru a `sudo bash scripts/install-agent.sh --gpio` na Osirisu s existujícím GPIO. Zachovej párování, LCD, MPD, zvukovou konfiguraci a Touch. Na Windows použij ověřený instalátor příslušného sestavení. Při testu alpha pouze na testovacím profilu. Instalátor není podepsaný.
+7. Při potížích zastav nový Core a uschovej jeho celý datový adresář. Obnov předchozí snímek do dalšího prázdného adresáře. Připoj ho se správnými právy ke zdroji původní verze a ověř zdraví, počty, fronty a párování. Starý Core nesmí otevřít v4. Nepřenášej staré WAL/SHM do obnovené kopie. Změny od okamžiku snímku se návratem samy nepřenesou. Samostatně zálohuj stav zařízení. CLI zahrnuje databázi a volitelně jeden soubor .env.
+
+## Praktický protokol / owner checklist
+
+U každého bodu zapiš OK, CHYBA nebo NEOVĚŘENO, zařízení, verzi a krátké pozorování. Všechny položky níže jsou zatím **NEOVĚŘENO**.
+
+| ID | Zkouška | Očekávaný výsledek |
+|---|---|---|
+| AC-01 | Před migrací a po ní porovnat počty a vzorky ID | Stejné skladby, fronty včetně duplicit a pořadí, historie, hodnocení, playlisty, nastavení a zařízení |
+| AC-02 | První a druhý sken, zrušení, restart, odpojený zdroj | Další sken přeskočí nezměněné soubory, přerušení nesmaže data, výpadek nevyprázdní katalog |
+| AC-03 | Na testovací kopii přejmenovat skladbu, přesunout vydání, změnit tagy, vytvořit dvojí kopii | Jednoznačný přesun zachová UUID a vazby. Nejasné kopie se neslučují. Zmizelá skladba se označí až po průkazném skenu |
+| AC-04 | Studio → Skladby → detail nebo výběr, náhled, změna, další sken, reset | Oprava přežije sken, reset ukáže zdroj, konfliktní náhled je odmítnut, hudební soubory se nezmění |
+| AC-05 | Žánry, Údržba, preferované vydání, nahrání a reset obalu | Podžánry a aliasy zůstanou dostupné, správná edice, náhled i obal Touch, kontrola upravených polí a duplicit |
+| AC-06 | Detail → Hudební encyklopedie, CS/EN, poznámky, MBID, odmítnutí a potvrzení, offline | Před potvrzením beze změny, po něm dostupné z cache, ruční hodnoty mají přednost. Automatická obnova pouze při zapnutí |
+| AC-07 | Web → detail přehrávané skladby, LRC, text, tag, seek, pauza | Aktuální řádek sleduje čas hráče. Ověřit více časů a posun. Zkontrolovat původ, datum a místní fotografii |
+| AC-08 | Systém → verze, diagnostika, GitHub, výpadek připojení | Starší verze označena jako nehlášená, žádná tajemství, po kontrole se nic neinstaluje |
+| AC-09 | Ověřit vzorek statistik a samostatnou obnovu | Součet elapsed a počet událostí odpovídají výběru. Po obnově ověřit rovněž interní obaly, články a ruční metadata |
+| AC-10 | Sokar, Osiris, Windows, fronta nad 100, přesun oběma směry, restart | Přehrávání, tři operace fronty, pozice, pauza, LCD, GPIO, Touch, FLAC a DSD bez regrese a bez autoplay po restartu |
+
+## Otevřené hranice / known limits
+
+- LIB-07 a SYS-05 vyžadují první sken před přesuny. Bez výchozího otisku nelze určit starý soubor. Úplný sken obnoví i změny se zachovanou velikostí a časem. Hash pracuje po 1 MiB, seznam cest a otisků v paměti roste s počtem souborů. Sken zapisuje po dávkách. Přerušený sken zopakuj. Ověř zátěž NAS při poslechu.
+- Nativní FLAC, běžné MP3 a DSF mají oddělená metadata. Jiné formáty používají otisk celého souboru. Kombinace změny tagů a přesunu u nich nemá zaručenou shodu. Záměna chráněného obsahu na stejné cestě vyžaduje kontrolu. Před testem zastav přehrávání na této cestě. Dříve odeslané lokální okno nelze zpětně odvolat. Neexistuje automatické slučování nejednoznačných vazeb.
+- Celé vydání zachovává identitu při jednoznačném přesunu se stejnou množinou skladeb a stejným albem. Rozdělení, sloučení, souběžná změna názvu a složky, kompilace nebo neúplná změna interpreta vyžadují ověření vazeb. Evidence ručních oprav je po poli, bez úplné historie verzí. Hromadně nejvýše 200 skladeb.
+- INFO-01 až INFO-12 mají různou úroveň pokrytí. Ruční články v češtině a angličtině, lokální artist.jpg, texty .lrc, .txt a běžné textové tagy. MusicBrainz používá ručně zadané ID a omezený výběr faktů včetně nejvýše 25 položek diskografie. Automaticky obnoví potvrzenou vazbu při otevření po 30 dnech, pokud je tato volba zapnutá. Chybí automatické vyhledávání podle názvu, úplná diskografie, online biografie a fotografie, další zdroje a samostatné panely v nativních přehrávačích. Texty se nestahují z internetu.
+- SYS-01 až SYS-04 pokrývají ruční kontrolu vydání, souhrn, místní zálohu a statistiky. Verze Control odpovídá balíčku Core. Ověř po obnovení prohlížeče. Statistiky používají aktuální metadata a UTC, nejvýše 100 skupin. Záloha není vzdálené administrační rozhraní. Neprovádí instalace ani obnovu přes běžící databázi.
+
+**Release gate.** Keep dev. Resolve acceptance failures and explicitly review limitations and deferred tests with the owner. Reconcile component versions, update CHANGELOG, verify both workflows on the exact candidate and obtain release approval before main, stable tags or publication. Earlier 0.6 acceptance does not verify this build.
