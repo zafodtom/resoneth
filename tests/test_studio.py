@@ -722,16 +722,16 @@ class StudioTests(unittest.TestCase):
         with patch.dict('os.environ',{'RESONETH_DISCOGS_TOKEN':'private-test-token','RESONETH_AUDIODB_ENABLED':'1'}):
             client=self.app()
             status=client.get('/api/v1/discovery/providers').json()['providers']
-            self.assertEqual([x['name'] for x in status],['MusicBrainz','Discogs','TheAudioDB'])
+            self.assertEqual([x['name'] for x in status],['MusicBrainz','Discogs','TheAudioDB','iTunes'])
             self.assertTrue(all(x['enabled'] for x in status))
-            bodies=[{'artists':[]},{'id':123,'username':'private-user'},{'artists':[{'idArtist':'456'}]}]
+            bodies=[{'artists':[]},{'id':123,'username':'private-user'},{'artists':[{'idArtist':'456'}]},{'results':[{'wrapperType':'collection','collectionId':1001}]}]
             with patch('core.metadata_adapters.request_json',side_effect=bodies) as request:
                 results=[client.post('/api/v1/discovery/providers/'+name+'/test',json={}).json()
-                    for name in ('MusicBrainz','Discogs','TheAudioDB')]
-            self.assertEqual([x['state'] for x in results],['ready','ready','ready'])
+                    for name in ('MusicBrainz','Discogs','TheAudioDB','iTunes')]
+            self.assertEqual([x['state'] for x in results],['ready','ready','ready','ready'])
             self.assertNotIn('private-test-token',str(results))
             self.assertNotIn('private-user',str(results))
-            self.assertEqual(request.call_count,3)
+            self.assertEqual(request.call_count,4)
             self.assertEqual(client.post('/api/v1/discovery/providers/unknown/test',json={}).status_code,422)
             for i,state in enumerate(('ready','missing','failed','pending')):
                 self.store.execute("INSERT INTO external_fields VALUES(?,?,?,?,?,?,?,?,?)",
@@ -752,29 +752,36 @@ class StudioTests(unittest.TestCase):
                 ('artist',artist,'Discogs','123','manual',1))
             self.store.execute("INSERT INTO external_links VALUES(?,?,?,?,?,?)",
                 ('artist',artist,'TheAudioDB','456','manual',1))
+            self.store.execute("INSERT INTO external_links VALUES(?,?,?,?,?,?)",
+                ('artist',artist,'iTunes','789','manual',1))
             bodies=[
                 {'id':123,'name':'Band','profile':'Provider biography','images':[{'uri':'https://example.invalid/art.jpg'}]},
                 {'artists':[{'idArtist':'456','strArtist':'Band','strCountry':'CZ',
                     'strBiographyEN':'Provider artist text','strGenre':'Rock',
-                    'strArtistThumb':'https://example.invalid/thumb.jpg'}]}
+                    'strArtistThumb':'https://example.invalid/thumb.jpg'}]},
+                {'resultCount':1,'results':[{'wrapperType':'artist','artistId':789,'artistName':'Band',
+                    'primaryGenreName':'Rock','artistLinkUrl':'https://music.apple.com/artist/789'}]}
             ]
             with patch('core.metadata_adapters.request_json',side_effect=bodies) as request:
                 response=c.post(url+'artist/external',json={})
             self.assertEqual(response.status_code,200)
             self.assertEqual(response.headers['cache-control'],'no-store')
             sources=response.json()['sources']
-            self.assertEqual([x['state'] for x in sources],['ready','ready'])
+            self.assertEqual([x['state'] for x in sources],['ready','ready','ready'])
             self.assertEqual(sources[0]['data']['biography'],'Provider biography')
             self.assertEqual(sources[1]['data']['biography'],'Provider artist text')
             self.assertEqual(sources[0]['url'],'https://www.discogs.com/artist/123')
             self.assertEqual(sources[1]['url'],'https://www.theaudiodb.com/artist/456')
+            self.assertEqual(sources[2]['provider'],'iTunes')
+            self.assertEqual(sources[2]['url'],'https://itunes.apple.com/lookup?id=789')
+            self.assertEqual(sources[2]['data']['name'],'Band')
             self.assertNotIn('images',response.text)
             self.assertNotIn('strArtistThumb',response.text)
-            self.assertEqual(request.call_count,2)
+            self.assertEqual(request.call_count,3)
             self.assertEqual(self.store.one('SELECT count(*) n FROM articles')['n'],0)
             self.assertEqual(self.store.one('SELECT count(*) n FROM external_fields')['n'],0)
             ids=c.get(url+'artist').json()['external_ids']
-            self.assertEqual(len(ids),2)
+            self.assertEqual(len(ids),3)
 
     def test_discovery_ambiguous_mismatch_and_review(self):
         c,url,remote=self.discovery_fixture()
