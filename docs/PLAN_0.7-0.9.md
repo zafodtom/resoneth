@@ -126,3 +126,6 @@ Obohacování alternativních potvrzených identit používá paralelní manager
 
 #### EXT – třetí série pěti pokračování
 Odhad implementace: EXT-01 55%, EXT-02 62%, EXT-03 65%, EXT-04 70%, EXT-05 60%, EXT-06 68%, EXT-07 68%, EXT-08 62%, EXT-09 56%. Průměr 62,9% (předchozí série 58,3%, 56,1%; výchozí 55,6%). Nejde o akceptaci. CI 888a8bd: 148 Python a 6 JS testů, build a Windows PASS, browser FAIL na touch seek. Nová změna čeká v testu na HTTP odpověď bez oslabení kontroly. Minutový plánovač obnovuje splatné detailní požadavky po restartu, max. 20 entit na průchod; neřeší všechny poskytovatele ani konečný limit počtu pokusů. Nové CI neověřeno. Bez nasazení.
+
+#### EXT-03/06/08 – omezení opakování
+Trvalá evidence skutečných neúspěšných detailních pokusů podle entity, poskytovatele a potvrzeného ID; po šesti chybách automatický plánovač položku vynechá. Studio zobrazuje čekající, chybné a vyčerpané požadavky a umožňuje ruční reset. Čekání na rate limit se nepočítá jako selhání. Test persistence doplněn. CI a praktická akceptace dosud neověřeny; ostatní typy externích operací ještě nepoužívají tento mechanismus.

@@ -127,11 +127,15 @@ def inspect_alternative_fields(store,manager,kind,entity,mode='incremental'):
                 continue
             if not field_due(store,kind,entity,provider,'detail'):
                 continue
+        if mode=='retry' and store.one("SELECT 1 FROM settings WHERE key=?",('external-exhausted:'+kind+':'+entity+':'+provider+':'+link['external_id'],)):
+            continue
         pending.append(link)
     requests=[(link['provider'],'detail',dict(kind=kind,external_id=link['external_id'])) for link in pending]
     # Keep compatibility with simple test adapters.
     outcomes=manager.independent(requests) if callable(getattr(type(manager),'independent',None)) else [(name,manager.attempt(name,op,query)) for name,op,query in requests]
     for link,(provider,result) in zip(pending,outcomes):
+        retry_key='external-attempts:'+kind+':'+entity+':'+provider+':'+link['external_id']
+        exhausted_key=retry_key.replace('external-attempts:','external-exhausted:',1)
         if result.state=='waiting':
             with store.connect() as c:
                 record_field(c,kind,entity,provider,'detail','pending')
@@ -152,7 +156,14 @@ def inspect_alternative_fields(store,manager,kind,entity,mode='incremental'):
                 status='failed'
             record_field(c,kind,entity,provider,'detail',status)
             if status=='failed':
+                previous_attempts=c.execute("SELECT value FROM settings WHERE key=?",(retry_key,)).fetchone()
+                attempts=(int(previous_attempts[0]) if previous_attempts and mode!='refresh' else 0)+1
+                c.execute("INSERT OR REPLACE INTO settings VALUES(?,?)",(retry_key,str(attempts)))
+                if attempts>=6 or result.state=='auth':
+                    c.execute("INSERT OR REPLACE INTO settings VALUES(?,'1')",(exhausted_key,))
                 c.execute("UPDATE external_fields SET expires=? WHERE kind=? AND entity=? AND provider=? AND field='detail'",(time.time()+max(60,result.retry),kind,entity,provider))
+            if status in ('ready','missing'):
+                c.execute("DELETE FROM settings WHERE key IN (?,?)",(retry_key,exhausted_key))
             if status=='ready':
                 for field in DETAIL_FIELDS[kind]:
                     record_field(c,kind,entity,provider,field,'ready' if result.value.get(field) else 'missing')
@@ -173,6 +184,7 @@ def retry_deferred_details(store,manager,limit=20):
         JOIN external_links l ON l.kind=f.kind AND l.entity=f.entity AND l.provider=f.provider
         WHERE f.field='detail' AND f.state IN ('pending','failed') AND f.expires<=?
         AND l.state IN ('manual','automatic') AND l.provider IN ('Discogs','TheAudioDB','iTunes')
+        AND NOT EXISTS(SELECT 1 FROM settings s WHERE s.key='external-exhausted:'||l.kind||':'||l.entity||':'||l.provider||':'||l.external_id)
         ORDER BY f.expires LIMIT ?""",(time.time(),limit))
     for row in rows:
         try:
@@ -478,6 +490,22 @@ def batch_router(store,manager=None):
         store.execute('INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
                       ('provider-order:'+kind,json.dumps(order)))
         return {'kind':kind,'order':order}
+
+    @api.get('/deferred-status')
+    def deferred_status():
+        return dict(pending=store.one("SELECT count(*) n FROM external_fields WHERE field='detail' AND state='pending'")['n'],
+                    failed=store.one("SELECT count(*) n FROM external_fields WHERE field='detail' AND state='failed'")['n'],
+                    exhausted=store.one("SELECT count(*) n FROM settings WHERE key GLOB 'external-exhausted:*'")['n'])
+
+    @api.post('/deferred-reset')
+    def deferred_reset():
+        with lock:
+            if running:
+                raise HTTPException(409,'Nejprve pozastavte dávku.')
+            with store.connect() as c:
+                c.execute("DELETE FROM settings WHERE key GLOB 'external-exhausted:*' OR key GLOB 'external-attempts:*'")
+                c.execute("UPDATE external_fields SET expires=0 WHERE field='detail' AND state IN ('pending','failed')")
+        return {'ok':True}
 
     @api.get('/provider-status')
     def provider_status():

@@ -38,8 +38,9 @@ function ProviderCandidates({release,onConfirmed}:{release:string;onConfirmed:()
 export function Discovery(){
   const [job,set]=useState<Job>(),[offset,page]=useState(0),[message,say]=useState(""),
     [revision,refresh]=useState(0),[busy,wait]=useState(false),[automatic,enable]=useState(false);
+  const [deferred,setDeferred]=useState<{pending:number;failed:number;exhausted:number}>();
   const [liveProviders,setLiveProviders]=useState<{provider:string;disabled:boolean;active:boolean;failures:number;retry:number}[]>([]);
-  useEffect(()=>{let live=true;async function read(){try{const r=await api<typeof liveProviders>('/discovery/provider-status');if(live)setLiveProviders(r);}catch{}}void read();const timer=window.setInterval(read,2500);return ()=>{live=false;window.clearInterval(timer);};},[]);
+  useEffect(()=>{let live=true;async function read(){try{const r=await api<typeof liveProviders>('/discovery/provider-status');if(live)setLiveProviders(r);const q=await api<{pending:number;failed:number;exhausted:number}>('/discovery/deferred-status');if(live)setDeferred(q);}catch{}}void read();const timer=window.setInterval(read,2500);return ()=>{live=false;window.clearInterval(timer);};},[]);
   const [providers,setProviders]=useState<Provider[]>([]),[completeness,setCompleteness]=useState<Completeness[]>([]),
     [probes,setProbes]=useState<Record<string,Probe>>({}),[testing,setTesting]=useState("");
   useEffect(()=>{
@@ -95,6 +96,7 @@ export function Discovery(){
         </small>}
       </div>)}
       <div className="data-wrap"><table className="data-grid"><thead><tr><th>Poskytovatel</th><th>Aktuální stav</th><th>Selhání</th><th>Čekání</th></tr></thead><tbody>{liveProviders.map(p=><tr key={p.provider}><td>{p.provider}</td><td>{p.disabled?"Chyba autentizace":p.active?"Pracuje":p.retry>0?"Čeká":"Připraven"}</td><td>{p.failures}</td><td>{Math.ceil(p.retry)} s</td></tr>)}</tbody></table></div>
+      {deferred&&<p>Odložené: {deferred.pending} · chyby: {deferred.failed} · vyčerpané pokusy: {deferred.exhausted} <button disabled={job?.active||busy} onClick={async()=>{try{await api('/discovery/deferred-reset','POST');refresh(x=>x+1);}catch(e){say(String(e));}}}>Obnovit pokusy</button></p>}
       <div className="provider-order">
         <label>Pořadí kandidátů pro <select value={orderKind} onChange={e=>setOrderKind(e.target.value as EntityKind)}>
           {Object.entries(entityLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}

@@ -46,3 +46,19 @@ class IndependentProviders(unittest.TestCase):
             manager=MetadataManager({'Discogs':lambda op,q:Result('ready',{'name':'Album'})},{'Discogs':30})
             self.assertEqual(retry_deferred_details(Store(path),manager),1)
             self.assertEqual(retry_deferred_details(Store(path),manager),0)
+
+    def test_retry_limit_is_durable(self):
+        import tempfile
+        from pathlib import Path
+        from core.db import Store
+        from core.discovery import inspect_alternative_fields,retry_deferred_details
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'core.sqlite'
+            store=Store(path)
+            store.execute("INSERT INTO external_links VALUES('album','a','Discogs','1','manual',1)")
+            for i in range(6):
+                manager=MetadataManager({'Discogs':lambda op,q:Result('temporary')},{'Discogs':30})
+                inspect_alternative_fields(store,manager,'album','a','incremental')
+                store.execute("UPDATE external_fields SET expires=0")
+            self.assertEqual(retry_deferred_details(Store(path),manager),0)
+            self.assertEqual(store.one("SELECT value FROM settings WHERE key='external-exhausted:album:a:Discogs:1'")['value'],'1')
