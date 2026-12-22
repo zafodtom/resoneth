@@ -394,7 +394,7 @@ def batch_router(store,manager=None):
             with store.connect() as c:
                 c.execute('BEGIN IMMEDIATE')
                 rows = edition(c,release)
-                if not rows or rows[0]!=evidence[1]:
+                if not rows or rows!=evidence[1]:
                     raise HTTPException(409,'Knihovna se změnila.')
                 entity = rows[0][kind+'_id']
                 old = c.execute("SELECT external_id,state FROM external_links WHERE kind=? AND entity=? AND provider=?",
@@ -417,7 +417,7 @@ def batch_router(store,manager=None):
         if not rows:
             raise HTTPException(404,'Vydání nenalezeno.')
         order = provider_order(kind)
-        local=dict(rows[0],track_count=len(rows),track_titles=[row['title'] for row in rows],duration=sum(float(row['duration'] or 0) for row in rows))
+        local=dict(rows[0],track_count=len(rows),track_titles=[row['title'] for row in rows],duration=sum(float(row['duration']) for row in rows) if all(row['duration'] and row['duration']>0 for row in rows) else None)
         outcomes = manager.search(order,kind,local)
         with lock:
             now = time.monotonic()
@@ -427,7 +427,7 @@ def batch_router(store,manager=None):
             for name,result in outcomes:
                 if name in ('Discogs','TheAudioDB','iTunes') and result.state=='review':
                     for hit in result.value:
-                        previews[(release,kind,name,hit['external_id'])]=(now+300,rows[0])
+                        previews[(release,kind,name,hit['external_id'])]=(now+300,rows)
             while len(previews)>500:
                 previews.pop(next(iter(previews)))
         sources=[]
@@ -435,7 +435,8 @@ def batch_router(store,manager=None):
             hits=[]
             if result.state=='review':
                 hits=[dict(hit,**score_candidate(kind,local,hit)) for hit in result.value if isinstance(hit,dict)]
-                hits.sort(key=lambda hit:(hit.get('score') is not None,hit.get('score') or 0),reverse=True)
+                priority={'strong':4,'review':3,'insufficient':2,'weak':1,'conflict':0}
+                hits.sort(key=lambda hit:(priority.get(hit.get('confidence'),0),hit.get('score') or 0,hit.get('coverage') or 0),reverse=True)
             sources.append(dict(provider=name,state=result.state,retry=result.retry,candidates=hits))
         return JSONResponse({'sources':sources},headers={'Cache-Control':'no-store'})
 
