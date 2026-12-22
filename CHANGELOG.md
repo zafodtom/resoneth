@@ -6,7 +6,8 @@
 - Studio shows provider configuration and offers connection tests with fixed non-library queries. API tests return status only; credentials remain in private Core environment configuration. Provider priority editing is still open.
 - Integration coverage verifies iTunes provider checks without secret disclosure, candidate confirmation, confirmed-ID display, attribution, omitted artwork and non-persistence.
 - Communication diagnostics persist a bounded privacy-safe history across Core restarts; Studio shows the latest 250 entries and can clear the persisted log.
-- Studio can set separate candidate-provider priorities for artists, albums and releases. The setting affects manual lookup order only; MusicBrainz automatic confirmation rules stay unchanged. Full EXT-01–09 verification and owner acceptance remain in progress.
+- Studio can set separate candidate-provider priorities for artists, albums and releases. The setting affects manual lookup order only; MusicBrainz automatic confirmation rules stay unchanged.
+- Provider candidates show an evidence-weighted score, coverage and matching/conflicting fields. Missing evidence is excluded from scoring and all alternative IDs still require manual confirmation. Full EXT-01–09 verification and owner acceptance remain in progress.
 
 ## 0.9.0-alpha.6 · Web a diagnostika / Web and diagnostics
 
