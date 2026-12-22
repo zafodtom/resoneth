@@ -315,6 +315,15 @@ def batch_router(store,manager=None):
             configuration='environment' if name in ('Discogs','TheAudioDB') else 'built-in')
             for name in ('MusicBrainz','Discogs','TheAudioDB')]}
 
+    @api.get('/completeness')
+    def provider_completeness():
+        rows=store.all("""SELECT provider,count(*) total,
+            sum(CASE WHEN state='ready' THEN 1 ELSE 0 END) ready,
+            sum(CASE WHEN state='missing' THEN 1 ELSE 0 END) missing,
+            sum(CASE WHEN state='failed' THEN 1 ELSE 0 END) failed
+            FROM external_fields GROUP BY provider ORDER BY provider""")
+        return {'providers':rows}
+
     @api.post('/providers/{provider}/test')
     def test_provider(provider:str):
         if provider not in ('MusicBrainz','Discogs','TheAudioDB'):
