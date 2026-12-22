@@ -32,7 +32,7 @@ export function Communication(){
   const failed=(e:Entry)=>!["OK","Přesměrování"].includes(e.outcome);
   const visible=rows.filter(e=>(!service||e.service===service)&&(!errors||failed(e)));
   return <>
-    <p className="muted">Posledních 250 událostí od spuštění Core. Obnova po 3 s. Bez názvů skladeb, adres a obsahu odpovědí. Kontrola sama neposílá žádné dotazy poskytovatelům.</p>
+    <p className="muted">Posledních 250 událostí; Core uchovává nejvýše 1 000 záznamů i po restartu. Obnova po 3 s. Bez názvů skladeb, adres a obsahu odpovědí. Kontrola sama neposílá žádné dotazy poskytovatelům.</p>
     <div className="service-grid">{services.map(s=>{
       const last=rows.find(e=>e.service===s),ok=rows.find(e=>e.service===s&&e.outcome==="OK"),bad=rows.find(e=>e.service===s&&failed(e));
       return <button key={s} aria-pressed={service===s} onClick={()=>choose(service===s?"":s)}><b>{s}</b>
@@ -43,7 +43,7 @@ export function Communication(){
       <label><input type="checkbox" checked={errors} onChange={e=>filter(e.target.checked)}/> Jen potíže</label>
       <button onClick={()=>freeze(frozen?null:value)}>{frozen?"Živý přehled":"Pozastavit zobrazení"}</button>
       <Copy data={visible}/>
-      <button onClick={async()=>{if(!confirm("Vymazat dočasný protokol pro všechny klienty?"))return;
+      <button onClick={async()=>{if(!confirm("Vymazat uložený protokol komunikace?"))return;
         try{await api("/system/communication","DELETE");accept([]);freeze(null);refresh(n=>n+1);}catch(e){say(String(e));}}}>Vymazat protokol</button>
     </div>
     {(error||msg)&&<p role="alert">{error||msg}</p>}
