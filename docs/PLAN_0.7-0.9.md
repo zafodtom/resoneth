@@ -145,3 +145,7 @@ Vývoj na dev po 313115e. Odhad implementace před CI podle jednotlivých oblast
 - Omezení HTTP jsou v paměti procesu. V SQLite se nadále ukládají termíny odložených detailů a pozice dávky. Obnova používá poslední zpracovaný klíč. Nové údaje před touto pozicí zpracuje následná dávka.
 - TheAudioDB documents 30 free requests/minute at https://www.theaudiodb.com/free_music_api and MusicBrainz documents one request/second at https://musicbrainz.org/doc/Web_Service. Core uses a two-second minimum interval for both. These rate checks do not establish redistribution rights.
 - The current service status and scoped batch operations are independent of Studio layout. Future [S06 comparisons](UI_NEXT_S01-S09.md) can reuse these operations. No E01–E06 UI implementation started.
+
+#### EXT-01–09 · provozní nastavení a vyhodnocení / service controls and evidence
+
+[Service setup](EXTERNAL_SERVICES.md) records provider-specific limits, source references and retention boundaries. [Acceptance](ACCEPTANCE_0.7-0.9.md) maps the 14 practical checks to existing evidence and open tests. Optional service settings persist in SQLite. Credentials remain server-side. The coverage API separates link counts from per-field states. Confirmed-ID text requests run concurrently. Artist discography previews use a bounded, ordered fallback and discard results after identity changes. The UI concept remains a separate approved direction. Live credentials, physical playback and NAS-scale verification remain open.

@@ -769,6 +769,98 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(summary,[dict(provider='Discogs',total=4,ready=1,missing=1,failed=1)])
             self.assertNotIn('private-entity',str(summary))
 
+    def test_discography_fallback_privacy_and_changed_id(self):
+        from core.metadata_manager import Result
+        with patch.dict('os.environ',{'RESONETH_DISCOGS_TOKEN':'sample','RESONETH_AUDIODB_ENABLED':'1'}):
+            client,url,_=self.discovery_fixture()
+        route=url+'artist/discography'
+        artist=self.store.one('SELECT artist_id FROM identities')['artist_id']
+        with patch('core.metadata_adapters.request_json') as send:
+            self.assertEqual(client.post(route,json={}).json()['sources'],[])
+            send.assert_not_called()
+        for name,key in [('Discogs','11'),('TheAudioDB','22')]:
+            self.store.execute("INSERT INTO external_links VALUES('artist',?,?,?,'manual',1)",(artist,name,key))
+        albums={'album':[{'idArtist':'22','strAlbum':'External album','intYearReleased':'2020'},
+                         {'idArtist':'33','strAlbum':'Wrong artist'}]}
+        with patch('core.metadata_adapters.request_json',side_effect=[Result('temporary',retry=72),albums]):
+            response=client.post(route,json={})
+        self.assertEqual(response.headers['cache-control'],'no-store')
+        rows=response.json()['sources']
+        self.assertEqual([x['state'] for x in rows],['temporary','ready'])
+        self.assertEqual(rows[1]['data']['discography'],'2020 · External album')
+        self.assertEqual(self.store.one("SELECT count(*) n FROM albums")['n'],1)
+        self.assertEqual(self.store.one("SELECT count(*) n FROM articles")['n'],0)
+        field=self.store.one("SELECT * FROM external_fields WHERE field='discography'")
+        self.assertIsNone(field['value'])
+        self.assertEqual(field['expires']-field['updated'],90*86400)
+        manager=client.app.state.metadata_manager
+        manager.next.clear()
+        manager.cooldown.clear()
+        def replace_id(*args,**kwargs):
+            self.store.execute("UPDATE external_links SET external_id='44' WHERE provider='Discogs'")
+            return {'releases':[{'role':'Main','title':'Stale title'}]}
+        with patch('core.metadata_adapters.request_json',side_effect=replace_id):
+            stale=client.post(route,json={})
+        self.assertEqual(stale.status_code,409)
+        self.assertNotIn('Stale title',stale.text)
+
+    def test_discography_filters_and_limits(self):
+        from core.metadata_adapters import musicbrainz,discogs
+        key=uid()
+        records=[{'artist-credit':[{'artist':{'id':key}}],'title':str(i)} for i in range(120)]
+        records.insert(0,{'title':'Other artist','artist-credit':[{'artist':{'id':uid()}}]})
+        with patch('core.providers.request',return_value={'release-groups':records}):
+            result=musicbrainz('discography',dict(external_id=key))
+        self.assertEqual(result.value['discography'].splitlines(),[str(i) for i in range(100)])
+        with patch('core.metadata_adapters.request_json',return_value={'releases':[
+                {'role':'Main','year':2004,'title':'Album'},{'role':'Appearance','title':'Guest'}]}):
+            self.assertEqual(discogs('test')('discography',dict(external_id='123')).value['discography'],'2004 · Album')
+
+    def test_provider_switch_and_field_coverage(self):
+        from core.metadata_adapters import configured_manager
+        client=self.app()
+        root='/api/v1/discovery/'
+        route=root+'providers/iTunes/enabled'
+        self.assertEqual(client.put(route,json={'enabled':'false'}).status_code,422)
+        self.assertEqual(client.put(route,json={'enabled':True,'token':'sample'}).status_code,422)
+        self.assertEqual(client.put(root+'providers/MusicBrainz/enabled',json={'enabled':False}).status_code,422)
+        self.assertEqual(client.put(route,json={'enabled':False}).status_code,200)
+        with patch('core.metadata_adapters.request_json') as send:
+            self.assertEqual(client.post(root+'providers/iTunes/test',json={}).json()['state'],'disabled')
+            self.assertNotIn('iTunes',configured_manager(self.store).adapters)
+            send.assert_not_called()
+        self.assertEqual(client.put(route,json={'enabled':True}).status_code,200)
+        self.assertIn('iTunes',configured_manager(self.store).adapters)
+        self.store.execute("INSERT INTO external_links VALUES('album','private-entity','iTunes','123','manual',1)")
+        self.store.execute("INSERT INTO external_fields VALUES('album','private-entity','iTunes','name','und','ready','private-data',1,2)")
+        summary=client.get(root+'coverage')
+        self.assertNotIn('private',summary.text)
+        self.assertEqual(summary.json()['fields'][0]['stale'],1)
+        self.assertEqual(summary.json()['links'][0]['manual'],1)
+
+    def test_server_secret_file_and_auth_recovery(self):
+        from core.metadata_adapters import discogs_token
+        from core.metadata_manager import Result
+        path=self.music/'sample.key'
+        with patch.dict('os.environ',{'RESONETH_DISCOGS_TOKEN_FILE':str(path),'RESONETH_DISCOGS_TOKEN':'fallback'}):
+            self.assertEqual(discogs_token(),'')
+            path.write_text('broken\nheader')
+            self.assertEqual(discogs_token(),'')
+            path.write_text('test-only\n')
+            client=self.app()
+            manager=client.app.state.metadata_manager
+            route='/api/v1/discovery/providers/Discogs/test'
+            with patch('core.metadata_adapters.request_json',side_effect=[Result('auth'),{'id':1}]) as send:
+                self.assertEqual(client.post(route,json={}).json()['state'],'auth')
+                self.assertEqual(manager.attempt('Discogs','detail',{}).state,'disabled')
+                manager.next.clear()
+                response=client.post(route,json={})
+                self.assertEqual(response.json()['state'],'ready')
+                self.assertNotIn('Discogs',manager.disabled)
+                self.assertEqual(send.call_count,2)
+                self.assertNotIn('test-only',response.text)
+                self.assertNotIn('test-only',client.get('/api/v1/discovery/providers').text)
+
     def test_provider_order_is_persisted_and_used_for_candidates(self):
         client,_url,_=self.discovery_fixture()
         default=['Discogs','MusicBrainz','iTunes']
@@ -853,7 +945,12 @@ class StudioTests(unittest.TestCase):
                 {'resultCount':1,'results':[{'wrapperType':'artist','artistId':789,'artistName':'Band',
                     'primaryGenreName':'Rock','artistLinkUrl':'https://music.apple.com/artist/789'}]}
             ]
-            with patch('core.metadata_adapters.request_json',side_effect=bodies) as request:
+            from threading import Barrier
+            barrier=Barrier(3,timeout=4)
+            def parallel(service,*args,**kwargs):
+                barrier.wait()
+                return bodies[['Discogs','TheAudioDB','iTunes'].index(service)]
+            with patch('core.metadata_adapters.request_json',side_effect=parallel) as request:
                 response=c.post(url+'artist/external',json={})
             self.assertEqual(response.status_code,200)
             self.assertEqual(response.headers['cache-control'],'no-store')

@@ -17,6 +17,7 @@ class MetadataManager:
 
     def __init__(self, adapters, rates, clock=monotonic, cache_ttl=None, cache_size=128, parallel_search=False):
         self.parallel_search = parallel_search
+        self.configured = dict(adapters)
         self.adapters = dict(adapters)
         self.rates = dict(rates)
         if any(self.rates.get(name, 0) <= 0 for name in self.adapters):
@@ -33,8 +34,34 @@ class MetadataManager:
         self.cache_ttl = dict(cache_ttl or {})
         self.cache_size = max(0, min(1024, cache_size))
 
+    def set_enabled(self, store, name, enabled):
+        """Switch configured optional services only, without exposing credentials."""
+        with self.lock:
+            if name in self.active:
+                return False
+            if name not in self.configured or name not in ('Discogs','TheAudioDB','iTunes'):
+                raise ValueError('Unknown optional provider')
+            key='provider-disabled:'+name
+            if enabled:
+                store.execute("DELETE FROM settings WHERE key=?",(key,))
+            else:
+                store.execute("INSERT OR REPLACE INTO settings VALUES(?,'1')",(key,))
+            selected=set(self.adapters)
+            if enabled:
+                selected.add(name)
+            else:
+                selected.discard(name)
+            self.adapters={k:v for k,v in self.configured.items() if k in selected}
+            for entry in list(self.cache):
+                if entry[0]==name:
+                    self.cache.pop(entry)
+            return True
+
     def attempt(self, name, operation, query, background=False):
         with self.lock:
+            adapter=self.adapters.get(name)
+            if not adapter or (name in self.disabled and operation!='test'):
+                return Result('disabled')
             now = self.clock()
             key = (name, operation, json.dumps(query, sort_keys=True))
             cached = self.cache.get(key)
@@ -42,8 +69,6 @@ class MetadataManager:
                 self.cache.move_to_end(key)
                 return cached[1]
             self.cache.pop(key, None)
-            if name in self.disabled:
-                return Result('disabled')
             wait = max(self.next.get(name, 0), self.cooldown.get(name, 0)) - now
             if background:
                 wait=max(wait,self.manual_until.get(name,0)-now)
@@ -56,7 +81,7 @@ class MetadataManager:
             self.active.add(name)
             self.next[name] = now + 60 / self.rates[name]
         try:
-            result = self.adapters[name](operation, query)
+            result = adapter(operation, query)
             if not isinstance(result, Result) or result.state not in (
                     'ready', 'missing', 'review', 'temporary', 'invalid', 'auth', 'waiting'):
                 result = Result('invalid')
@@ -82,6 +107,8 @@ class MetadataManager:
             if result.state == 'auth':
                 self.disabled.add(name)
             else:
+                if operation=='test' and result.state=='ready':
+                    self.disabled.discard(name)
                 self.failures.pop(name, None)
                 self.cooldown.pop(name, None)
                 ttl = self.cache_ttl.get(name, 0)

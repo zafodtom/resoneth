@@ -6,7 +6,7 @@ type Job={scope?:string;recheck?:boolean;flagged_total?:number;flagged?:{artist:
   total:number;items:{hits:number;id:string;track:string;title:string;artist:string}[]};
 
 type SourceResult={provider:string;state:string;retry:number;candidates:{tracks?:string[];seconds?:(number|null)[];credit?:string;catalog_number?:string;release_type?:string;count?:number;name:string;detail?:string;year?:string;external_id?:string;mbid?:string;score?:number|null;coverage?:number;matches:string[];conflicts:string[];confidence?:string;hard_conflicts?:string[]}[]};
-type Provider={name:string;enabled:boolean;configuration:string};
+type Provider={name:string;configured:boolean;enabled:boolean;configuration:string};
 type Completeness={provider:string;total:number;ready:number;missing:number;failed:number};
 type Probe={provider:string;state:string;retry:number};
 type EntityKind='artist'|'album'|'release';
@@ -15,6 +15,11 @@ const providerStates:Record<string,string>={ready:"Dostupný",waiting:"Čeká na
 function ProviderCandidates({release,onConfirmed}:{release:string;onConfirmed:()=>void}){
   const [kind,setKind]=useState("release"),[sources,setSources]=useState<SourceResult[]>([]),
     [busy,setBusy]=useState(false),[error,setError]=useState("");
+  useEffect(()=>{
+    if(!sources.length)return;
+    const timer=window.setTimeout(()=>{setSources([]);setError("Platnost návrhů vypršela. Obnovte hledání.");},300000);
+    return ()=>window.clearTimeout(timer);
+  },[sources]);
   async function search(){
     setBusy(true);setError("");setSources([]);
     try{const result=await api<{sources:SourceResult[]}>("/discovery/candidates/"+encodeURIComponent(release)+"/"+kind);setSources(result.sources);}
@@ -77,6 +82,45 @@ function ProviderCandidates({release,onConfirmed}:{release:string;onConfirmed:()
   </section>;
 }
 
+type Coverage={
+  links:{kind:string;provider:string;manual:number;automatic:number;legacy:number;rejected:number}[];
+  fields:{kind:string;provider:string;field:string;total:number;ready:number;missing:number;failed:number;pending:number;review:number;stale:number}[];
+};
+const labels:Record<string,string>={...entityLabels,track:"Skladba",name:"Název",biography:"Životopis",origin:"Původ",activity:"Aktivita",genre:"Žánr",genres:"Žánry",style:"Styl",styles:"Styly",members:"Členové",realname:"Vlastní jméno",date:"Datum",credits:"Autoři",label:"Vydavatelství",history:"Historie",listing:"Seznam skladeb",track_count:"Počet skladeb",identity:"Identita",article:"Článek",independent_article:"Článek přes Wikidata",portrait:"Fotografie",cover:"Obal",detail:"Detail",verification:"Ověření ID",automatic_check:"Kontrola propojení"};
+function CoverageReport({revision}:{revision:number}){
+  const [open,show]=useState(false),[filter,choose]=useState(""),[version,refresh]=useState(0);
+  const [data,set]=useState<Coverage>(),[error,say]=useState("");
+  useEffect(()=>{
+    if(!open)return;
+    let live=true;
+    say("");
+    api<Coverage>("/discovery/coverage").then(r=>{if(live)set(r);}).catch(e=>{if(live)say(String(e));});
+    return ()=>{live=false;};
+  },[open,revision,version]);
+  const links=data?.links.filter(row=>!filter||row.provider===filter)??[];
+  const fields=data?.fields.filter(row=>!filter||row.provider===filter)??[];
+  return <details onToggle={e=>show(e.currentTarget.open)}>
+    <summary>Úplnost údajů a propojení</summary>
+    {error&&<p role="alert">{error}</p>}
+    {data&&<>
+      <div className="s-tools"><select value={filter} aria-label="Zdroj údajů" onChange={e=>choose(e.target.value)}>
+        <option value="">Všechny zdroje</option>
+        {[...new Set([...data.links,...data.fields].map(r=>r.provider))].sort().map(p=><option key={p}>{p}</option>)}
+      </select><button onClick={()=>refresh(x=>x+1)}>Aktualizovat počty</button></div>
+      <h4>Propojení</h4>
+      {links.length?<div className="data-wrap"><table className="data-grid"><thead><tr>{["Zdroj","Typ","Ruční","Automatická","Původní","Odmítnutá"].map(x=><th key={x}>{x}</th>)}</tr></thead>
+        <tbody>{links.map(r=><tr key={r.kind+r.provider}><td>{r.provider}</td><td>{labels[r.kind]||r.kind}</td><td>{r.manual}</td><td>{r.automatic}</td><td>{r.legacy}</td><td>{r.rejected}</td></tr>)}</tbody>
+      </table></div>:<p>Zatím bez propojení.</p>}
+      <h4>Údaje podle jednotlivých polí</h4>
+      <p className="muted">Procenta vycházejí z evidovaných výsledků pro dané pole. Po vypršení platnosti se údaj do úplnosti nezapočítává.</p>
+      {fields.length?<div className="data-wrap"><table className="data-grid"><thead><tr>{["Zdroj","Typ","Pole","Aktuální","Podíl","Po platnosti","Chybí","Čeká","Chyby","K revizi"].map(x=><th key={x}>{x}</th>)}</tr></thead>
+        <tbody>{fields.map(r=><tr key={r.kind+r.provider+r.field}><td>{r.provider}</td><td>{labels[r.kind]||r.kind}</td><td>{labels[r.field]||r.field}</td>
+          <td>{r.ready-r.stale} / {r.total}</td><td>{Math.round(100*(r.ready-r.stale)/r.total)} %</td><td>{r.stale}</td><td>{r.missing}</td><td>{r.pending}</td><td>{r.failed}</td><td>{r.review}</td></tr>)}</tbody>
+      </table></div>:<p>Zatím bez výsledků.</p>}
+    </>}
+  </details>;
+}
+
 export function Discovery(){
   const [job,set]=useState<Job>(),[offset,page]=useState(0),[message,say]=useState(""),
     [revision,refresh]=useState(0),[busy,wait]=useState(false),[automatic,enable]=useState(false);
@@ -107,6 +151,15 @@ export function Discovery(){
     catch(e){say(String(e));}finally{wait(false);}
   }
   const done=job?.linked!=null?job.linked+job.review+job.skipped:0;
+  async function toggleProvider(provider:Provider){
+    setTesting(provider.name);
+    try{
+      const data=await api<{providers:Provider[]}>("/discovery/providers/"+encodeURIComponent(provider.name)+"/enabled","PUT",{enabled:!provider.enabled});
+      setProviders(data.providers);
+      setProbes(current=>{const next={...current};delete next[provider.name];return next;});
+      select("");refresh(x=>x+1);
+    }catch(e){say(String(e));}finally{setTesting("");}
+  }
   async function probe(provider:string){
     setTesting(provider);
     try{const r=await api<Probe>("/discovery/providers/"+encodeURIComponent(provider)+"/test","POST");setProbes(current=>({...current,[provider]:r}));}
@@ -131,15 +184,17 @@ export function Discovery(){
       <h3>Nastavení poskytovatelů</h3>
       <p className="muted">Přístupové údaje zůstávají v konfiguraci Core. Test odešle pouze pevný kontrolní dotaz, ne údaje z knihovny.</p>
       {providers.map(provider=><div className="provider-setting" key={provider.name}>
-        <strong>{provider.name}</strong><span>{provider.enabled?"Zapnuto":"Vypnuto"} · konfigurace Core</span>
+        <strong>{provider.name}</strong><span>{!provider.configured?"Chybí konfigurace Core":provider.enabled?"Zapnuto":"Vypnuto"}</span>
+        {provider.configured&&provider.name!=="MusicBrainz"&&<button disabled={busy||job?.active||!!testing} onClick={()=>void toggleProvider(provider)}>{provider.enabled?"Vypnout":"Zapnout"} {provider.name}</button>}
         <span>{probes[provider.name]?providerStates[probes[provider.name].state]||probes[provider.name].state:"Netestováno"}</span>
-        <button disabled={!provider.enabled||testing!==""} onClick={()=>void probe(provider.name)}>{testing===provider.name?"Testuji…":"Otestovat"}</button>
+        <button disabled={!provider.enabled||testing!==""} onClick={()=>void probe(provider.name)}>{testing===provider.name?"Pracuji…":"Otestovat"}</button>
         {completeness.find(item=>item.provider===provider.name)&&<small className="provider-completeness">
           Evidence · {completeness.find(item=>item.provider===provider.name)?.ready||0} úplných · {completeness.find(item=>item.provider===provider.name)?.missing||0} chybí · {completeness.find(item=>item.provider===provider.name)?.failed||0} chyb
         </small>}
       </div>)}
       <div className="data-wrap"><table className="data-grid"><thead><tr><th>Poskytovatel</th><th>Aktuální stav</th><th>Selhání</th><th>Čekání</th></tr></thead><tbody>{liveProviders.map(p=><tr key={p.provider}><td>{p.provider}</td><td>{p.disabled?"Chyba autentizace":p.active?"Pracuje":p.retry>0?"Čeká":"Připraven"}</td><td>{p.failures}</td><td>{Math.ceil(p.retry)} s</td></tr>)}</tbody></table></div>
       {deferred&&<p>Odložené: {deferred.pending} · chyby: {deferred.failed} · vyčerpané pokusy: {deferred.exhausted} <button disabled={job?.active||busy} onClick={async()=>{try{await api('/discovery/deferred-reset','POST');refresh(x=>x+1);}catch(e){say(String(e));}}}>Obnovit pokusy</button></p>}
+      <CoverageReport revision={revision+(job?.active?1:0)}/>
       <div className="provider-order">
         <label>Pořadí kandidátů pro <select value={orderKind} onChange={e=>setOrderKind(e.target.value as EntityKind)}>
           {Object.entries(entityLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}

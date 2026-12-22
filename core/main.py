@@ -67,7 +67,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
     players=Players(store)
     app=FastAPI(title="Resoneth Core",version=APP_VERSION)
     from .metadata_adapters import configured_manager
-    metadata_manager=configured_manager()
+    metadata_manager=configured_manager(store)
     app.include_router(studio_router(store))
     from .management import router as management_router
     app.include_router(management_router(store))

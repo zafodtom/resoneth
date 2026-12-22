@@ -30,9 +30,20 @@ function Page({track,elapsed,edit,kind,onMatched,reload}:Props&{kind:Kind}){
   const merged=Object.assign({},...(result?.rows||[]).slice().reverse().map(r=>r.data)) as Data;
   const [remote,setRemote]=useState(""),[hits,list]=useState<Hit[]>([]),[external,setExternal]=useState<ExternalSource[]>([]);
   const [wikiHits,setWikiHits]=useState<{id:string;name:string;description:string;language:string}[]>([]);
+  useEffect(()=>{
+    if(!external.length)return;
+    const timer=window.setTimeout(()=>setExternal([]),300000);
+    return ()=>window.clearTimeout(timer);
+  },[external]);
+  useEffect(()=>{
+    if(!result?.cached_fields?.length)return;
+    const delay=Math.min(...result.cached_fields.map(f=>f.expires*1000))-Date.now();
+    const timer=window.setTimeout(()=>set(old=>old?{...old,cached_fields:old.cached_fields?.filter(f=>f.expires*1000>Date.now())}:old),Math.max(1,delay+10));
+    return ()=>window.clearTimeout(timer);
+  },[result]);
   const text=merged.lyrics||result?.lyrics?.text||remote;
   const credit=result?.credit;
-  async function load(action:"lyrics"|"search"|"enrich"|"external"){
+  async function load(action:"lyrics"|"search"|"enrich"|"external"|"discography"){
     wait(true);say("");
     try{
       if(action==="lyrics"){
@@ -42,9 +53,10 @@ function Page({track,elapsed,edit,kind,onMatched,reload}:Props&{kind:Kind}){
         preview(undefined);list([]);
         const r=await api<Hit[]>(url+"/search","POST");
         list(r);if(!r.length)say("Žádná shoda. Můžete zadat ID ručně.");
-      }else if(action==="external"){
-        const r=await api<{sources:ExternalSource[]}>(url+"/external","POST");
-        setExternal(r.sources);if(!r.sources.length)say("Pro tento záznam nejsou potvrzená externí ID.");
+      }else if(action==="external"||action==="discography"){
+        setExternal([]);
+        const r=await api<{sources:ExternalSource[]}>(url+"/"+action,"POST");
+        setExternal(r.sources);if(!r.sources.length)say("Chybí potvrzené ID podporovaného a zapnutého zdroje.");
       }else{
         const r=await api<{message:string}>(url+"/enrich","POST");
         set(await api<Result>(url));say(r.message);
@@ -59,7 +71,7 @@ function Page({track,elapsed,edit,kind,onMatched,reload}:Props&{kind:Kind}){
       if(match){
         const r=await api<{data:Data;confirm:number}>(url+"/match","POST",{mbid:selected,confirm:selected===mbid?choice?.confirm||0:0});
         if(!choice||selected!==mbid){id(selected);preview(r);return;}
-        preview(undefined);list([]);
+        preview(undefined);list([]);setExternal([]);
       }else await api(url,"PUT",{language:lang,data,revision:local(result)?.updated||0});
       set(await api<Result>(url));say("Uloženo");if(match)onMatched?.();
     }catch(e){say(e instanceof Error?e.message:String(e));preview(undefined);}finally{wait(false);}
@@ -83,16 +95,19 @@ function Page({track,elapsed,edit,kind,onMatched,reload}:Props&{kind:Kind}){
       <section key={k}><b>{labels[k]||k}</b><p style={{whiteSpace:"pre-wrap"}}>{v.slice(0,420)}</p>
       {v.length>420&&<details><summary>Číst dál</summary><p style={{whiteSpace:"pre-wrap"}}>{v.slice(420)}</p></details>}</section>)}
     {result?.cached_fields?.filter(f=>!merged[f.field]&&f.expires>Date.now()/1000).map(f=><section key={f.provider+f.field}><b>{labels[f.field]||f.field}</b><p style={{whiteSpace:"pre-wrap"}}>{f.value}</p><p className="muted">Discogs · {new Date(f.updated*1000).toLocaleString("cs")} · <a href={"https://www.discogs.com/"+(kind==="album"?"master":"release")+"/"+(result.external_ids?.find(x=>x.provider==="Discogs")?.external_id||"")} target="_blank" rel="noreferrer">Data provided by Discogs</a></p></section>)}
-    {result&&kind!=="track"&&!!result.external_ids?.length&&<section>
+    {result&&kind!=="track"&&(!!result.external_ids?.length||(kind==="artist"&&merged.mbid))&&<section>
       <b>Potvrzená externí ID</b>
-      <p className="muted">{result.external_ids.map(x=>x.provider+" · "+x.external_id).join(" · ")}</p>
-      <button disabled={busy} onClick={()=>load("external")}>Načíst údaje podle potvrzených ID</button>
+      <p className="muted">{(result.external_ids||[]).map(x=>x.provider+" · "+x.external_id).join(" · ")}</p>
+      {result.external_ids?.some(x=>x.provider!=="Wikidata")&&<button disabled={busy} onClick={()=>load("external")}>Načíst údaje podle potvrzených ID</button>}
+      {kind==="artist"&&(merged.mbid||result.external_ids?.some(x=>["Discogs","TheAudioDB"].includes(x.provider)))&&
+        <button disabled={busy} onClick={()=>load("discography")}>Externí diskografie · až 100 záznamů</button>}
       {external.map((source,i)=><div key={source.provider+source.external_id+i} className="external-preview">
         <h3>{source.provider} · {source.state==="ready"?"načteno":source.state}</h3>
+        {source.data?.discography&&<p>Výběr ze zdroje může být neúplný. Alba se do knihovny nepřidají.</p>}
         {source.data&&Object.entries(source.data).map(([key,value])=><section key={key}>
           <b>{labels[key]||key}</b><p style={{whiteSpace:"pre-wrap"}}>{value.slice(0,12000)}</p></section>)}
-        {source.url&&<p className="muted"><a href={source.url} target="_blank" rel="noreferrer">Zdroj a úplný záznam u poskytovatele</a>
-          {" · údaje se zobrazují pouze do zavření detailu a nepřepisují ruční ani uložené údaje"}</p>}
+        {source.url&&<p className="muted"><a href={source.url} target="_blank" rel="noreferrer">{source.provider==="Discogs"?"Data provided by Discogs.":"Zdroj a úplný záznam u poskytovatele"}</a>
+          {" · údaje se zobrazují nejvýše pět minut a nepřepisují ruční ani uložené údaje"}</p>}
       </div>)}
     </section>}
     {result&&kind==="track"&&!text&&<><p className="muted">Na vyžádání odešle Core do LRCLIB název skladby, interpreta, album a délku. Text zůstane jen v otevřeném detailu.</p>

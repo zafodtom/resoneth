@@ -9,7 +9,7 @@ from fastapi import BackgroundTasks, APIRouter, HTTPException, Response
 from fastapi.responses import JSONResponse
 from protocol.messages import media_path
 from .providers import request, search, lyrics
-from .discovery import external, image_key, clear_extra, enrich, enrich_wikidata, REVIEW, purge_expired_external_values
+from .discovery import record_field, external, image_key, clear_extra, enrich, enrich_wikidata, REVIEW, purge_expired_external_values
 from .metadata_adapters import configured_manager
 from .models import Model
 from .catalog import identity, key as name_key
@@ -99,7 +99,7 @@ class Match(Model):
 
 def router(store,music,manager=None):
     api=APIRouter(prefix='/api/v1/info')
-    manager=manager or configured_manager()
+    manager=manager or configured_manager(store)
 
     @api.get('/resolve')
     def resolve(kind:Literal['artist','album','release'],value:str):
@@ -174,6 +174,50 @@ def router(store,music,manager=None):
         entity,_=context(track,kind)
         return {'message':enrich(store,kind,entity)}
 
+    @api.post('/{track}/artist/discography')
+    def artist_discography(track:str):
+        entity,_=context(track,'artist')
+        def identities(c):
+            ids={r['provider']:r['external_id'] for r in c.execute("""SELECT provider,external_id
+                FROM external_links WHERE kind='artist' AND entity=? AND state IN ('manual','automatic')
+                AND provider IN ('Discogs','TheAudioDB')""",(entity,))}
+            row=c.execute("SELECT data FROM articles WHERE kind='artist' AND entity=? AND source='MusicBrainz'",(entity,)).fetchone()
+            if row:
+                ids['MusicBrainz']=json.loads(row[0])['mbid']
+            return ids
+        with store.connect() as c:
+            ids=identities(c)
+        bases={'Discogs':'https://www.discogs.com/artist/','MusicBrainz':'https://musicbrainz.org/artist/',
+               'TheAudioDB':'https://www.theaudiodb.com/artist/'}
+        sources=[]
+        for provider,base in bases.items():
+            key=ids.get(provider)
+            if not key or provider not in manager.adapters:
+                continue
+            if provider=='MusicBrainz':
+                try:
+                    if str(UUID(key))!=key:
+                        continue
+                except (ValueError,TypeError,AttributeError):
+                    continue
+            elif not key.isascii() or not key.isdigit():
+                continue
+            result=manager.attempt(provider,'discography',dict(kind='artist',external_id=key))
+            if context(track,'artist')[0]!=entity:
+                raise HTTPException(409,'Výběr se změnil.')
+            with store.connect() as c:
+                c.execute('BEGIN IMMEDIATE')
+                if identities(c)!=ids:
+                    raise HTTPException(409,'Propojení se změnilo. Obnovte detail.')
+                if result.state in ('ready','missing'):
+                    record_field(c,'artist',entity,provider,'discography',result.state)
+            entry=dict(provider=provider,external_id=key,state=result.state,url=base+key,retry=result.retry)
+            sources.append(entry)
+            if result.state=='ready':
+                entry['data']=result.value
+                break
+        return JSONResponse({'sources':sources},headers={'Cache-Control':'no-store'})
+
     @api.post('/{track}/{kind}/external')
     def external_details(track:str,kind:Literal['artist','album','release']):
         entity,_=context(track,kind)
@@ -186,16 +230,25 @@ def router(store,music,manager=None):
             ('TheAudioDB','artist'):'artist',('TheAudioDB','album'):'album',('TheAudioDB','release'):'album',
             ('iTunes','artist'):'lookup',('iTunes','album'):'lookup',('iTunes','release'):'lookup'
         }
+        requests=[(link['provider'],'detail',dict(kind=kind,external_id=link['external_id']))
+                  for link in links if link['provider'] in manager.adapters
+                  and link['external_id'].isascii() and link['external_id'].isdigit()]
+        responses=iter(manager.independent(requests))
+        requested={(name,query['external_id']) for name,_,query in requests}
+        if context(track,kind)[0]!=entity:
+            raise HTTPException(409,'Výběr se změnil. Obnovte detail.')
         for link in links:
             provider=link['provider']; external_id=link['external_id']
-            if provider in ('Discogs','iTunes') and (not external_id.isascii() or not external_id.isdigit()):
+            if not external_id.isascii() or not external_id.isdigit():
                 sources.append(dict(provider=provider,external_id=external_id,state='invalid'))
                 continue
             url=('https://www.discogs.com/'+endpoints[(provider,kind)]+'/'+external_id if provider=='Discogs' else 'https://www.theaudiodb.com/'+endpoints[(provider,kind)]+'/'+external_id if provider=='TheAudioDB' else 'https://itunes.apple.com/lookup?id='+external_id)
-            if provider not in manager.adapters:
+            if (provider,external_id) not in requested:
                 sources.append(dict(provider=provider,external_id=external_id,state='disabled',url=url))
                 continue
-            result=manager.attempt(provider,'detail',dict(kind=kind,external_id=external_id))
+            _,result=next(responses)
+            if not store.one("SELECT 1 FROM external_links WHERE kind=? AND entity=? AND provider=? AND external_id=? AND state IN ('manual','automatic')",(kind,entity,provider,external_id)):
+                continue
             entry=dict(provider=provider,external_id=external_id,state=result.state,url=url,retry=result.retry)
             if result.state=='ready' and isinstance(result.value,dict):
                 entry['data']=result.value

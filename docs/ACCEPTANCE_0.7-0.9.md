@@ -2,6 +2,29 @@
 
 **0.9.0-alpha.7 · Core a web na dev** · [Schválený rozsah / scope](PLAN_0.7-0.9.md). Schéma 5 a protokol 1. Akceptace na NAS čeká na uživatele.
 
+## Alpha.7 · závěrečná kontrola vývojové dávky / development checks
+
+Výchozí 069cdf4 prošel [Checks #347](https://github.com/zafodtom/resoneth/actions/runs/51191035681) se 165 Python testy a 6 JS testy a [Windows #96](https://github.com/zafodtom/resoneth/actions/runs/51191035683). Nové změny prošly 109 lokálně dostupnými testy. Výsledky Actions se vztahují pouze k příslušnému commitu.
+
+| AC-EXT | Evidence in development | Remaining field check |
+|---|---|---|
+| 01 | Schema migration, legacy links and snapshots | Restore isolated NAS snapshot |
+| 02 | Player and queue regressions | Playback during live indexing |
+| 03 | Mocked authentication, secret file precedence, recovery | Real operator credentials |
+| 04 | Synthetic artist, album and track fixtures | Known reference albums |
+| 05 | Contradictory catalog number, timing and order | Similar pressings and multi-disc editions |
+| 06 | Ordered source fallback and identity guard | Real provider outage |
+| 07 | Concurrent detail requests and shared retry windows | Concurrent services during playback |
+| 08 | Missing, expired and pending field states | Inspect field counts for known records |
+| 09 | Repeated incremental selection | Measure second pass on NAS |
+| 10 | Persisted settings, cursor and reopened database | Interrupt and restart Core |
+| 11 | Manual articles and rejected links survive re-evaluation | Verify personal notes |
+| 12 | Secret and header filtering tests | Inspect actual sanitized export locally |
+| 13 | Paged synthetic selection, scope and persisted retries | Full library batch |
+| 14 | Local selection timing below | NAS CPU, memory, audio continuity |
+
+[Konfigurace a provoz služeb / service setup](EXTERNAL_SERVICES.md). Nasazení, ostré API a fyzické přehrávače nejsou součástí tohoto výsledku.
+
 ## Alpha.7 · řízení požadavků a velké dávky / scheduling and batch selection
 
 - Výchozí [0daa760](https://github.com/zafodtom/resoneth/commit/0daa760c3a6ee1d6b23ed46c47dcaceec788f3b0) prošel [Checks #346](https://github.com/zafodtom/resoneth/actions/runs/51189195060) se 160 Python testy, 6 JS testy, sestavením webu a kontrolou Studia v prohlížeči. [Windows #95](https://github.com/zafodtom/resoneth/actions/runs/51189194974) prošlo také.

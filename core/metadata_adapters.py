@@ -6,12 +6,35 @@ from .metadata_manager import Result
 from . import providers, edition_evidence as evidence
 from uuid import UUID
 
+def discography(items,title,year):
+    """Bounded, transient source preview. Never create owned album records."""
+    lines=[]
+    for item in items:
+        name=item.get(title)
+        if not isinstance(name,str) or not name.strip():
+            continue
+        stamp=str(item.get(year) or '')[:4]
+        prefix=stamp+' · ' if stamp.isdigit() and len(stamp)==4 else ''
+        line=prefix+name.strip()[:240]
+        if line not in lines:
+            lines.append(line)
+        if len(lines)==100:
+            break
+    return Result('ready',{'discography':'\n'.join(lines)}) if lines else Result('missing')
+
+
 def musicbrainz(operation, query):
     if operation=='test':
         data=request_json('MusicBrainz','https://musicbrainz.org/ws/2/artist',{'query':'artist:Coldplay','fmt':'json'},operation='Test připojení')
         if isinstance(data,Result): return data
         return Result('ready') if isinstance(data.get('artists'),list) else Result('invalid')
     try:
+        if operation=='discography':
+            key=str(UUID(query['external_id']))
+            data=providers.request('release-group',artist=key,type='album',limit=100,inc='artist-credits')
+            return discography([r for r in data['release-groups'] if any(
+                credit.get('artist',{}).get('id')==key for credit in r.get('artist-credit',[]))],
+                'title','first-release-date')
         if operation=='compare':
             key=str(UUID(query['external_id']))
             data=providers.request('release/'+key,inc='recordings+artist-credits+labels')
@@ -86,6 +109,15 @@ def discogs(token):
             data=request_json('Discogs','https://api.discogs.com/oauth/identity',{}, {'Authorization':'Discogs token='+token},operation='Test připojení')
             if isinstance(data,Result): return data
             return Result('ready') if data.get('id') else Result('invalid')
+        if kind=='discography':
+            key=str(row['external_id'])
+            if not key.isascii() or not key.isdigit():
+                return Result('invalid')
+            data=request_json('Discogs','https://api.discogs.com/artists/'+key+'/releases',
+                              {'per_page':100,'sort':'year','sort_order':'asc'},
+                              {'Authorization':'Discogs token='+token},operation='Diskografie')
+            if isinstance(data,Result): return data
+            return discography([x for x in data['releases'] if x.get('role')=='Main'],'title','year')
         if kind in ('detail','compare'):
             entity=row['kind']; key=str(row['external_id'])
             if entity not in ('artist','album','release') or not key.isascii() or not key.isdigit():
@@ -147,6 +179,15 @@ def discogs(token):
     return search
 
 def audiodb(kind,row):
+    if kind=='discography':
+        key=str(row['external_id'])
+        if not key.isascii() or not key.isdigit():
+            return Result('invalid')
+        data=request_json('TheAudioDB','https://www.theaudiodb.com/api/v1/json/123/album.php',
+                          {'i':key},operation='Diskografie')
+        if isinstance(data,Result): return data
+        return discography([x for x in data['album'] or [] if str(x.get('idArtist'))==key],
+                           'strAlbum','intYearReleased')
     if kind=='test':
         data=request_json('TheAudioDB','https://www.theaudiodb.com/api/v1/json/123/search.php',{'s':'Coldplay'},operation='Test připojení')
         if isinstance(data,Result): return data
@@ -282,16 +323,38 @@ def itunes(operation,row):
     return Result('review',hits) if hits else Result('missing')
 
 
-def configured_manager():
+def discogs_token():
+    import os
+    path=os.environ.get('RESONETH_DISCOGS_TOKEN_FILE','').strip()
+    if path:
+        try:
+            with open(path,'rb') as handle:
+                raw=handle.read(1025)
+            if len(raw)>1024:
+                return ''
+            token=raw.decode('ascii').strip()
+        except (OSError,ValueError):
+            return ''
+    else:
+        token=os.environ.get('RESONETH_DISCOGS_TOKEN','').strip()
+    return token if len(token)<=1024 and all(33<=ord(ch)<=126 for ch in token) else ''
+
+
+def configured_manager(store=None):
     """Secrets supplied by Core environment, never by browser or catalog."""
     import os
     from .metadata_manager import MetadataManager
     adapters = {'MusicBrainz':musicbrainz,'iTunes':itunes}
-    token = os.environ.get('RESONETH_DISCOGS_TOKEN','').strip()
+    token = discogs_token()
     if token:
         adapters['Discogs'] = discogs(token)
     if os.environ.get('RESONETH_AUDIODB_ENABLED') == '1':
         adapters['TheAudioDB'] = audiodb
     rates={name:30 for name in adapters}
     rates['iTunes']=20
-    return MetadataManager(adapters,rates,parallel_search=True)
+    manager=MetadataManager(adapters,rates,parallel_search=True)
+    if store is not None:
+        for name in ('Discogs','TheAudioDB','iTunes'):
+            if store.one("SELECT 1 FROM settings WHERE key=? AND value='1'",('provider-disabled:'+name,)):
+                manager.adapters.pop(name,None)
+    return manager

@@ -1,6 +1,6 @@
 # Current approved roadmap
 
-**dev · 0.9.0-alpha.7** · [approved scope](docs/PLAN_0.7-0.9.md) · [implementation, CI, open limitations and practical checks](docs/ACCEPTANCE_0.7-0.9.md). Trimenor integrated. Stable baseline on main remains 0.6.0. No merge or deployment. Studio nyní porovnává konkrétní vydání, eviduje odmítnutí a umí prověřit automatické vazby. Parallel provider search, per-provider retry batches and scoped enrichment implemented. Open work includes provider policy validation, shared scheduling for legacy transports and live acceptance. Keep [previous Windows gaps](docs/ACCEPTANCE_0.6.md) open.
+**dev · 0.9.0-alpha.7** · [approved scope](docs/PLAN_0.7-0.9.md) · [implementation, CI, open limitations and practical checks](docs/ACCEPTANCE_0.7-0.9.md). Trimenor integrated. Stable baseline on main remains 0.6.0. No merge or deployment. Studio nyní porovnává konkrétní vydání, eviduje odmítnutí a umí prověřit automatické vazby. Parallel provider search, per-provider retry batches and scoped enrichment implemented. Shared transport scheduling, optional source controls, artist discography previews and per-field coverage are implemented. [Provider setup](docs/EXTERNAL_SERVICES.md). Live acceptance remains open. Keep [previous Windows gaps](docs/ACCEPTANCE_0.6.md) open.
 
 ## Future UI concept / budoucí koncepce GUI
 

@@ -201,6 +201,8 @@ def inspect_alternative_fields(store,manager,kind,entity,mode='incremental',only
                 continue
             if c.execute("SELECT 1 FROM external_fields WHERE kind=? AND entity=? AND provider=? AND field='detail' AND updated>?",(kind,entity,provider,started)).fetchone():
                 continue
+            if result.state=='disabled' and provider not in manager.adapters:
+                continue
             if result.state in ('waiting','disabled'):
                 waiting=result.state=='waiting'
                 state='pending' if waiting else 'failed'
@@ -496,7 +498,7 @@ def batch_router(store,manager=None):
     lock = threading.Lock()
     running = False
     interrupted = threading.Event()
-    manager = manager or configured_manager()
+    manager = manager or configured_manager(store)
 
     # Short-lived server-side evidence; never persist third-party search payloads.
     previews = {}
@@ -548,6 +550,8 @@ def batch_router(store,manager=None):
             sources=[]
             for name,result in outcomes:
                 hits=[]
+                if name in manager.configured and name not in manager.adapters:
+                    continue
                 if result.state=='review':
                     for hit in result.value:
                         if not isinstance(hit,dict):
@@ -636,9 +640,36 @@ def batch_router(store,manager=None):
 
     @api.get('/providers')
     def provider_status():
-        return {'providers':[dict(name=name,enabled=name in manager.adapters,
+        return {'providers':[dict(name=name,enabled=name in manager.adapters,configured=name in manager.configured,
             configuration='environment' if name in ('Discogs','TheAudioDB') else 'built-in')
             for name in ('MusicBrainz','Discogs','TheAudioDB','iTunes')]}
+
+    @api.put('/providers/{provider}/enabled')
+    def set_enabled(provider:str,body:dict):
+        if provider not in ('Discogs','TheAudioDB','iTunes') or set(body)!={'enabled'} or type(body['enabled']) is not bool:
+            raise HTTPException(422,'Neplatná služba nebo hodnota.')
+        with lock:
+            if provider not in manager.configured:
+                raise HTTPException(409,'Služba vyžaduje konfiguraci v Core.')
+            if running or not manager.set_enabled(store,provider,body['enabled']):
+                raise HTTPException(409,'Vyčkejte na dokončení požadavku nebo pozastavte dávku.')
+            for key in list(previews):
+                if key[2]==provider:
+                    previews.pop(key,None)
+            return provider_status()
+
+    @api.get('/coverage')
+    def coverage():
+        # Return only counts. Do not send entity identifiers or field values.
+        rows=store.all("""SELECT kind,provider,field,count(*) total,
+            sum(state='ready') ready,sum(state='missing') missing,sum(state='failed') failed,
+            sum(state='pending') pending,sum(state='review') review,
+            sum(CASE WHEN expires<=? AND state='ready' THEN 1 ELSE 0 END) stale
+            FROM external_fields GROUP BY kind,provider,field ORDER BY kind,provider,field""",(time.time(),))
+        links=store.all("""SELECT kind,provider,sum(state='manual') manual,
+            sum(state='automatic') automatic,sum(state='legacy') legacy,sum(state='rejected') rejected
+            FROM external_links GROUP BY kind,provider ORDER BY kind,provider""")
+        return dict(fields=rows,links=links)
 
     default_orders={
         'artist':['MusicBrainz','Discogs','TheAudioDB'],

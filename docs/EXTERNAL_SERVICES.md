@@ -1,0 +1,34 @@
+# Resoneth alpha.7 · externí služby / external services
+
+Core pracuje s originální hudbou pouze pro čtení. Dávku spouští uživatel. Pro prvotní zkoušku použijte malou oddělenou knihovnu a nechte automatické propojení vypnuté. Vyhledání předává zapnutým zdrojům jméno interpreta a název alba. Text skladby se hledá jen na vyžádání.
+
+## Nastavení Core
+
+| Služba | Konfigurace | Omezení v Resonethu |
+|---|---|---|
+| MusicBrainz | Vestavěný zdroj | Nejvýše 30 požadavků/min. Jediný zdroj automatické shody vydání. |
+| Discogs | RESONETH_DISCOGS_TOKEN_FILE nebo RESONETH_DISCOGS_TOKEN | Nejvýše 30 požadavků/min. V aplikaci nejsou potřeba údaje účtu. |
+| TheAudioDB | RESONETH_AUDIODB_ENABLED=1 | Vývojový režim, nejvýše 30 požadavků/min. |
+| iTunes | Vestavěný volitelný zdroj | Nejvýše 20 požadavků/min. Digitální vydání, bez ukázek a obrázků. |
+| Wikidata, Wikipedia, Commons | Podle zvolené operace | Vlastní vazba Wikidata má přednost při načítání článku. |
+| Cover Art Archive | Vydání s potvrzeným MBID | Vyžádaný obal konkrétního vydání. |
+| LRCLIB | Na vyžádání v detailu skladby | Externí text se neukládá jako ruční údaj. |
+
+Pro Discogs připojte do Core samostatný soubor s tokenem pouze ke čtení, například do /run/secrets/discogs_token. V konfiguraci Core nastavte RESONETH_DISCOGS_TOKEN_FILE na tuto cestu. Soubor ponechte mimo repozitář, hudební knihovnu, zálohovanou konfiguraci a sdílený webový adresář. Core jej načte při spuštění. Chybějící nebo vadný soubor službu vypne i v přítomnosti druhé proměnné. Po změně tokenu spusťte Core s novou konfigurací.
+
+V části Studio → Identifikace vydání → Nastavení poskytovatelů lze vypnout a zapnout nakonfigurované volitelné zdroje, otestovat spojení a upravit pořadí vyhledávání. Nastavení se uchová při restartu. Vypnutí zachová potvrzené vazby. Po chybě přihlášení lze zopakovat test. Při probíhajícím požadavku vyčkejte, aktivní dávku před přepnutím pozastavte. Přehled úplnosti počítá výsledky již evidované pro dané pole. Nevypovídá o počtu dosud nezpracovaných alb.
+
+V detailu interpreta můžete načíst externí diskografii. Zdroje se zkoušejí v pořadí Discogs, MusicBrainz a TheAudioDB, vždy pouze s dostupným potvrzeným ID. Zobrazuje se nejvýše 100 položek prvního úspěšného zdroje. Výsledky mohou být neúplné a liší se podle katalogu. Nevytvářejí lokální alba. V databázi zůstává stav kontroly, čas a platnost, nikoli výpis diskografie z tohoto náhledu.
+
+## Source and retention notes
+
+This application uses Discogs’ API but is not affiliated with, sponsored or endorsed by Discogs. ‘Discogs’ is a trademark of Zink Media, LLC.
+
+- [Discogs terms](https://support.discogs.com/hc/en-us/articles/360009334593-API-Terms-of-Use). Display source links alongside data. Cache only the selected factual release fields for up to six hours. No artist profiles or artwork in that cache. The operator snapshot removes temporary values.
+- [MusicBrainz data](https://musicbrainz.org/doc/About/Data_License) and [request policy](https://musicbrainz.org/doc/Web_Service). Core data and supplementary content have different terms. Keep the application identifier and contact in outbound requests.
+- [TheAudioDB free API](https://www.theaudiodb.com/free_music_api) and [terms](https://www.theaudiodb.com/docs_terms_of_use.php). Development use only in this configuration. No assumption of permission for app-store distribution.
+- [Apple search API](https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/iTuneSearchAPI/). Use only identifiers and descriptive text. Do not copy previews or promotional artwork.
+- [Wikimedia guidelines](https://foundation.wikimedia.org/wiki/Legal%3ADeveloper_app_guidelines). Preserve source links, license, author and modification notices. Review individual images separately.
+- [Cover Art Archive](https://coverartarchive.org/) images retain their individual rights. [LRCLIB](https://lrclib.net/docs) access does not establish a right to republish lyrics. No redistribution clearance is claimed.
+
+Use Studio → Komunikace to review outcomes and retry times. Connection tests for the four search adapters use fixed queries or account verification. They do not prove a specific album match. Review current terms and quotas before distributing content or expanding beyond personal development use.
