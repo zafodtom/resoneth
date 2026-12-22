@@ -749,7 +749,7 @@ class StudioTests(unittest.TestCase):
                 {'resultCount':1,'results':[{'wrapperType':'collection','collectionId':99123,
                     'collectionName':'Record','artistName':'Band','releaseDate':'2004-01-03T00:00:00Z','trackCount':2}]}
             ]
-            with patch('core.metadata_adapters.request_json',side_effect=responses):
+            with patch('core.providers.search',return_value=([],False)), patch('core.metadata_adapters.request_json',side_effect=responses):
                 candidates=client.get('/api/v1/discovery/candidates/'+release+'/release').json()
             source=next(x for x in candidates['sources'] if x['provider']=='iTunes')
             self.assertEqual(source['state'],'review')
