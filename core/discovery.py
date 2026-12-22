@@ -62,6 +62,24 @@ def record_field(c,kind,entity,provider,field,state):
         (kind,entity,provider,field,state,now,now+ttl))
 
 
+def verify_alternatives(store,manager,kind,entity,mode='incremental'):
+    results=[]
+    for link in store.all("SELECT provider,external_id FROM external_links WHERE kind=? AND entity=? AND state IN ('manual','automatic') AND provider IN ('Discogs','TheAudioDB')",(kind,entity)):
+        provider=link['provider']
+        if provider not in manager.adapters:
+            continue
+        if mode!='refresh' and not field_due(store,kind,entity,provider,'verification'):
+            continue
+        result=manager.attempt(provider,'verify',dict(kind=kind,external_id=link['external_id']))
+        if result.state not in ('waiting','disabled'):
+            with store.connect() as c:
+                c.execute('BEGIN IMMEDIATE')
+                if c.execute("SELECT 1 FROM external_links WHERE kind=? AND entity=? AND provider=? AND external_id=? AND state IN ('manual','automatic')",(kind,entity,provider,link['external_id'])).fetchone():
+                    record_field(c,kind,entity,provider,'verification',result.state if result.state in ('ready','missing') else 'failed')
+        results.append(dict(provider=provider,state=result.state,retry=result.retry))
+    return results
+
+
 def enrich(store,kind,entity,batch=False,mode='missing'):
     args = (kind,entity)
     sql = "SELECT data,updated FROM articles WHERE kind=? AND entity=? AND source='MusicBrainz'"
@@ -279,16 +297,12 @@ def batch_router(store):
         if not rows:
             raise HTTPException(404,'Vydání nenalezeno.')
         entity=rows[0][kind+'_id']
-        links=store.all("SELECT provider,external_id FROM external_links WHERE kind=? AND entity=? AND state IN ('manual','automatic') AND provider IN ('Discogs','TheAudioDB')",(kind,entity))
-        results=[]
-        for link in links:
-            provider=link['provider']
-            if provider not in manager.adapters:
-                continue
-            result=manager.attempt(provider,'verify',dict(kind=kind,external_id=link['external_id']))
-            results.append(dict(provider=provider,state=result.state,retry=result.retry))
-        return {'sources':results}
+        return {'sources':verify_alternatives(store,manager,kind,entity,'refresh')}
 
+    @api.get('/providers')
+    def provider_status():
+        return {'providers':[dict(name=name,enabled=name in manager.adapters) for name in ('MusicBrainz','Discogs','TheAudioDB')]}
+    
     def state():
         row = store.one('SELECT value FROM settings WHERE key=?',(JOB,))
         return json.loads(row['value']) if row else {'state':'idle'}

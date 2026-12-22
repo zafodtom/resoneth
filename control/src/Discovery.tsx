@@ -19,6 +19,7 @@ function ProviderCandidates({release}:{release:string}){
       <option value="release">Vydání</option><option value="album">Album</option><option value="artist">Interpret</option>
     </select>
     <button disabled={busy} onClick={()=>void search()}>{busy?"Vyhledávám…":"Vyhledat u poskytovatelů"}</button>
+    <button disabled={busy} onClick={async()=>{setBusy(true);setError("");try{const result=await api<{sources:Omit<SourceResult,"candidates">[]}>("/discovery/verify-links/"+encodeURIComponent(release)+"/"+kind,"POST");setSources(result.sources.map(s=>({...s,candidates:[]})));if(!result.sources.length)setError("Žádné aktivní alternativní propojení.");}catch(e){setError(String(e));}finally{setBusy(false);}}}>Ověřit uložená ID</button>
     <p className="muted">Výsledky jsou dočasné. Potvrzení MusicBrainz je dostupné níže. Ostatní zdroje ukládají pouze potvrzené ID.</p>
     {error&&<p role="alert">{error}</p>}
     {sources.map(s=><div key={s.provider}><strong>{s.provider}</strong> · {({review:"K revizi",missing:"Bez shody",waiting:"Čekání",temporary:"Nedostupné",auth:"Chyba autentizace",disabled:"Vypnuto",invalid:"Neplatná odpověď"} as Record<string,string>)[s.state]||s.state}

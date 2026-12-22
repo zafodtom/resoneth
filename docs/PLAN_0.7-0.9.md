@@ -53,3 +53,6 @@ Status: approved plan recorded; implementation and CI not yet verified.
 
 ### EXT-06 – dílčí implementace evidence polí
 Dávka MusicBrainz eviduje výsledek jednotlivých polí v external_fields; nenalezený údaj má 30denní interval, úspěšný 180denní, chyba zůstává ihned způsobilá k opakování. Změna identity ruší evidenci. Ruční načtení interval obchází. Nejde zatím o šest režimů ani obohacování alternativních ID. Existující články a obrázky dávka nadále nepřepisuje.
+
+### EXT-06/07 – ověření alternativních vazeb
+Studio umožňuje ruční ověření uložených ID Discogs/TheAudioDB; výsledek se eviduje jako verification v external_fields, bez ukládání odpovědi. GET /api/v1/discovery/providers vrací pouze názvy a dostupnost konfigurace, nikoli tokeny. Dávkové využití a import obsahu nejsou dokončeny. Kandidát není připraven k akceptaci.
