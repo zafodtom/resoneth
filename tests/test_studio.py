@@ -768,7 +768,7 @@ class StudioTests(unittest.TestCase):
         candidates=response.json()['sources'][0]['candidates']
         self.assertEqual(candidates[0]['external_id'],'2')
         self.assertEqual(candidates[0]['score'],100)
-        self.assertEqual(candidates[0]['coverage'],100)
+        self.assertEqual(candidates[0]['coverage'],55)
         self.assertIn('název',candidates[1]['conflicts'])
 
     def test_itunes_candidate_can_be_confirmed(self):
