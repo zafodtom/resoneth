@@ -76,3 +76,7 @@ Studio nově zobrazuje stav aktivace MusicBrainz, Discogs, TheAudioDB a iTunes a
 
 ### EXT-08 – trvalá diagnostika komunikace
 Core nyní uchovává nejvýše 1 000 bezpečných událostí komunikace v databázi, takže historie přežije restart. Rozhraní vrací posledních 250, vymazání odstraní i trvalé záznamy. Ukládají se pouze čas, poskytovatel, typ operace, výsledek, HTTP stav, čekání a odezva; žádná URL, hlavičky, payloady ani tajné údaje. Přidán test obnovení po otevření databáze a vymazání. Checks #286 prošlo celé na commit 2966c673a0504496c7e2b3999db71d13b2901487; UI textová úprava na e6fee9ca1ba497e0b6194c7a9bd2bcb67e7f7d1c prošla Pythonem v #287, další kroky CI ještě běží.
+
+
+### EXT-07 – priority hledání kandidátů
+Studio umožňuje měnit pořadí poskytovatelů odděleně pro interpreta, album a vydání. Core validuje, že každý povolený zdroj je v pořadí právě jednou, a ukládá nastavení do databáze. Priorita mění pouze hledání kandidátů; automatické potvrzení MusicBrainz zůstává samostatné. Test pokrývá výchozí pořadí, validaci, trvalé uložení a skutečné předání pořadí hledání. Checks #294: Python a Node/build passed; Studio browser smoke is running.
