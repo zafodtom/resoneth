@@ -740,6 +740,21 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(summary,[dict(provider='Discogs',total=4,ready=1,missing=1,failed=1)])
             self.assertNotIn('private-entity',str(summary))
 
+    def test_provider_order_is_persisted_and_used_for_candidates(self):
+        client,_url,_=self.discovery_fixture()
+        default=['Discogs','MusicBrainz','TheAudioDB','iTunes']
+        path='/api/v1/discovery/providers/order/release'
+        self.assertEqual(client.get(path).json()['order'],default)
+        order=['MusicBrainz','Discogs','iTunes','TheAudioDB']
+        self.assertEqual(client.put(path,json={'order':order}).json()['order'],order)
+        self.assertEqual(client.get(path).json()['order'],order)
+        self.assertEqual(client.put(path,json={'order':['MusicBrainz']}).status_code,422)
+        release=self.store.one('SELECT release_id FROM identities LIMIT 1')['release_id']
+        with patch('core.metadata_manager.MetadataManager.search',autospec=True,return_value=[]) as search:
+            response=client.get('/api/v1/discovery/candidates/'+release+'/release')
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(search.call_args.args[1],order)
+
     def test_itunes_candidate_can_be_confirmed(self):
         with patch.dict('os.environ',{'RESONETH_DISCOGS_TOKEN':'','RESONETH_AUDIODB_ENABLED':'0'}):
             client,_url,_=self.discovery_fixture()
