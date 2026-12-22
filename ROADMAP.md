@@ -1,6 +1,6 @@
 # Current approved roadmap
 
-**dev · 0.9.0-alpha.6** · [approved scope](docs/PLAN_0.7-0.9.md) · [implementation, CI, open limitations and practical checks](docs/ACCEPTANCE_0.7-0.9.md). Trimenor integrated. Stable baseline on main remains 0.6.0. No promotion or deployment. Alpha.5 NAS scan and sample edits verified by owner. Next verify the alpha.6 web split, trace one failing external request, then test playback, enrichment and identity cases. Keep [previous Windows gaps](docs/ACCEPTANCE_0.6.md) open.
+**dev · 0.9.0-alpha.7** · [approved scope](docs/PLAN_0.7-0.9.md) · [implementation, CI, open limitations and practical checks](docs/ACCEPTANCE_0.7-0.9.md). Trimenor integrated. Stable baseline on main remains 0.6.0. No merge or deployment. The verified-ID detail path now loads attributed Discogs/TheAudioDB text transiently in Studio. Checks #246 passed. Full EXT-01–09 and owner acceptance remain open. Next extend the alternative-provider batch/settings and complete the remaining integration cases. Keep [previous Windows gaps](docs/ACCEPTANCE_0.6.md) open.
 
 ## Future UI concept / budoucí koncepce GUI
 
