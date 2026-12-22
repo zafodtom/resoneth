@@ -5,7 +5,7 @@ import {timedLines} from "./lyrics";
 const kinds={track:"Skladba",artist:"Interpret",album:"Album",release:"Vydání"};
 type Kind=keyof typeof kinds;
 const fields={track:["authors","performers","versions","lyrics"],artist:["biography","origin","members","activity","discography"],album:["history","date","credits"],release:["history","date","label","producer","credits"]};
-const labels:Record<string,string>={matched:"Propojení",authors:"Autoři",performers:"Účinkující",versions:"Verze",lyrics:"Text / LRC",biography:"Životopis",origin:"Původ",members:"Členové",activity:"Aktivita",discography:"Diskografie",history:"Historie",date:"Datum",credits:"Spolupracovali",label:"Vydavatel",producer:"Producent",notes:"Osobní poznámky",external:"Externí ID",name:"Název",mbid:"MusicBrainz ID"};
+const labels:Record<string,string>={matched:"Propojení",authors:"Autoři",performers:"Účinkující",versions:"Verze",lyrics:"Text / LRC",biography:"Životopis",origin:"Původ",members:"Členové",activity:"Aktivita",discography:"Diskografie",history:"Historie",date:"Datum",credits:"Spolupracovali",label:"Vydavatel",producer:"Producent",notes:"Osobní poznámky",external:"Externí ID",name:"Název",realname:"Jméno",mbid:"MusicBrainz ID"};
 type Data=Record<string,string>;
 type Hit={mbid:string;name:string;detail:string;credit?:string;year?:string;count?:number;alternative?:boolean};
 type ExternalSource={provider:string;external_id:string;state:string;url?:string;retry?:number;data?:Record<string,string>};
