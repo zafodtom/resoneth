@@ -8,7 +8,7 @@ from . import providers
 def musicbrainz(operation, query):
     try:
         hits, unique = providers.search(operation, query)
-        return Result('review', hits) if hits else Result('missing')
+        return Result('review', [dict(hit, unique=unique) for hit in hits]) if hits else Result('missing')
     except Temporary as exc:
         return Result('temporary', retry=exc.retry)
     except HTTPError as exc:
