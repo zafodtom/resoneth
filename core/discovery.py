@@ -311,7 +311,18 @@ def batch_router(store,manager=None):
 
     @api.get('/providers')
     def provider_status():
-        return {'providers':[dict(name=name,enabled=name in manager.adapters) for name in ('MusicBrainz','Discogs','TheAudioDB')]}
+        return {'providers':[dict(name=name,enabled=name in manager.adapters,
+            configuration='environment' if name in ('Discogs','TheAudioDB') else 'built-in')
+            for name in ('MusicBrainz','Discogs','TheAudioDB')]}
+
+    @api.post('/providers/{provider}/test')
+    def test_provider(provider:str):
+        if provider not in ('MusicBrainz','Discogs','TheAudioDB'):
+            raise HTTPException(422,'Neznámý poskytovatel.')
+        if provider not in manager.adapters:
+            return dict(provider=provider,state='disabled',retry=0)
+        result=manager.attempt(provider,'test',{})
+        return dict(provider=provider,state=result.state,retry=result.retry)
     
     def state():
         row = store.one('SELECT value FROM settings WHERE key=?',(JOB,))
