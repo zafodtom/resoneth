@@ -53,9 +53,9 @@ def enrichment_entities(mode,providers):
     # Include alternative-only identities; do not require a MusicBrainz article.
     names=','.join("'"+name+"'" for name in ('Discogs','TheAudioDB','iTunes') if name in providers) or "''"
     alternatives="""SELECT l.kind,l.entity FROM external_links l WHERE l.state IN ('manual','automatic') AND l.provider IN ("""+names+""") AND l.kind IN ('artist','album','release')"""
-    due="1" if mode=='refresh' else """NOT EXISTS(SELECT 1 FROM external_fields f WHERE f.kind=l.kind AND f.entity=l.entity AND f.provider=l.provider AND f.field='verification' AND f.expires>CAST(strftime('%s','now') AS REAL))"""
+    due="1" if mode=='refresh' else """NOT EXISTS(SELECT 1 FROM external_fields f WHERE f.kind=l.kind AND f.entity=l.entity AND f.provider=l.provider AND f.field='detail' AND f.expires>CAST(strftime('%s','now') AS REAL))"""
     if mode in ('retry','expired'):
-        due+=" AND EXISTS(SELECT 1 FROM external_fields f WHERE f.kind=l.kind AND f.entity=l.entity AND f.provider=l.provider AND f.field='verification'"+(" AND f.state IN ('failed','missing')" if mode=='retry' else "")+")"
+        due+=" AND EXISTS(SELECT 1 FROM external_fields f WHERE f.kind=l.kind AND f.entity=l.entity AND f.provider=l.provider AND f.field='detail'"+(" AND f.state IN ('failed','missing')" if mode=='retry' else "")+")"
     return "SELECT kind,entity FROM articles a WHERE source='MusicBrainz' AND kind IN ('artist','release','album') AND ("+enrichment_filter(mode)+") UNION "+alternatives+" AND ("+due+")"
 
 
@@ -94,6 +94,46 @@ def verify_alternatives(store,manager,kind,entity,mode='incremental'):
                 if c.execute("SELECT 1 FROM external_links WHERE kind=? AND entity=? AND provider=? AND external_id=? AND state IN ('manual','automatic')",(kind,entity,provider,link['external_id'])).fetchone():
                     record_field(c,kind,entity,provider,'verification',result.state if result.state in ('ready','missing') else 'failed')
         results.append(dict(provider=provider,state=result.state,retry=result.retry))
+    return results
+
+
+# Persist only availability evidence, never restricted third-party text or media.
+DETAIL_FIELDS = {
+    'artist': ('name','biography','origin','activity','genre','style','members','realname'),
+    'album': ('name','date','credits','label','history','genre','style','genres','styles','listing','track_count'),
+    'release': ('name','date','credits','label','genre','genres','styles','listing','track_count'),
+}
+
+
+def inspect_alternative_fields(store,manager,kind,entity,mode='incremental'):
+    results=[]
+    for link in store.all("SELECT provider,external_id FROM external_links WHERE kind=? AND entity=? AND state IN ('manual','automatic') AND provider IN ('Discogs','TheAudioDB','iTunes')",(kind,entity)):
+        provider=link['provider']
+        if provider not in manager.adapters:
+            continue
+        if mode!='refresh':
+            previous=store.one("SELECT state FROM external_fields WHERE kind=? AND entity=? AND provider=? AND field='detail' AND language='und'",(kind,entity,provider))
+            if mode=='retry' and (not previous or previous['state'] not in ('failed','missing')):
+                continue
+            if mode=='expired' and not previous:
+                continue
+            if not field_due(store,kind,entity,provider,'detail'):
+                continue
+        result=manager.attempt(provider,'detail',dict(kind=kind,external_id=link['external_id']))
+        if result.state in ('waiting','disabled'):
+            continue
+        with store.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            if not c.execute("SELECT 1 FROM external_links WHERE kind=? AND entity=? AND provider=? AND external_id=? AND state IN ('manual','automatic')",(kind,entity,provider,link['external_id'])).fetchone():
+                continue
+            status=result.state if result.state in ('ready','missing') else 'failed'
+            if status=='ready' and not isinstance(result.value,dict):
+                status='failed'
+            record_field(c,kind,entity,provider,'detail',status)
+            if status=='ready':
+                for field in DETAIL_FIELDS[kind]:
+                    record_field(c,kind,entity,provider,field,'ready' if result.value.get(field) else 'missing')
+        results.append(dict(provider=provider,state=status))
     return results
 
 
@@ -420,7 +460,7 @@ def batch_router(store,manager=None):
                 try:
                     if job.get('enrich'):
                         mode=job.get('mode','missing')
-                        results=verify_alternatives(store,manager,row['kind'],row['entity'],mode)
+                        results=inspect_alternative_fields(store,manager,row['kind'],row['entity'],mode)
                         if store.one("SELECT 1 FROM articles WHERE kind=? AND entity=? AND source='MusicBrainz'",(row['kind'],row['entity'])):
                             status = external(enrich,store,row['kind'],row['entity'],True,mode)
                         else:

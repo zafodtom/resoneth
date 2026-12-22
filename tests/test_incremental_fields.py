@@ -42,3 +42,24 @@ class IncrementalFields(unittest.TestCase):
                 self.assertEqual([x['provider'] for x in verify_alternatives(store,manager,'album','a','retry')],['Discogs'])
                 self.assertEqual(verify_alternatives(store,manager,'album','a','expired'),[])
                 self.assertEqual([x['provider'] for x in verify_alternatives(store,manager,'album','a','incremental')],['iTunes'])
+
+
+    def test_detail_evidence_does_not_store_provider_text(self):
+        from core.discovery import inspect_alternative_fields
+        from core.metadata_manager import Result
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as tmp:
+            store=Store(Path(tmp)/'core.sqlite')
+            manager=Mock()
+            manager.adapters={'Discogs':None}
+            manager.attempt.return_value=Result('ready',{'name':'External title','label':'External label'})
+            with store.connect() as c:
+                c.execute("INSERT INTO external_links VALUES('album','a','Discogs','123','manual',100)")
+            self.assertEqual(inspect_alternative_fields(store,manager,'album','a'),[{'provider':'Discogs','state':'ready'}])
+            rows=store.all("SELECT field,state FROM external_fields WHERE provider='Discogs'")
+            states={r['field']:r['state'] for r in rows}
+            self.assertEqual(states['label'],'ready')
+            self.assertEqual(states['history'],'missing')
+            self.assertNotIn('External title',str(store.all('SELECT * FROM external_fields')))
+            self.assertEqual(inspect_alternative_fields(store,manager,'album','a'),[])
+            self.assertEqual(manager.attempt.call_count,1)
