@@ -95,7 +95,7 @@ sealed class Link(Agent agent, Uri core, Guid player, string token)
             {
                 var state=agent.Status();
                 Output=(string?)state["error"]??(string)state["audio"]!;
-                await Send(new {version=1,type="state",paused_transfer=true,state});
+                await Send(new {version=1,type="state",paused_transfer=true,build="windows/"+Updates.Current,state});
                 foreach(var e in agent.Data.Events.Take(50)) await Send(new {version=1,type="event",@event=e});
                 due=Environment.TickCount64+2000;
                 if(Environment.TickCount64>=checkpoint && (string?)state["state"]=="play")

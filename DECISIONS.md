@@ -123,3 +123,6 @@ SQLite v4 retains track UUIDs and queue references. Compute SHA-256 in 1 MiB chu
 
 ## 0.8 · sources / zdroje
 Core alone looks up an explicit MBID. Confirm a preview before displaying cached MusicBrainz data. Use selected core facts only ([license](https://musicbrainz.org/doc/About/Data_License), [API](https://musicbrainz.org/doc/MusicBrainz_API), reviewed 2026-12-22). Non-commercial use, descriptive User-Agent, single process, at least 1.1 s between calls. No ratings, annotations, third-party lyrics or remote photos. Manual Czech fields precede English and neutral external facts. Local artist.jpg and UTF-8 lyric sidecars next to audio. Keep lyrics private. Automatic discovery and additional providers pending.
+
+## 0.9 · operations / správa
+Optional build field on v1 state envelopes. Older players remain supported and unreported versions stay unknown. Explicit latest stable release check only. No remote installation. Diagnostics use an allowlist. Snapshot and restore require local operator access, never a public download or remote replacement. Synology backup remains necessary. Statistics aggregate event elapsed values, grouping combined mapped genres once per event and dates in UTC.

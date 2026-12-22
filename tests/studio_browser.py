@@ -194,9 +194,14 @@ def check(page):
     tab('Indexace')
     page.locator('input[type=checkbox]:checked').wait_for()
     tab('Zařízení')
-    page.get_by_text('SQLite v3',exact=False).wait_for()
+    page.get_by_text('SQLite v4',exact=False).wait_for()
     hit('Vytvořit párovací kód')
     page.locator('.pair-code').wait_for()
+    tab("Systém")
+    page.get_by_text("Stav systému",exact=True).wait_for()
+    page.get_by_text("Za zvolené období nejsou žádné záznamy.",exact=True).wait_for()
+    tab("Údržba")
+    page.get_by_text("Shodné otisky",exact=True).wait_for()
 
 
 def main(root):

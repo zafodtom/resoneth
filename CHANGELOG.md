@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.9.0-alpha.1 · System Management
+- System overview, component build reporting, manual release check, statistics and private snapshot/isolated restore CLI.
+
 ## 0.8.0-alpha.1 · Music Encyclopedia
 - Local CZ/EN articles and notes, MusicBrainz ID preview and offline copy, sidecar/embedded lyrics, synchronized web lines.
 

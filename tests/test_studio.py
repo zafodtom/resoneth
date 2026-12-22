@@ -486,3 +486,47 @@ class StudioTests(unittest.TestCase):
         rows=client.get(url).json()['rows']
         self.assertEqual([x['data']['origin'] for x in rows],['Manual','US'])
         self.assertEqual(client.post(url+'/match',json={'mbid':'../'}).status_code,422)
+
+    def test_isolated_backup_and_system(self):
+        from core.backup import snapshot,restore
+        self.legacy()
+        client=self.app()
+        url='/api/v1/system/'
+        report=client.get(url+'overview')
+        self.assertEqual(report.status_code,200)
+        for private in ['fixture','zone',str(self.root),'token','Band']:
+            self.assertNotIn(private,report.text)
+        for group in ('artist','album','genre','device','day','month'):
+            self.assertEqual(client.get(url+'statistics?group='+group).json()[0]['seconds'],5)
+        with patch('core.system.build_opener',side_effect=TimeoutError):
+            self.assertEqual(client.post(url+'check',json={}).status_code,502)
+        self.assertEqual(TestClient(client.app).post(url+'check',json={}).status_code,403)
+        config=self.root/'config'
+        config.write_text('fixture')
+        backup=self.root/'copy'
+        restored=self.root/'isolated'
+        with self.store.connect() as live:
+            live.execute("INSERT INTO articles VALUES('track','t','manual','cs',1,'{}')")
+            live.commit()
+            snapshot(self.path,backup,config)
+            restore(backup,restored)
+            self.assertEqual((restored/'.env').read_text(),'fixture')
+            isolated=Store(restored/'resoneth.sqlite')
+            for table in ('history','devices','queue_entries','articles','preferences','settings'):
+                self.assertEqual(isolated.all('SELECT * FROM '+table),self.store.all('SELECT * FROM '+table))
+            with self.assertRaises(FileExistsError):
+                restore(backup,self.root)
+            (backup/'.env').write_text('changed')
+            with self.assertRaises(ValueError):
+                restore(backup,self.root/'invalid')
+
+    def test_v3_snapshot_and_interrupted_job(self):
+        from core.catalog import V2,V3
+        c=self.legacy()
+        c.executescript(V2+V3+"INSERT INTO jobs(id,state,started) VALUES('scan','running',1);PRAGMA user_version=3;")
+        self.app()
+        self.assertEqual(self.store.one('SELECT state FROM jobs')['state'],'interrupted')
+        backup=next(self.root.glob('*.v3-*.sqlite'))
+        with sqlite3.connect(backup) as old:
+            self.assertEqual(old.execute('PRAGMA user_version').fetchone()[0],3)
+            self.assertEqual(old.execute('SELECT track_id FROM history').fetchone()[0],'t')

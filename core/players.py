@@ -1,4 +1,5 @@
 """The Core owns the master queue. The player owns observed transport state."""
+import re
 import asyncio
 import hashlib
 import hmac
@@ -29,6 +30,7 @@ class Connection:
     paused_transfer: bool = False
     gpio_button: bool = False
     button_guard_pending: bool = False
+    build: str | None = None
 
     async def send(self,data):
         async with self.send_lock:
@@ -222,6 +224,9 @@ class Players:
                     except ValueError:
                         continue
                     conn.state=state
+                    build=message.get("build")
+                    if isinstance(build,str) and re.fullmatch(r"(linux|windows)/[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}(-alpha\.[0-9]{1,4})?",build):
+                        conn.build=build
                     conn.select_local=message.get("select_local") is True
                     conn.paused_transfer=message.get("paused_transfer") is True
                     conn.gpio_button=message.get("gpio_button") is True

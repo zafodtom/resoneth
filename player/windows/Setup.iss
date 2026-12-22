@@ -1,7 +1,7 @@
 [Setup]
 AppId=Resoneth.Windows.Player
 AppName=Resoneth Player
-AppVersion=0.6.0
+AppVersion=0.9.0-alpha.1
 DefaultDirName={localappdata}\Programs\Resoneth
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
