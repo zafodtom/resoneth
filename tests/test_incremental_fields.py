@@ -21,3 +21,24 @@ class IncrementalFields(unittest.TestCase):
                 with store.connect() as c:
                     clear_extra(c,'artist','a')
                 self.assertEqual(store.all('SELECT * FROM external_fields'),[])
+
+
+    def test_alternative_modes_select_only_eligible_links(self):
+        from core.discovery import verify_alternatives
+        from core.metadata_manager import Result
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as tmp:
+            store=Store(Path(tmp)/'core.sqlite')
+            manager=Mock()
+            manager.adapters={'Discogs':None,'TheAudioDB':None,'iTunes':None}
+            manager.attempt.return_value=Result('ready')
+            with store.connect() as c:
+                for provider in manager.adapters:
+                    c.execute("INSERT INTO external_links VALUES('album','a',?,'123','manual',100)",(provider,))
+                with patch('core.discovery.time.time',return_value=100):
+                    record_field(c,'album','a','Discogs','verification','failed')
+                    record_field(c,'album','a','TheAudioDB','verification','ready')
+            with patch('core.discovery.time.time',return_value=100):
+                self.assertEqual([x['provider'] for x in verify_alternatives(store,manager,'album','a','retry')],['Discogs'])
+                self.assertEqual(verify_alternatives(store,manager,'album','a','expired'),[])
+                self.assertEqual([x['provider'] for x in verify_alternatives(store,manager,'album','a','incremental')],['iTunes'])
