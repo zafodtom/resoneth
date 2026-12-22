@@ -89,3 +89,22 @@ Kandidáti z providerů mají skóre, vážené pokrytí dostupných údajů, se
 
 ### EXT-05 – CI oprava skóre kandidátů
 Checks #314 a #317 potvrdily chybu TypeScriptu při zúžení volitelných polí shod a rozporů; backendové testy v #314 prošly. Typ kandidáta nyní odpovídá odpovědi Core, která tato pole vždy vrací jako seznamy. Checks #318 na commit `1d1fdcee7eb37667f0bf18664b681638ef794de5` prošly celé: Python testy, Node testy, TypeScript build a Studio browser smoke. Skórování je stále částečné podle dostupnosti dat poskytovatelů a celý EXT-01–09 zůstává otevřený.
+
+
+
+### EXT-01–09 – pracovní stav po Checks #320
+Odhad vyjadřuje pokrytí schválených podbodů implementací a testy, nikoli míru akceptace nebo připravenost vydání. Čísla jsou orientační a při dokončování se upraví.
+
+| Bod | Odhad | Hotovo | Zbývá hlavně |
+| --- | ---: | --- | --- |
+| EXT-01 | 55% | Částečný audit API a termínů, omezení zapsána. | Kompletní audit kódu, schématu/migrace, cache a všech zdrojových licencí. |
+| EXT-02 | 55% | Více potvrzených externích vazeb, evidence polí s časem/platností, trvalý checkpoint dávky. | Důsledná evidence původu hodnot, zamítnutých kandidátů a nezávislý stav polí napříč zdroji; migrační a ochranné testy. |
+| EXT-03 | 55% | Společný správce, limity, čekání/jistič, omezená cache, pořadí kandidátů. | Nezávislé fronty a prokázaný fallback bez blokování ostatních poskytovatelů. |
+| EXT-04 | 60% | MusicBrainz, Discogs, TheAudioDB, iTunes a propojení na Wikipedia/Wikidata/Commons/CAA/LRCLIB. | Wikipedia/Wikidata nejsou nezávislou vyhledávací cestou; dokončit další povolené zdroje a jejich licenční práci. |
+| EXT-05 | 60% | Vážené skóre, pokrytí, shodná a konfliktní pole, řazení uvnitř zdroje. | Většina kandidátů postrádá vstupní tracklist/délku/typ/katalogové číslo; dokončit tvrdé rozpory, prahy 95/75 a přesná vydání. |
+| EXT-06 | 45% | Režimy dávky, evidence úplnosti, kontrola potvrzených alternativních ID, pokračování checkpointu. | Skutečné získávání a bezpečné ukládání/ruční přijetí polí alternativních zdrojů, selektivní rozsah, obnovení automatických identit a test restartu. |
+| EXT-07 | 65% | Stav poskytovatelů, bezpečné testy, ruční revize, priority dle typu entity a částečná úplnost. | Konfigurace tajných údajů přes zabezpečený tok, detailní přehled polí a použitelné řízení rozsahu dávky. |
+| EXT-08 | 55% | Trvalý omezený log, bezpečné události a vymazání, viditelné čekání/chyby. | Souhrnné počty, bezpečný allowlist hlaviček, úplný retry countdown, evidence User-Agentu a sanitizovaný export. |
+| EXT-09 | 50% | Nové integrační/regresní testy, dokumentace a opakovaně zelené CI #318–320. | Kompletní migrace/regrese podle AC-EXT-01–14, testy obnovy a zátěže, závěrečný audit a akceptace vlastníkem. |
+
+Orientační průměr bodů: **56% implementační pokrytí**. To neznamená 56% hotový produkt; klíčový import alternativních dat a závěrečná akceptace chybí. Checks #318, #319 a #320 prošly na uvedených commitech; poslední běh #320 odpovídá SHA f4c4ef1abcb13d35c163b22f04bbc882734ad52c. Žádný NAS deployment ani merge do main.
