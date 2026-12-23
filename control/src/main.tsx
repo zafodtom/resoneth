@@ -1,3 +1,4 @@
+import type {Context} from "./Studio";
 import {Target} from "./Players";
 import React,{useEffect,useState,useCallback,useRef} from "react";
 import {createRoot} from "react-dom/client";
@@ -37,7 +38,7 @@ function App(){
     if(open){history.pushState(null,"",url);setView("player");}else history.replaceState(null,"",url);
     record("player.select","playback",p.id);
   };
-  const [editor,edit]=useState<{track:string;kind:"artist"|"album"|"track"|"release"}>();
+  const [editor,edit]=useState<Context>();
   return <>
 <header className="top">
 <a className="brand" href={"/"+suffix} onClick={e=>navigate(e,"/")}>
@@ -61,7 +62,7 @@ function App(){
 <button aria-label="Zavřít" onClick={()=>setNotice("")}><Icon name="close"/></button>
 </div>}
   {view!=="player"&&<React.Suspense fallback="Načítám…"><Studio key={view} area={view} visible library={library} selected={selected} run={run} busy={busy} players={players}
-    openPlayer={p=>target(p,true)} editor={studio?editor:undefined} onEdit={(track,kind)=>{edit({track,kind});move("/studio");}} onClose={()=>edit(undefined)}/></React.Suspense>}
+    openPlayer={p=>target(p,true)} editor={studio?editor:undefined} onEdit={(track,kind,row)=>{edit({track,kind,row});move("/studio");}} onClose={()=>edit(undefined)}/></React.Suspense>}
   {view==="player"&&(selected?<Playback key={selected.id} player={selected} players={players} run={run} busy={busy} onTransferred={(target,warning)=>{setSlug(target.slug);history.replaceState(null,"",location.pathname+"?player="+encodeURIComponent(target.slug));if(warning)setNotice(warning);}}/>:<section className="empty">
 <h1>Žádný přehrávač</h1>
 <p>Nejprve připojte Player Agent pomocí párovacího kódu v části Systém → Zařízení.</p>

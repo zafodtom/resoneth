@@ -23,15 +23,15 @@ type Section=keyof typeof sections;
 type Overview={tracks:number;artists:number;albums:number;releases:number;seconds:number;dr:number;problems:number;
   missing:number;events:number;listened:number;favorites:number;full:boolean;listening:{name:string;reason:string;n:number;seconds:number}[];formats:{codec:string;n:number}[]};
 
-type Row={id:string;name:string;artist:string;album:string;duration:number;cover?:string;covers?:string;default_release?:string;n?:number;editions?:number;
+export type Row={id:string;name:string;artist:string;album:string;duration:number;cover?:string;covers?:string;default_release?:string;n?:number;editions?:number;
   folder?:string;year?:string;edition?:string;compilation?:number;soundtrack?:number;discs?:number;tag_conflict?:number;dr_conflict?:number;
   disc?:number;track?:number;dr?:string;album_dr?:string;codec?:string;preference?:number;since?:number;issues?:string;
   event_id?:string;ended?:number;player?:string;reason?:string;elapsed?:number;item_id?:string;position?:number};
 type Detail=Track&{path:string;size:number;year:string;edition:string;raw_tags:Record<string,string>|null;genres:Genre[];
   issues:string;events:number;last:number;listened:number;since:number};
 type Kind="artist"|"album"|"release"|"track";
-type Context={track:string;kind:Kind;name?:string};
-type Props={openPlayer:(p:Player)=>void;area:"overview"|"library"|"studio"|"tools"|"playlists"|"history"|"system";library:boolean;editor?:Context;onEdit:(track:string,kind:Kind)=>void;onClose:()=>void;visible:boolean;selected?:Player;players:Player[];run:Action;busy:boolean};
+export type Context={track:string;kind:Kind;name?:string;row?:Row};
+type Props={openPlayer:(p:Player)=>void;area:"overview"|"library"|"studio"|"tools"|"playlists"|"history"|"system";library:boolean;editor?:Context;onEdit:(track:string,kind:Kind,row?:Row)=>void;onClose:()=>void;visible:boolean;selected?:Player;players:Player[];run:Action;busy:boolean};
 type Location={section:Section;mark:Bookmark;label?:string;params:Record<string,string>};
 const initial=(section:Section,label?:string,params:Record<string,string>={}):Location=>({section,label,mark:bookmark(),params});
 
@@ -50,7 +50,7 @@ export default function Studio(props:Props){
   const {selected,run,busy,library}=props;
   const initialSection:Section=({overview:"home",library:"albums",studio:"workspace",tools:"tools",playlists:"playlists",history:"history",system:"system"} as const)[props.area];
   const previous=props.area==="studio"?undefined:memory.get(props.area);
-  const [entity,inspect]=useState<Context|undefined>(props.editor);
+  const [entity,inspect]=useState<Context|undefined>();
   const [toList,openList]=useState(false);
   const [editing,bulk]=useState(false);
   const close=()=>{inspect(undefined);if(!library)props.onClose();};
@@ -74,7 +74,9 @@ export default function Studio(props:Props){
 
   const [query,search]=useState(loc.params.q||"");
   useLayoutEffect(()=>{memory.set(props.area,{loc,stack,listId});},[library,loc,stack,listId]);
+  const detailEpoch=useRef(0);
   const go=(next:Location,child=false)=>{
+    detailEpoch.current++;
     record("studio."+next.section,"studio",selected?.id);
     setStack(child?[...stack,loc]:[]);setLoc(next);close();show(null);say("");search(next.params.q||"");
     window.scrollTo(0,0);
@@ -90,7 +92,7 @@ export default function Studio(props:Props){
     const timer=setTimeout(()=>filter("q",query),260);
     return ()=>clearTimeout(timer);
   },[query,loc]);
-  const {value:info,error:infoError,accept:acceptInfo}=usePolling(useCallback(()=>api<Overview>("/studio/overview"),[]),["workspace","jobs","home","history","dr"].includes(section)?30000:0,null,refresh);
+  const {value:info,error:infoError,accept:acceptInfo}=usePolling(useCallback(()=>api<Overview>("/studio/overview"),[]),["workspace","jobs","home","history","dr","artists","albums","releases","tracks"].includes(section)?30000:0,null,refresh);
   const {value:jobs,error:jobError}=usePolling(useCallback(()=>api<(Job&{started:number})[]>("/studio/jobs"),[]),section==="jobs"?2000:15000,[],refresh);
   const recent=jobs[0];
   const running=recent&&["running","cancelling"].includes(recent.state);
@@ -113,7 +115,7 @@ export default function Studio(props:Props){
   const url=playlist?(list?"/studio/playlists/"+list.id+"?view=items":""):
     grouped||history||section==="tracks"?"/studio/catalog?"+new URLSearchParams({...params,view:section,sort,desc}):"";
   const selectionEpoch=useRef(0);
-  useLayoutEffect(()=>{selectionEpoch.current++;setPicked([]);return ()=>{selectionEpoch.current++;};},[url]);
+  useLayoutEffect(()=>{selectionEpoch.current++;setPicked([]);return ()=>{selectionEpoch.current++;detailEpoch.current++;};},[url]);
   const error=infoError||jobError||genreError||listError;
   const changeList=(action:string,value="",target=list,revision=target?.revision)=>{
     if(!target)return;
@@ -138,8 +140,9 @@ export default function Studio(props:Props){
   const add=(name:string,fn:(operation:string,target:Player)=>void,disabled=false)=>(library||section==="home"||props.area==="playlists")&&<QueueMenu players={props.players} selected={selected} name={name} onChoose={fn} disabled={busy||disabled||!props.players.some(p=>p.online)}/>;
   const queueRow=(row:Row)=><>{grouped&&<button className="entity-info" aria-label={"Informace · "+row.name} onClick={()=>void run("studio.info",async()=>{
     const kind=section==="artists"?"artist":section==="albums"?"album":"release";
+    const epoch=++detailEpoch.current;
     const {track}=await api<{track:string}>("/info/resolve?"+new URLSearchParams({kind,value:row.id}));
-    inspect({track,kind,name:row.name});
+    if(epoch===detailEpoch.current)inspect({track,kind,name:row.name,row});
   })}>ⓘ</button>}
     {add(row.name,(operation,target)=>{
     if(section==="artists")enqueue("catalog_artist",row.id,{},operation,target);
@@ -171,7 +174,11 @@ export default function Studio(props:Props){
     if(section==="artists")go(initial("albums",row.name,{...genreContext,artist:row.id}),true);
     else if(section==="albums")go(initial("tracks",row.artist+" · "+row.name,{...genreContext,album:row.id,release:row.default_release!}),true);
     else if(section==="releases")go(initial("tracks",row.name+" · "+row.folder,{...genreContext,release:row.id}),true);
-    else void run("studio.detail",async()=>show(await api<Detail>("/studio/tracks/"+row.id)));
+    else void run("studio.detail",async()=>{
+      const epoch=++detailEpoch.current;
+      const result=await api<Detail>("/studio/tracks/"+row.id);
+      if(epoch===detailEpoch.current)show(result);
+    });
   };
   const listSelect=<select aria-label="Playlist" value={list?.id||""} onChange={e=>{choose(e.target.value);if(playlist)setLoc({...loc,mark:bookmark()});}}>
     <option value="">Vybrat playlist</option>{lists.map(l=><option key={l.id} value={l.id}>{l.name} ({l.n})</option>)}</select>;
@@ -207,7 +214,7 @@ export default function Studio(props:Props){
       onClick={()=>{if(selected&&confirm("Nahradit frontu a spustit na "+selected.name+"?"))enqueue("playlist",l.id,{playlist_revision:l.revision,start:true,mode},"replace",selected);}}>
       <Icon name={mode==="random"?"shuffle":"play"}/>{mode==="random"?"Náhodně":"Přehrát"}</button>)}
       {add(l.name,(op,target)=>enqueue("playlist",l.id,{playlist_revision:l.revision},op,target),!l.n)}</>}/>;
-  if(!library&&section==="workspace"&&!entity)return <Workspace overview={info} revision={refresh} update={update}
+  if(!library&&section==="workspace"&&!entity)return <Workspace entry={props.editor} overview={info} revision={refresh} update={update}
     index={error?"Chyba spojení s Core":recent?"Indexace · "+(states[recent.state]||recent.state):"Bez indexace"}
     leave={dest=>go(initial(dest))}/>;
   return <div className="studio s-shell">
@@ -337,7 +344,7 @@ export default function Studio(props:Props){
       {editing&&<Modal title={"Upravit metadata · "+picked.length} close={()=>bulk(false)}><Editor expanded ids={picked} done={()=>{bulk(false);update();}}/></Modal>}
       {entity&&<Modal title={entity.name||"Hudební encyklopedie"} close={close}>
         <Article track={entity.track} initialKind={entity.kind} direct edit={!library}/>
-        {library?<button onClick={()=>props.onEdit(entity.track,entity.kind)}>Upravit ve Studiu</button>:
+        {library?<button onClick={()=>props.onEdit(entity.track,entity.kind,entity.row)}>Upravit ve Studiu</button>:
           (entity.kind==="release"||entity.kind==="track")&&<Editor ids={[entity.track]} edition artworkOnly={entity.kind==="release"} done={()=>{close();update();}}/>}
       </Modal>}
       {url&&<Stream<Row> key={url+":"+refresh+":"+grid} url={url} mark={loc.mark} header={!grid?<div className="s-table"><table>{columns}<thead><tr>{bulkTracks&&<th aria-label="Výběr"/>}{!grouped&&!playlist&&<th className="s-track-number">{sortHead("disc","#")}</th>}<th>{sortHead("name",grouped?"Název":"Skladba")}</th><th>{sortHead("artist","Interpret")}</th><th>{grouped?sortHead("count","Obsah"):history?sortHead("recent","Poslech"):sortHead("album","Album")}</th><th>{sortHead("duration","Délka")}</th><th>{playlist?"Pořadí":grouped?"":sortHead("codec","Formát")}</th>{!grouped&&!playlist&&<th>{sortHead("dr","DR")}</th>}<th>{library?"Fronta":"Detail"}</th></tr></thead></table></div>:undefined} render={data=><>

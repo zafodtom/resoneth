@@ -20,7 +20,7 @@ from .transfer import handoff
 from .studio import studio_router, full_scan
 from protocol.messages import media_path, MAX_QUEUE, VERSION
 
-APP_VERSION="0.9.0-alpha.8"
+APP_VERSION="0.9.0-alpha.9"
 def studio_selection(store,body):
     """Expand a Studio shortcut using one read snapshot, retaining playlist duplicates."""
     play_list = body.scope=='playlist' and body.operation=='replace' and body.start

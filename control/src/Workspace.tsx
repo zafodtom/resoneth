@@ -1,3 +1,4 @@
+import type {Context} from "./Studio";
 import {useEffect,useRef,useState} from "react";
 import {api,clock,type Track} from "./api";
 import {SourceDialog} from "./SourcePanel";
@@ -14,7 +15,7 @@ type Row={medium?:string;catalog_number?:string;label?:string;compilation?:numbe
 type Item=Row&{kind:Kind};
 type Place={root:Root;path:Item[];q:string;letter:string;offset:number;sort:string;desc:boolean;focus:string};
 type Page={items:Row[];total:number};
-type Props={overview:{artists:number;albums:number;releases:number;tracks:number}|null;index:string;revision:number;update:()=>void;
+type Props={entry?:Context;overview:{artists:number;albums:number;releases:number;tracks:number}|null;index:string;revision:number;update:()=>void;
   leave:(to:"home"|"jobs"|"discovery"|"manage"|"genres"|"history"|"playlists"|"system")=>void};
 const start=(root:Root,path:Item[]=[]):Place=>({root,path,q:"",letter:"",offset:0,sort:"",desc:false,focus:""});
 const limit=50;
@@ -138,8 +139,15 @@ function Branch({artist,album,root,path,revision,move}:{
   </div>;
 }
 
-export function Workspace({overview,index,revision,update,leave}:Props){
-  const [here,set]=useState(()=>lastPlace||start("artists"));
+export function Workspace({entry,overview,index,revision,update,leave}:Props){
+  const [here,set]=useState<Place>(()=>{
+    if(entry?.kind==="track")return {...start("tracks"),focus:entry.track};
+    if(entry?.row){
+      const root=entry.kind==="artist"?"artists":entry.kind==="album"?"albums":"releases";
+      return start(root,[{...entry.row,kind:entry.kind}]);
+    }
+    return lastPlace||start("artists");
+  });
   const [past,back]=useState<Place[]>([]),[future,forward]=useState<Place[]>([]);
   const [picked,pick]=useState<string[]>([]),[tab,show]=useState("list"),[notice,say]=useState("");
   const [query,search]=useState(here.q),[narrow,panel]=useState(false);

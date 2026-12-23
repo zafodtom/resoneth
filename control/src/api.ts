@@ -3,7 +3,22 @@ export type Player = {created?:number;id:string;slug:string;name:string;online:b
 export type Now = {queue_unlocked?:boolean;online:boolean;state?:string;mpd?:string;storage?:string;audio?:string;error?:string;elapsed?:number;duration?:number;format?:Record<string,string>;track:Track|null;cursor:number;total:number;mode:string;revision?:number};
 export type Queue = {revision:number;cursor:number;total:number;items:Track[];mode:string};
 export type Job = {id:string;state:string;scanned:number;changed:number;errors:number;message:string;total?:number;ended?:number;elapsed:number};
-export async function api<T>(path:string,method="GET",body:unknown={}):Promise<T>{
+// Share only concurrent reads. Writes invalidate reads both before and after the mutation.
+const pending=new Map<string,Promise<unknown>>();
+export function api<T>(path:string,method="GET",body:unknown={}):Promise<T>{
+  if(method!=="GET"){
+    pending.clear();
+    return request<T>(path,method,body).finally(()=>pending.clear());
+  }
+  if(!/^\/(studio\/(catalog|tracks|genres|overview|jobs|playlists)|info\/(resolve|[^/]+\/(artist|track|album|release)$))/.test(path))
+    return request<T>(path,method,body);
+  const old=pending.get(path);
+  if(old)return old as Promise<T>;
+  const read:Promise<T>=request<T>(path,method,body).finally(()=>{if(pending.get(path)===read)pending.delete(path);});
+  pending.set(path,read);
+  return read;
+}
+async function request<T>(path:string,method="GET",body:unknown={}):Promise<T>{
   const response=await fetch("/api/v1"+path,{method,headers:method==="GET"?{}:{"Content-Type":"application/json","X-Resoneth":"1"},...(method==="GET"?{}:{body:JSON.stringify(body)})});
   if(!response.ok){const data=await response.json().catch(()=>({})); throw new Error(typeof data.detail==="string"?data.detail:"HTTP "+response.status);}
   return response.json();
@@ -16,5 +31,5 @@ export function record(action:string,screen:"playback"|"studio",playerId?:string
   // No network or local identifier until opt-in. Events have fixed action names, no user text.
   if(localStorage.getItem("resoneth.analytics")!=="1")return;
   let client=localStorage.getItem("resoneth.client");if(!client){client=id();localStorage.setItem("resoneth.client",client);}
-  void api("/analytics/events","POST",[{id:id(),timestamp:Date.now()/1000,client_id:client,session_id:session,player_id:playerId??null,action,screen,ui_version:"0.9.0-alpha.8"}]).catch(()=>{});
+  void api("/analytics/events","POST",[{id:id(),timestamp:Date.now()/1000,client_id:client,session_id:session,player_id:playerId??null,action,screen,ui_version:"0.9.0-alpha.9"}]).catch(()=>{});
 }

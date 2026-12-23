@@ -391,6 +391,20 @@ def main(root):
             dialog.get_by_role('button',name='Zrušit').click()
             page.get_by_role('link',name='Přehled',exact=True).click()
             page.locator('select[aria-label="Playlist"] option').filter(has_text='Saved queue (2)').wait_for(state='attached')
+            page.get_by_role('link',name='Playlisty',exact=True).click()
+            lists=page.get_by_role('complementary',name='Moje playlisty')
+            lists.get_by_placeholder('Hledat playlist').fill('saved')
+            lists.get_by_text('Saved queue',exact=True).click()
+            items=page.locator('.playlist-rows tbody tr')
+            items.nth(1).wait_for()
+            first=items.first.locator('td').nth(1).inner_text()
+            page.get_by_role('button',name='Dolů',exact=True).first.click()
+            assert items.nth(1).locator('td').nth(1).inner_text()==first
+            with page.expect_response(lambda r:r.url.endswith('/batch') and r.status==200):
+                page.get_by_role('button',name='Uložit pořadí').click()
+            page.get_by_role('link',name='Nástroje',exact=True).click()
+            page.locator('.task-grid').wait_for()
+            assert page.locator('.task-grid button').count()==6
             # No real player: verify direct handoff to an active target and automatic selection.
             source = {"id":"save-fixture","slug":"save-fixture","name":"Source","online":True}
             target = {"id":"target","slug":"target","name":"Target","online":True}
@@ -416,7 +430,7 @@ def main(root):
             page.on("dialog",unexpected)
             move.click()
             page.wait_for_url("**/?player=target")
-            assert page.get_by_label("Přehrávač",exact=True).input_value()=="target"
+            assert page.locator('.zone summary').get_attribute('data-slug')=="target"
             assert not questions,questions
             assert sent==[dict(target_id="target",source_revision=7,target_revision=9,
                                entry_id="save-a",state="play")],sent
@@ -425,7 +439,7 @@ def main(root):
             page.get_by_label("Cílový přehrávač",exact=True).select_option("target")
             move.click()
             page.wait_for_url("**/?player=target")
-            assert page.get_by_label("Přehrávač",exact=True).input_value()=="target"
+            assert page.locator('.zone summary').get_attribute('data-slug')=="target"
             assert not questions,questions
             assert sent[-1]==dict(target_id="target",source_revision=7,target_revision=9,
                                   entry_id="save-a",state="stop"),sent
