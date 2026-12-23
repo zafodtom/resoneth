@@ -1,3 +1,4 @@
+import {PlayerCard} from "./Players";
 import {Workspace} from "./Workspace";
 import {Discovery} from "./Discovery";
 import {Communication} from "./Communication";
@@ -29,7 +30,7 @@ type Detail=Track&{path:string;size:number;year:string;edition:string;raw_tags:R
   issues:string;events:number;last:number;listened:number;since:number};
 type Kind="artist"|"album"|"release"|"track";
 type Context={track:string;kind:Kind;name?:string};
-type Props={area:"overview"|"library"|"studio"|"tools"|"playlists"|"history"|"system";library:boolean;editor?:Context;onEdit:(track:string,kind:Kind)=>void;onClose:()=>void;visible:boolean;selected?:Player;players:Player[];run:Action;busy:boolean};
+type Props={openPlayer:(p:Player)=>void;area:"overview"|"library"|"studio"|"tools"|"playlists"|"history"|"system";library:boolean;editor?:Context;onEdit:(track:string,kind:Kind)=>void;onClose:()=>void;visible:boolean;selected?:Player;players:Player[];run:Action;busy:boolean};
 type Location={section:Section;mark:Bookmark;label?:string;params:Record<string,string>};
 const initial=(section:Section,label?:string,params:Record<string,string>={}):Location=>({section,label,mark:bookmark(),params});
 
@@ -55,8 +56,9 @@ export default function Studio(props:Props){
   const [stack,setStack]=useState<Location[]>(previous?.stack??[]);
   const {section,params,label}=loc;
   const [tip,setTip]=useState<Row|null>(null);
+  const [tipLoading,waitTip]=useState(true);
   const [tipError,setTipError]=useState("");
-  useEffect(()=>{if(section!=="home"||!props.visible)return;let active=true;setTip(null);setTipError("");api<Row|null>("/studio/album-tip").then(row=>{if(active)setTip(row);}).catch(e=>{if(active)setTipError(String(e));});return ()=>{active=false;};},[section,props.visible]);
+  useEffect(()=>{if(section!=="home"||!props.visible)return;let active=true;waitTip(true);setTip(null);setTipError("");api<Row|null>("/studio/album-tip").then(row=>{if(active)setTip(row);}).catch(e=>{if(active)setTipError(String(e));}).finally(()=>{if(active)waitTip(false);});return ()=>{active=false;};},[section,props.visible]);
   const [refresh,tick]=useState(0);
   const update=()=>tick(n=>n+1);
   const [message,say]=useState("");
@@ -86,14 +88,14 @@ export default function Studio(props:Props){
     const timer=setTimeout(()=>filter("q",query),260);
     return ()=>clearTimeout(timer);
   },[query,loc]);
-  const {value:info,error:infoError,accept:acceptInfo}=usePolling(useCallback(()=>api<Overview>("/studio/overview"),[]),30000,null,refresh);
+  const {value:info,error:infoError,accept:acceptInfo}=usePolling(useCallback(()=>api<Overview>("/studio/overview"),[]),["workspace","jobs","home","history","dr"].includes(section)?30000:0,null,refresh);
   const {value:jobs,error:jobError}=usePolling(useCallback(()=>api<(Job&{started:number})[]>("/studio/jobs"),[]),section==="jobs"?2000:15000,[],refresh);
   const recent=jobs[0];
   const running=recent&&["running","cancelling"].includes(recent.state);
   const lastState=useRef(false);
   useEffect(()=>{if(lastState.current&&!running)update();lastState.current=!!running;},[running]);
-  const {value:genres,error:genreError}=usePolling(useCallback(()=>api<Genre[]>("/studio/genres"),[]),60000,[],refresh);
-  const {value:lists,error:listError}=usePolling(useCallback(()=>api<List[]>("/studio/playlists"),[props.visible]),30000,[],refresh);
+  const {value:genres,error:genreError}=usePolling(useCallback(()=>api<Genre[]>("/studio/genres"),[]),["artists","tracks","albums","releases","genres","history"].includes(section)?60000:0,[],refresh);
+  const {value:lists,error:listError}=usePolling(useCallback(()=>api<List[]>("/studio/playlists"),[props.visible]),section==="playlists"||!!detail||["artists","albums","releases","tracks","history"].includes(section)?30000:0,[],refresh);
   const list=lists.find(l=>l.id===listId);
   const playlist=section==="playlists";
   const history=section==="history";
@@ -131,7 +133,7 @@ export default function Studio(props:Props){
   };
   const bulkQueue=(operation:string,target:Player)=>enqueue(grouped?(section==="artists"?"catalog_artist":"release"):"selection",grouped?picked[0]:"",grouped?{values:picked}:{track_ids:picked},operation,target);
   const selectAll=async()=>{const epoch=++selectionEpoch.current;const ids:string[]=[];for(let offset=0;;offset+=100){const page=await api<Page<Row>>(url+"&limit=100&offset="+offset);if(epoch!==selectionEpoch.current)return;ids.push(...page.items.filter(r=>!r.since).map(rowKey));if(!page.items.length||offset+page.items.length>=page.total)break;}if(epoch===selectionEpoch.current)setPicked([...new Set(ids)]);};
-  const add=(name:string,fn:(operation:string,target:Player)=>void,disabled=false)=>library&&<QueueMenu players={props.players} selected={selected} name={name} onChoose={fn} disabled={busy||disabled||!props.players.some(p=>p.online)}/>;
+  const add=(name:string,fn:(operation:string,target:Player)=>void,disabled=false)=>(library||section==="home"||props.area==="playlists")&&<QueueMenu players={props.players} selected={selected} name={name} onChoose={fn} disabled={busy||disabled||!props.players.some(p=>p.online)}/>;
   const queueRow=(row:Row)=><>{grouped&&<button className="entity-info" aria-label={"Informace · "+row.name} onClick={()=>void run("studio.info",async()=>{
     const kind=section==="artists"?"artist":section==="albums"?"album":"release";
     const {track}=await api<{track:string}>("/info/resolve?"+new URLSearchParams({kind,value:row.id}));
@@ -201,6 +203,11 @@ export default function Studio(props:Props){
       {editionError&&<p role="alert">{editionError}</p>}
       {error&&<p role="alert">{error}</p>}
       {message&&!detail&&<p role="status">{message}</p>}
+      {section==="home"&&<>
+        <div className="player-cards">{props.players.map(p=><PlayerCard key={p.id} player={p} busy={busy} run={run} open={()=>props.openPlayer(p)}/>)}</div>
+        {!info&&!infoError&&<div role="status" className="loading-panel">Načítám souhrn knihovny…</div>}
+      </>}
+      {section==="home"&&recent&&<details><summary>Indexace · {states[recent.state]}</summary><ScanProgress job={recent}/></details>}
       {section==="home"&&info&&<>
         <div className="s-stats">{([
           ["Skladby",info.tracks,"tracks"],["Alba",info.albums,"albums"],["Vydání",info.releases,"releases"],["Interpreti",info.artists,"artists"],
@@ -213,9 +220,13 @@ export default function Studio(props:Props){
           <div className="s-tools"><button onClick={()=>go(initial("history"),true)}>Poslech · {num(info.events)} událostí · {duration(info.listened)}</button>
           <button onClick={()=>go(initial("devices"),true)}>Zařízení online · {props.players.filter(p=>p.online).length} / {props.players.length}</button></div>
         </section>
-        <section className="panel studio-panel s-dashboard-summary"><h2>Poslední indexace</h2>{scan}</section>
+        <section className="panel studio-panel s-dashboard-summary"><h2>Objevování</h2><div className="s-tools">
+          <button onClick={()=>go(initial("albums","Kompilace",{compilation:"true"}),true)}>Kompilace</button>
+          <button onClick={()=>go(initial("tracks","Oblíbené",{status:"liked"}),true)}>Oblíbené skladby</button>
+          100 náhodných skladeb {add("Náhodný výběr",(op,target)=>enqueue("random_sample","",{},op,target))}
+        </div></section>
       </>}
-      {section==="home"&&<section className="panel studio-panel"><h2>Tip na album</h2>{tip?<div className="s-album-tip">{tip.cover&&cover(tip.cover)}<button className="s-tip-title" onClick={()=>go(initial("tracks",tip.artist+" · "+tip.name,{album:tip.id,release:tip.default_release!}),true)}><strong>{tip.name}</strong><small>{tip.artist}</small></button>{add(tip.name,(operation,target)=>enqueue("release",tip.default_release!,{},operation,target))}</div>:<p className="muted">{tipError||"Žádný dostupný tip."}</p>}</section>}
+      {section==="home"&&<section className="panel studio-panel"><h2>Tip na album</h2>{tip?<div className="s-album-tip">{tip.cover&&cover(tip.cover)}<button className="s-tip-title" onClick={()=>go(initial("tracks",tip.artist+" · "+tip.name,{album:tip.id,release:tip.default_release!}),true)}><strong>{tip.name}</strong><small>{tip.artist}</small></button>{add(tip.name,(operation,target)=>enqueue("release",tip.default_release!,{},operation,target))}</div>:<p className="muted">{tipLoading?"Načítám tip…":tipError||"Žádný dostupný tip."}</p>}</section>}
       {section==="selection"&&<section className="panel studio-panel"><h2>Náhodný výběr</h2><p>Vybere až 100 různých dostupných skladeb z knihovny bez automatického spuštění.</p><div className="s-tools">100 skladeb {add("Náhodný výběr",(operation,target)=>enqueue("random_sample","",{},operation,target))}</div></section>}
       {(section==="system"||section==="statistics")&&<System key={section+refresh} stats={section==="statistics"}/>}
       {section==="communication"&&<Communication key={refresh}/>}

@@ -9,9 +9,13 @@ export function usePolling<T>(load:()=>Promise<T>,period:number,initial:T,refres
   const generation=useRef(0);
   const accept=(next:T)=>{generation.current++;setValue(next);setReceivedAt(performance.now());setError("");};
   useEffect(()=>{
+    if(period<=0)return;
     let done=false;let timer:ReturnType<typeof setTimeout>;
-    async function tick(){const epoch=generation.current;try{const next=await load();if(!done&&epoch===generation.current){setValue(next);setReceivedAt(performance.now());setError("");}}catch(e){if(!done&&epoch===generation.current)setError(String(e));}finally{if(!done)timer=setTimeout(tick,period);}}
-    void tick();return()=>{done=true;clearTimeout(timer);};
+    async function tick(){if(document.hidden)return;active=true;const epoch=generation.current;try{const next=await load();if(!done&&epoch===generation.current){setValue(next);setReceivedAt(performance.now());setError("");}}catch(e){if(!done&&epoch===generation.current)setError(String(e));}finally{active=false;if(!done&&!document.hidden)timer=setTimeout(tick,period);}}
+    let active=false;
+    const wake=()=>{clearTimeout(timer);if(!document.hidden&&!active)void tick();};
+    document.addEventListener("visibilitychange",wake);
+    wake();return()=>{done=true;clearTimeout(timer);document.removeEventListener("visibilitychange",wake);};
   },[load,period,refresh]);
   return {value,error,receivedAt,accept};
 }

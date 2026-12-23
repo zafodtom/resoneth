@@ -1,5 +1,6 @@
 import React from "react";
 const paths={
+  offline:<><circle cx="12" cy="12" r="9"/><path d="M5.5 18.5l13-13"/></>,
   edit:<path d="M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4"/>,
   tools:<path d="M14 3a6 6 0 0 0-5 8L2 18l4 4 7-7a6 6 0 0 0 8-7l-4 4-5-5 4-4z"/>,
   history:<path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-5v6l4 2"/>,

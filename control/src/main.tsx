@@ -1,3 +1,4 @@
+import {Target} from "./Players";
 import React,{useEffect,useState,useCallback,useRef} from "react";
 import {createRoot} from "react-dom/client";
 import {api,record,type Player} from "./api";
@@ -30,7 +31,12 @@ function App(){
   const suffix=slug?"?player="+encodeURIComponent(slug):"";
   const move=(path:string)=>{history.pushState(null,"",path+suffix);setView(route());};
   const navigate=(e:React.MouseEvent<HTMLAnchorElement>,path:string)=>{if(e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();if(location.pathname!==path)move(path);};
-  const status=(p:Player)=>!p.online?"⊘ Nedostupný":p.state==="play"?"▶ Hraje":p.state==="pause"?"Ⅱ Pauza":"■ Stop";
+  const target=(p:Player,open=false)=>{
+    setSlug(p.slug);
+    const url=(open?"/":location.pathname)+"?player="+encodeURIComponent(p.slug);
+    if(open){history.pushState(null,"",url);setView("player");}else history.replaceState(null,"",url);
+    record("player.select","playback",p.id);
+  };
   const [editor,edit]=useState<{track:string;kind:"artist"|"album"|"track"|"release"}>();
   return <>
 <header className="top">
@@ -46,15 +52,7 @@ function App(){
     className={view===id?"active":""} aria-current={view===id?"page":undefined}><Icon name={icon}/>{label}</a>;
 })}
 </nav>
-{(library||view==="player"||view==="overview"||view==="playlists")&&<label className="zone">
-<span className={"dot "+(selected?.online&&!connectionError?"online":"")} role="img" aria-label={connectionError?"Core nedostupný":selected?.online?"Online":selected?"Offline":"Žádné zařízení"}/>
-<span className="zone-field"><small aria-hidden="true">Přehrávač</small>
-<select aria-label="Přehrávač" value={selected?.slug??""} onChange={e=>{setSlug(e.target.value);history.replaceState(null,"","?player="+encodeURIComponent(e.target.value));record("player.select",studio?"studio":"playback",players.find(p=>p.slug===e.target.value)?.id);}}>
-<option value="" disabled>Vyberte zařízení</option>{players.map(p=>
-<option key={p.id} value={p.slug}>{p.name} · {status(p)}
-</option>)}
-</select></span>
-</label>}
+{(library||view==="player"||view==="overview"||view==="playlists")&&<Target players={players} selected={selected} change={target} error={connectionError}/>}
 </header>
   <main className={view!=="player"?"studio-main":"playback-main"}>{connectionError&&<div role="alert" className="alert">Core je nedostupný. {connectionError}
 </div>}{notice&&<div role="alert" className="alert">
@@ -63,7 +61,7 @@ function App(){
 <button aria-label="Zavřít" onClick={()=>setNotice("")}><Icon name="close"/></button>
 </div>}
   {view!=="player"&&<React.Suspense fallback="Načítám…"><Studio key={view} area={view} visible library={library} selected={selected} run={run} busy={busy} players={players}
-    editor={studio?editor:undefined} onEdit={(track,kind)=>{edit({track,kind});move("/studio");}} onClose={()=>edit(undefined)}/></React.Suspense>}
+    openPlayer={p=>target(p,true)} editor={studio?editor:undefined} onEdit={(track,kind)=>{edit({track,kind});move("/studio");}} onClose={()=>edit(undefined)}/></React.Suspense>}
   {view==="player"&&(selected?<Playback key={selected.id} player={selected} players={players} run={run} busy={busy} onTransferred={(target,warning)=>{setSlug(target.slug);history.replaceState(null,"",location.pathname+"?player="+encodeURIComponent(target.slug));if(warning)setNotice(warning);}}/>:<section className="empty">
 <h1>Žádný přehrávač</h1>
 <p>Nejprve připojte Player Agent pomocí párovacího kódu v části Systém → Zařízení.</p>

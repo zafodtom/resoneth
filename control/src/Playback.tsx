@@ -63,6 +63,15 @@ export function Playback({player,players,run,busy,onTransferred}:{player:Player;
   const [searchLoading,setSearchLoading]=useState(false);
   const [tab,setTab]=useState<Tab>(()=>{const s=localStorage.getItem("resoneth.player.tab") as Tab;return tabs.includes(s)?s:"track";});
   const [saveList,setSaveList]=useState<{revision:number;total:number;name:string}|null>(null);
+  const [choices,setChoices]=useState<{name:string;id:string;revision:number}[]>([]);
+  const [destination,setDestination]=useState(""),[duplicates,keepDuplicates]=useState(false);
+  const existing=choices.find(l=>l.id===destination);
+  useEffect(()=>{
+    if(!saveList)return;
+    let live=true;
+    api<typeof choices>("/studio/playlists").then(r=>{if(live)setChoices(r);}).catch(e=>{if(live)setSaveError(String(e));});
+    return ()=>{live=false;};
+  },[!!saveList]);
   const [savedList,setSavedList]=useState("");
   const [saveError,setSaveError]=useState("");
   useEffect(()=>{if(!savedList)return;const timer=window.setTimeout(()=>setSavedList(""),3500);return ()=>window.clearTimeout(timer);},[savedList]);
@@ -260,6 +269,7 @@ export function Playback({player,players,run,busy,onTransferred}:{player:Player;
           <button title="Další skladba" aria-label="Další skladba" disabled={disabled||now.cursor+1>=now.total} onClick={()=>send("next")}><Icon name="next"/></button>
           <button title="Zastavit" aria-label="Zastavit" disabled={disabled||!track} onClick={()=>send("stop")}><Icon name="stop"/></button>
           <button title="Náhodné přehrávání fronty" aria-label="Náhodné přehrávání fronty" aria-pressed={queue.mode==="random"} className={queue.mode==="random"?"chosen":""} disabled={queueDisabled||!queue.total} onClick={()=>run("queue.mode",()=>update({operation:"mode",mode:queue.mode==="random"?"sequential":"random"}))}><Icon name="shuffle"/></button>
+          <button title="Uložit frontu jako playlist" aria-label="Uložit frontu jako playlist" disabled={busy||moving||queueLoading||!queue.total} className="queue-save-button" onClick={()=>{setSavedList("");setSaveError("");setDestination("");keepDuplicates(false);setChoices([]);setSaveList({revision:queue.revision,total:queue.total,name:""});}}><Icon name="save"/></button>
           <div className="spacer"/>{track&&<>
             <button title="Líbí" aria-label="Líbí" aria-pressed={track.preference===1} className={track.preference===1?"chosen":""} disabled={busy} onClick={()=>run("rating.like",()=>api("/tracks/"+track.id+"/preference","PUT",{value:track.preference===1?0:1}))}><Icon name="like"/></button>
             <button title="Nelíbí" aria-label="Nelíbí" aria-pressed={track.preference===-1} className={track.preference===-1?"chosen":""} disabled={busy} onClick={()=>run("rating.dislike",()=>api("/tracks/"+track.id+"/preference","PUT",{value:track.preference===-1?0:-1}))}><Icon name="dislike"/></button>
@@ -275,7 +285,6 @@ export function Playback({player,players,run,busy,onTransferred}:{player:Player;
         <div className="panel-head"><h2>Fronta <small>{queue.total.toLocaleString("cs")}</small></h2>
           {queueLoading&&<small role="status">Načítám…</small>}
           <small className="queue-saving" role="status" style={{visibility:moving?"visible":"hidden"}}>Ukládám…</small>
-          <button title="Uložit frontu jako playlist" aria-label="Uložit frontu jako playlist" disabled={busy||moving||queueLoading||!queue.total} className="queue-save-button" onClick={()=>{setSavedList("");setSaveError("");setSaveList({revision:queue.revision,total:queue.total,name:""});}}><Icon name="save"/></button>
           <button title="Vyprázdnit frontu" aria-label="Vyprázdnit frontu" disabled={disabled||!queue.total} onClick={()=>{if(confirm("Vyprázdnit frontu a zastavit přehrávání?"))void run("queue.clear",async()=>{await update({operation:"clear"});});}}><Icon name="trash"/></button>
         </div>
         {moveError&&<p className="warning" role="alert">{moveError}</p>}
@@ -316,12 +325,17 @@ export function Playback({player,players,run,busy,onTransferred}:{player:Player;
       </section>
     </div>
     {savedList&&<div className="queue-toast" role="status"><Icon name="check"/><span>{savedList}</span><button aria-label="Zavřít oznámení" onClick={()=>setSavedList("")}><Icon name="close"/></button></div>}
-    {saveList&&<div className="overlay"><form className="dialog" role="dialog" aria-modal="true" aria-label="Uložit frontu jako playlist" onSubmit={e=>{e.preventDefault();const snapshot=saveList;setSaveError("");void run("queue.save_playlist",async()=>{try{await api("/studio/playlists/from-queue","POST",{device_id:player.id,revision:snapshot.revision,name:snapshot.name});setSaveList(null);setSavedList("Playlist uložen · "+snapshot.name.trim());}catch(e){setSaveError(e instanceof Error?e.message:String(e));}});}}>
-      <h2>Uložit frontu jako playlist</h2><label>Název playlistu<input autoFocus required maxLength={100} value={saveList.name} aria-invalid={!!saveError} aria-describedby={saveError?"queue-save-error":undefined} onChange={e=>{setSaveError("");setSaveList({...saveList,name:e.target.value});}}/></label>
+    {saveList&&<div className="overlay"><form className="dialog" role="dialog" aria-modal="true" aria-label="Uložit frontu jako playlist" onSubmit={e=>{e.preventDefault();const snapshot=saveList;setSaveError("");void run("queue.save_playlist",async()=>{try{if(existing)await api("/studio/playlists/"+existing.id+"/batch","PUT",{action:"queue",revision:existing.revision,device_id:player.id,queue_revision:snapshot.revision,duplicates});
+        else await api("/studio/playlists/from-queue","POST",{device_id:player.id,revision:snapshot.revision,name:snapshot.name,duplicates});setSaveList(null);setSavedList("Playlist uložen · "+(existing?.name||snapshot.name.trim()));}catch(e){setSaveError(e instanceof Error?e.message:String(e));}});}}>
+      <h2>Uložit frontu jako playlist</h2>
+      <label>Cíl<select disabled={busy} value={destination} onChange={e=>{setDestination(e.target.value);setSaveError("");}}>
+        <option value="">Nový playlist</option>{choices.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
+      {!existing&&<label>Název playlistu<input autoFocus required maxLength={100} value={saveList.name} aria-invalid={!!saveError} aria-describedby={saveError?"queue-save-error":undefined} onChange={e=>{setSaveError("");setSaveList({...saveList,name:e.target.value});}}/></label>}
       {saveError&&<p id="queue-save-error" className="queue-save-error" role="alert">{saveError}</p>}
-      <p>{saveList.total} skladeb · zachová aktuální pořadí a duplicity.</p>
+      <p>{saveList.total} skladeb · v pořadí fronty</p>
+      <label><input type="checkbox" checked={duplicates} onChange={e=>keepDuplicates(e.target.checked)}/> Povolit duplicity</label>
       {queue.revision!==saveList.revision&&<p role="alert">Fronta se změnila. Otevřete dialog znovu.</p>}
-      <div className="dialog-actions"><button type="button" disabled={busy} onClick={()=>setSaveList(null)}>Zrušit</button><button type="submit" className="primary" disabled={busy||!saveList.name.trim()||queue.revision!==saveList.revision}>Uložit playlist</button></div>
+      <div className="dialog-actions"><button type="button" disabled={busy} onClick={()=>setSaveList(null)}>Zrušit</button><button type="submit" className="primary" disabled={busy||(!existing&&!saveList.name.trim())||queue.revision!==saveList.revision}>Uložit playlist</button></div>
       </form></div>}
     {quick&&<div className="overlay" onClick={()=>{if(!busy)setQuick(null);}}>
       <form className="dialog" role="dialog" aria-modal="true" aria-label="Přidat do fronty" onClick={e=>e.stopPropagation()} onSubmit={e=>{e.preventDefault();void run("queue.quick_play",async()=>{

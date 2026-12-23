@@ -33,6 +33,7 @@ def check(page):
     page.set_viewport_size(original)
     assert page.locator('.s-dashboard-summary').count()==2
     assert page.locator('.s-stats button').count()==8
+    page.locator('.s-content > details > summary').filter(has_text='Indexace').click()
     page.get_by_text('Zdroj hudby není dostupný.',exact=True).wait_for()
     assert page.locator('.s-dashboard-summary .s-tools').first.evaluate('el => parseFloat(getComputedStyle(el).gap)>0')
     tab('Playlisty')
@@ -141,7 +142,7 @@ def check(page):
     menu.get_by_role('combobox').select_option('other')
     with page.expect_response(lambda r:'/other/queue' in r.url and r.request.method=='POST'):
         hit('Přidat do fronty')
-    assert page.locator('.zone select').input_value()=='fixture'
+    assert page.locator('.zone summary').get_attribute('data-slug')=='fixture'
     assert page.get_by_label('Vybrat Track 999',exact=True).is_checked()
     assert requests[-1]['operation']=='append' and not requests[-1].get('start')
     tab('Výběr hudby')
@@ -382,7 +383,7 @@ def main(root):
             dialog.get_by_role('alert').get_by_text('Název již existuje',exact=True).wait_for()
             dialog.get_by_role('button',name='Zrušit').click()
             page.get_by_role('link',name='Přehled',exact=True).click()
-            page.locator('select[aria-label="Playlist"] option').filter(has_text='Saved queue (3)').wait_for(state='attached')
+            page.locator('select[aria-label="Playlist"] option').filter(has_text='Saved queue (2)').wait_for(state='attached')
             # No real player: verify direct handoff to an active target and automatic selection.
             source = {"id":"save-fixture","slug":"save-fixture","name":"Source","online":True}
             target = {"id":"target","slug":"target","name":"Target","online":True}

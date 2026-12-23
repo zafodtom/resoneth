@@ -297,7 +297,7 @@ def studio_router(store):
         return {'id':id}
 
     @router.put('/playlists/{id}/batch')
-    def batch(id:str,body:PlaylistBatch):
+    def playlist_batch(id:str,body:PlaylistBatch):
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
             row=c.execute('SELECT revision FROM playlists WHERE id=?',(id,)).fetchone()
