@@ -1,15 +1,15 @@
 [Unit]
 Description=Resoneth Sokar boot splash
-After=dev-fb0.device
-Wants=dev-fb0.device
+After=systemd-udev-trigger.service
 Before=resoneth-kiosk.service
-ConditionPathExists=/dev/fb0
+
 
 [Service]
 Type=simple
+ExecStartPre=/bin/sh -c 'for i in 1 2 3 4 5; do test ! -c /dev/fb0 || exit 0; sleep 1; done; exit 1'
+TimeoutStartSec=8
 ExecStart=/usr/bin/fbi -T 1 -d /dev/fb0 -noverbose -a /opt/resoneth-splash/sokar.png
-StandardInput=tty
-TTYPath=/dev/tty1
+StandardInput=null
 TimeoutStopSec=2
 
 [Install]

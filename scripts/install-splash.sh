@@ -4,9 +4,18 @@ set -euo pipefail
 [[ $(hostname | tr '[:upper:]' '[:lower:]') == sokar ]] || exit 1
 [[ $(cat /sys/class/graphics/fb0/virtual_size) == 800,480 ]] || exit 1
 [[ -f "$2" ]] || exit 1
+python3 - "$2" <<'PY'
+import struct, sys
+with open(sys.argv[1], "rb") as f:
+    header = f.read(24)
+if len(header) != 24 or header[:8] != b"\x89PNG\r\n\x1a\n" or header[12:16] != b"IHDR" or struct.unpack(">II", header[16:24]) != (800,480):
+    raise SystemExit("Expected 800x480 PNG")
+PY
 systemctl cat resoneth-kiosk.service >/dev/null
-apt-get update
-apt-get install -y --no-install-recommends --no-remove fbi
+if ! command -v fbi >/dev/null; then
+    apt-get update
+    apt-get install -y --no-install-recommends --no-remove fbi
+fi
 install -d -m 755 /opt/resoneth-splash /etc/systemd/system/resoneth-kiosk.service.d
 install -m 644 "$2" /opt/resoneth-splash/sokar.png
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
