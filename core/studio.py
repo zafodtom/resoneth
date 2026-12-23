@@ -31,7 +31,21 @@ class Mapping(Node):
 class Name(Model):
     name: str = Field(min_length=1,max_length=100)
 
+class PlaylistDetails(Name):
+    description: str = Field(default='',max_length=500)
+
+class PlaylistBatch(Model):
+    revision: int = Field(ge=0)
+    action: Literal['order','remove','add','queue','copy','details']
+    ids: list[str] = Field(default_factory=list,max_length=100000)
+    name: str = Field(default='',max_length=100)
+    description: str = Field(default='',max_length=500)
+    device_id: str = ''
+    queue_revision: int | None = Field(default=None,ge=0)
+    duplicates: bool = False
+
 class QueuePlaylist(Name):
+    duplicates: bool = True
     device_id: str
     revision: int = Field(ge=0)
 
@@ -264,16 +278,77 @@ def studio_router(store):
 
     @router.get('/playlists')
     def playlists():
-        return store.all("""SELECT p.*,count(i.id) n FROM playlists p LEFT JOIN playlist_items i
+        return store.all("""SELECT p.*,count(i.id) n,coalesce(s.value,'') description,
+            (SELECT group_concat(track_id) FROM (SELECT track_id FROM playlist_items
+             WHERE playlist_id=p.id ORDER BY position LIMIT 4)) covers
+            FROM playlists p LEFT JOIN settings s ON s.key='playlist-description:'||p.id LEFT JOIN playlist_items i
             ON p.id=i.playlist_id GROUP BY p.id ORDER BY sort_text(p.name),p.id""")
 
     @router.post('/playlists',status_code=201)
-    def create(body:Name):
+    def create(body:PlaylistDetails):
         id = uid()
         if not body.name.strip():
             raise HTTPException(422,'Vyplňte název')
-        if not store.execute('INSERT OR IGNORE INTO playlists(id,name) VALUES(?,?)',(id,body.name.strip())):
-            raise HTTPException(409,'Název již existuje')
+        with store.connect() as c:
+            if not c.execute('INSERT OR IGNORE INTO playlists(id,name) VALUES(?,?)',(id,body.name.strip())).rowcount:
+                raise HTTPException(409,'Název již existuje')
+            if body.description:
+                c.execute('INSERT INTO settings VALUES(?,?)',('playlist-description:'+id,body.description))
+        return {'id':id}
+
+    @router.put('/playlists/{id}/batch')
+    def batch(id:str,body:PlaylistBatch):
+        with store.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            row=c.execute('SELECT revision FROM playlists WHERE id=?',(id,)).fetchone()
+            if not row or row[0]!=body.revision:
+                raise HTTPException(409,'Playlist se změnil. Obnovte seznam.')
+            items=dict(c.execute('SELECT id,track_id FROM playlist_items WHERE playlist_id=? ORDER BY position',(id,)))
+            ids=body.ids
+            if body.action in ('copy','details'):
+                name=body.name.strip()
+                if not name:
+                    raise HTTPException(422,'Vyplňte název')
+                if body.action=='copy':
+                    new=uid()
+                    if not c.execute('INSERT OR IGNORE INTO playlists(id,name) VALUES(?,?)',(new,name)).rowcount:
+                        raise HTTPException(409,'Název již existuje')
+                    c.executemany('INSERT INTO playlist_items VALUES(?,?,?,?)',
+                                  ((uid(),new,t,i) for i,t in enumerate(items.values())))
+                    id=new
+                elif not c.execute('UPDATE OR IGNORE playlists SET name=? WHERE id=?',(name,id)).rowcount:
+                    raise HTTPException(409,'Název již existuje')
+                c.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',('playlist-description:'+id,body.description))
+            elif body.action in ('remove','order'):
+                chosen=set(ids)
+                if not ids or len(chosen)!=len(ids) or not chosen<=items.keys():
+                    raise HTTPException(422,'Neplatný výběr položek')
+                if body.action=='remove':
+                    c.executemany('DELETE FROM playlist_items WHERE playlist_id=? AND id=?',((id,k) for k in ids))
+                    ids=[k for k in items if k not in chosen]
+                elif len(ids)!=len(items):
+                    raise HTTPException(422,'Neúplné pořadí')
+                c.execute('UPDATE playlist_items SET position=-position-1 WHERE playlist_id=?',(id,))
+                c.executemany('UPDATE playlist_items SET position=? WHERE playlist_id=? AND id=?',
+                              ((i,id,k) for i,k in enumerate(ids)))
+            else:
+                if body.action=='queue':
+                    q=c.execute('SELECT revision FROM queues WHERE device_id=?',(body.device_id,)).fetchone()
+                    if not q or q[0]!=body.queue_revision:
+                        raise HTTPException(409,'Fronta se změnila.')
+                    ids=[r[0] for r in c.execute('SELECT track_id FROM queue_entries WHERE device_id=? ORDER BY position',(body.device_id,))]
+                if not body.duplicates:
+                    seen=set(items.values())
+                    ids=[t for t in dict.fromkeys(ids) if t not in seen]
+                if not ids:
+                    raise HTTPException(422,'Žádné nové skladby')
+                try:
+                    c.executemany('INSERT INTO playlist_items VALUES(?,?,?,?)',
+                                  ((uid(),id,t,i) for i,t in enumerate(ids,len(items))))
+                except sqlite3.IntegrityError:
+                    raise HTTPException(422,'Neplatná skladba')
+            if body.action!='copy':
+                c.execute('UPDATE playlists SET revision=revision+1 WHERE id=?',(id,))
         return {'id':id}
 
     @router.post('/playlists/from-queue',status_code=201)
@@ -290,6 +365,8 @@ def studio_router(store):
             if q[0]!=body.revision:
                 raise HTTPException(409,'Fronta se změnila. Otevřete dialog znovu.')
             rows=c.execute('SELECT track_id FROM queue_entries WHERE device_id=? ORDER BY position',(body.device_id,)).fetchall()
+            if not body.duplicates:
+                rows=list(dict.fromkeys(tuple(r) for r in rows))
             if not rows:
                 raise HTTPException(422,'Fronta je prázdná')
             if not c.execute('INSERT OR IGNORE INTO playlists(id,name) VALUES(?,?)',(id,name)).rowcount:
@@ -318,6 +395,7 @@ def studio_router(store):
                 raise HTTPException(409,'Playlist byl změněn. Obnovte seznam.')
             if action=='delete':
                 c.execute('DELETE FROM playlists WHERE id=?',(id,))
+                c.execute('DELETE FROM settings WHERE key=?',('playlist-description:'+id,))
             elif action=='rename':
                 if not value.strip() or not c.execute('UPDATE OR IGNORE playlists SET name=? WHERE id=?',(value.strip(),id)).rowcount:
                     raise HTTPException(409,'Ověřte název playlistu')

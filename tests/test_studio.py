@@ -170,6 +170,54 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(c.get(url).status_code,404)
         self.assertEqual(self.store.queue('dev')['revision'],42)
 
+    def test_batch_playlist_and_multidisc(self):
+        c=self.app()
+        for disc in (1,2):
+            file=self.music/f'First/CD {disc}/A.flac'
+            file.parent.mkdir(parents=True)
+            file.touch()
+        self.assertEqual(self.index(),'completed')
+        self.assertEqual(c.get('/api/v1/manage/quality').json(),[])
+        a,b=[r['id'] for r in self.store.all('SELECT id FROM tracks ORDER BY disc')]
+        self.store.execute("UPDATE tracks SET disc=1 WHERE id=?",(b,))
+        self.assertEqual(len(c.get('/api/v1/manage/quality').json()),2)
+        url=API+'playlists/'+c.post(API+'playlists',json={'name':'Mix','description':'Notes'}).json()['id']
+        def batch(rev,action,ids,expected=200,**extra):
+            r=c.put(url+'/batch',json=dict(revision=rev,action=action,ids=ids,**extra))
+            self.assertEqual(r.status_code,expected,r.text)
+            return r.json()
+        batch(0,'add',[a,b,a])
+        batch(0,'remove',['bad'],409)
+        batch(1,'add',[a],422)
+        batch(1,'add',[a,'bad'],422,duplicates=True)
+        items=c.get(url).json()['items']
+        self.assertEqual([x['id'] for x in items],[a,b])
+        x,y=[i['item_id'] for i in items]
+        batch(1,'order',[x,x],422)
+        batch(1,'order',[x],422)
+        batch(1,'order',[y,x])
+        self.assertEqual([i['item_id'] for i in c.get(url).json()['items']],[y,x])
+        copy=batch(2,'copy',[],name='Copy',description='Notes')['id']
+        batch(2,'remove',[y])
+        self.assertEqual(c.get(url).json()['items'][0]['position'],0)
+        self.assertEqual(c.get(API+'playlists/'+copy).json()['total'],2)
+        self.assertEqual(c.get(API+'playlists').json()[0]['description'],'Notes')
+
+    def test_queue_playlist_revisions_and_play(self):
+        from core.main import studio_selection
+        from core.models import QueueChange
+        self.legacy()
+        c=self.app()
+        pid=c.post(API+'playlists',json={'name':'Mix'}).json()['id']
+        url=API+'playlists/'+pid+'/batch'
+        body=dict(revision=0,action='queue',device_id='dev',queue_revision=41)
+        self.assertEqual(c.put(url,json=body).status_code,409)
+        self.assertEqual(c.put(url,json=dict(body,queue_revision=42)).status_code,200)
+        for mode in ('random','sequential'):
+            change=QueueChange(revision=42,scope='playlist',value=pid,playlist_revision=1,start=True,mode=mode)
+            self.assertEqual(studio_selection(self.store,change),['t'])
+        self.assertEqual(self.store.queue('dev')['revision'],42)
+
     def test_tag_sources(self):
         from types import SimpleNamespace
         audio = SimpleNamespace(tags={'TXXX:DYNAMIC RANGE':['DR12'],'TXXX:ALBUM DYNAMIC RANGE':['11'],

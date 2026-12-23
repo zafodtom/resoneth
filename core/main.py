@@ -23,7 +23,10 @@ from protocol.messages import media_path, MAX_QUEUE, VERSION
 APP_VERSION="0.9.0-alpha.8"
 def studio_selection(store,body):
     """Expand a Studio shortcut using one read snapshot, retaining playlist duplicates."""
-    if body.operation not in ('append','insert','replace') or body.start or body.mode!='sequential' or (not body.value and body.scope!='random_sample'):
+    play_list = body.scope=='playlist' and body.operation=='replace' and body.start
+    if (body.operation not in ('append','insert','replace')
+            or ((body.start or body.mode!='sequential') and not play_list)
+            or (not body.value and body.scope!='random_sample')):
         raise HTTPException(422,'Neplatná operace fronty z katalogu')
     with store.connect() as c:
         c.execute('BEGIN')
@@ -34,8 +37,9 @@ def studio_selection(store,body):
             if not row or body.playlist_revision!=row[0]:
                 raise HTTPException(409,'Playlist se změnil. Obnovte seznam.')
             rows=c.execute("""SELECT track_id FROM playlist_items WHERE playlist_id=?
-                AND track_id NOT IN (SELECT track_id FROM unavailable) ORDER BY position LIMIT ?""",
-                (body.value,MAX_QUEUE+1))
+                AND track_id NOT IN (SELECT track_id FROM unavailable)
+                AND (?!='random' OR track_id NOT IN (SELECT track_id FROM preferences WHERE value=-1))
+                ORDER BY position LIMIT ?""", (body.value,body.mode,MAX_QUEUE+1))
         else:
             if body.values and body.scope not in ('catalog_artist','release'):
                 raise HTTPException(422,'Neplatný hromadný výběr')
