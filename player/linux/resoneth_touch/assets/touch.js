@@ -232,31 +232,18 @@ async function power(action) {
 $("power-off").onclick = () => power("poweroff");
 $("power-reboot").onclick = () => power("reboot");
 const ambient = $("ambient"), photo = $("photo");
-const playerScene = document.querySelector("main");
 let idleSince = performance.now(), options, slide;
 function wake() {
   idleSince = performance.now();
-  if (!ambient.hidden) {
-    ambient.hidden = true;
-    // Present an opaque viewport before rebuilding the player scene.
-    document.body.classList.add("ambient-repaint");
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      playerScene.hidden = false;
-      document.body.classList.remove("ambient-repaint");
-    }));
-  }
+  ambient.hidden = true;
 }
 document.addEventListener("pointerdown", () => { idleSince = performance.now(); }, true);
 ambient.onclick = wake;
 function clock() {
   const now = new Date();
-  const time = now.toLocaleTimeString("cs-CZ", {hour:"2-digit",minute:"2-digit",hour12:false});
-  if ($("player-clock").textContent !== time) $("player-clock").textContent = time;
-  if (!ambient.hidden) {
-    if ($("clock").textContent !== time) $("clock").textContent = time;
-    const date = now.toLocaleDateString("cs-CZ", {weekday:"long",day:"numeric",month:"long",year:"numeric"});
-    if ($("date").textContent !== date) $("date").textContent = date;
-  }
+  $("clock").textContent = now.toLocaleTimeString("cs-CZ", {hour:"2-digit",minute:"2-digit",hour12:false});
+  $("player-clock").textContent = $("clock").textContent;
+  $("date").textContent = now.toLocaleDateString("cs-CZ", {weekday:"long",day:"numeric",month:"long",year:"numeric"});
 }
 function checkIdle() {
   if (!options?.enabled || busy || drag || dialog.open || powerDialog.open || (!options.while_playing && ready && current.state === "play")) {
@@ -264,9 +251,8 @@ function checkIdle() {
     return;
   }
   if (ambient.hidden && performance.now() - idleSince >= options.idle * 1000) {
-    playerScene.hidden = true;
-    ambient.hidden = false;
     clock();
+    ambient.hidden = false;
   }
   
 }
