@@ -38,6 +38,11 @@ fi
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 install -m 644 "$ROOT/deployment/raspberry-pi/resoneth-splash.service" /etc/systemd/system/
 install -m 644 "$ROOT/deployment/raspberry-pi/splash-kiosk.conf" /etc/systemd/system/resoneth-kiosk.service.d/90-splash.conf
+install -m 644 "$ROOT/deployment/raspberry-pi/sokar-terminal.py" /opt/resoneth-splash/
+install -m 644 "$ROOT/deployment/raspberry-pi/resoneth-terminal-splash.service" /etc/systemd/system/
+# Retire the local prototype without touching unrelated kiosk overrides.
+systemctl stop sokar-splash-test.service 2>/dev/null || true
+rm -f /etc/systemd/system/resoneth-kiosk.service.d/99-splash-test.conf /etc/systemd/system/sokar-splash-test.service
 python3 - <<'PY'
 from pathlib import Path
 p = Path("/boot/firmware/config.txt")

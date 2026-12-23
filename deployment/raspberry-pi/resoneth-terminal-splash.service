@@ -1,0 +1,11 @@
+[Unit]
+Description=Resoneth Sokar terminal splash
+ConditionPathExists=/dev/tty1
+ConditionPathExists=/opt/resoneth-splash/sokar-terminal.py
+
+[Service]
+Type=simple
+ExecStart=/bin/sh -c 'exec /usr/bin/python3 /opt/resoneth-splash/sokar-terminal.py --lcd > /dev/tty1'
+RuntimeMaxSec=32
+TimeoutStopSec=2
+Restart=no

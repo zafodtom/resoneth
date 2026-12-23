@@ -86,3 +86,6 @@ Owner approved ST-01–09, ST-11, ST-13–16. Eight controls in one row, web's 1
 
 ## Sokar Touch follow-up ST-01 rev.2, ST-17–21
 Physical acceptance of 05c0a62: 17 OK, ST-01 NOK (border), ST-11 unverified; all five functional checks OK. CI 51413119520 PASS. Dashed rectangular 100 button; silent successful commands, retain in-flight guard and errors without busy dimming. Player logo opens local power dialog, cancel or direct poweroff/reboot; ambient logo remains passive. Loopback POST with existing origin/header validation, strict action allowlist and one-shot guard; dedicated polkit logind authorization, no shell or Core changes. Physical power and visual acceptance pending. Installer adds polkitd if absent; uninstall authorization by removing /etc/polkit-1/rules.d/49-resoneth-touch-power.rules. No deployment.
+
+## Follow-up acceptance 2026-12-23
+Owner reported 10/10 OK for ST-01 rev.2, ST-17–21 and REG-01/02 on physical Sokar, including local reboot and shutdown. CI 51417877454 PASS (29dae9a). Optional boot splash documented in [SOKAR_SPLASH.md](SOKAR_SPLASH.md); independent of audio and Touch application.
