@@ -89,3 +89,6 @@ Physical acceptance of 05c0a62: 17 OK, ST-01 NOK (border), ST-11 unverified; all
 
 ## Follow-up acceptance 2026-12-23
 Owner reported 10/10 OK for ST-01 rev.2, ST-17–21 and REG-01/02 on physical Sokar, including local reboot and shutdown. CI 51417877454 PASS (29dae9a). Optional boot splash documented in [SOKAR_SPLASH.md](SOKAR_SPLASH.md); independent of audio and Touch application.
+
+## ST-22–26 — Ambient ghosting (2026-12-24)
+Owner observed faint clock/date/logo/caption over player after short Ambient use. Blank framebuffer and kiosk restart cleared it. Suspected compositor invalidation; panel retention not conclusively excluded. Explicit hidden CSS, mutually exclusive opaque scenes and no hidden clock/date updates. Three repeated browser transitions at both existing resolutions. No forced GPU layer or timed repaint hack; ST-24 deferred unless needed. Physical WPE/DRM acceptance pending. / Oprava překreslení, bez změny vzhledu, ovladačů nebo bootování.

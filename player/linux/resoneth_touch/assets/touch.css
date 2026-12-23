@@ -56,3 +56,8 @@ footer{min-height:0}
 #power-menu{min-height:0;min-width:0;padding:0;border:0;background:transparent;text-align:left;color:inherit;font-weight:bold}
 #power-dialog{width:min(560px,90vw);max-width:560px}
 #power-error{color:#ffbc91}
+
+/* ST-22/23: mutually exclusive opaque scenes; invalidate the whole viewport on wake. */
+#ambient[hidden],main[hidden],#photo[hidden]{display:none!important}
+main{position:relative;isolation:isolate;background:#141619}
+#ambient{isolation:isolate;z-index:2}
