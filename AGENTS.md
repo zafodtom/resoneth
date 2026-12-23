@@ -9,4 +9,8 @@ Use the plan for requirements, ARCHITECTURE for contracts, DECISIONS for rationa
 
 
 ## 2026-12-23 — Alpha.9 Unified Experience
-Owner approved [V01–V11 and E00–E06](docs/UI_ALPHA9_V01-V11.md) as the next web GUI implementation scope. This supersedes conflicting earlier UI stage proposals. Alpha.8 remains the implementation baseline; alpha.9 is not implemented or accepted. Preserve current History/statistics and themes; smart playlists, intelligent/AI selection and infrastructure expansion deferred. No deployment, merge or release authorized. All new AC-V checks pending.
+Owner approved [V01–V11 and E00–E06](docs/UI_ALPHA9_V01-V11.md) as the next web GUI implementation scope. This supersedes conflicting earlier UI stage proposals. Alpha.8 remains the implementation baseline; alpha.9 is partially implemented and not accepted. Preserve current History/statistics and themes; smart playlists, intelligent/AI selection and infrastructure expansion deferred. No deployment, merge or release authorized. All new AC-V checks pending.
+
+
+## 2026-12-23 — Alpha.9 revision 2
+Current handoff: alpha.9 is partially implemented, not accepted. Read revision 2 E07–E14 in docs/UI_ALPHA9_V01-V11.md before further implementation. E11/E12 together; AI-ENC deferred. Audit actual schema/provider rules, dev head and CI. No deployment, merge or release.
