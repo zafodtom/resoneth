@@ -182,7 +182,7 @@ U každého bodu zapiš OK, CHYBA nebo NEOVĚŘENO, zařízení, verzi a krátk�
 
 
 ## 2026-12-23 — Alpha.9 Unified Experience
-Owner approved [V01–V11 and E00–E06](UI_ALPHA9_V01-V11.md) as the next web GUI implementation scope. This supersedes conflicting earlier UI stage proposals. Alpha.8 remains the implementation baseline; alpha.9 is not implemented or accepted. Preserve current History/statistics and themes; smart playlists, intelligent/AI selection and infrastructure expansion deferred. No deployment, merge or release authorized. All new AC-V checks pending.
+Owner approved [V01–V11 and E00–E06](UI_ALPHA9_V01-V11.md) as the next web GUI implementation scope. This supersedes conflicting earlier UI stage proposals. Alpha.8 was the implementation baseline; alpha.9 is implemented in part and undergoing acceptance. Preserve current History/statistics and themes; smart playlists, intelligent/AI selection and infrastructure expansion deferred. No deployment, merge or release authorized. All new AC-V checks pending.
 
 ### Alpha.9 implementation evidence — 2026-12-23
 
@@ -199,4 +199,10 @@ Development candidate `f2d0efb6f9d393bc48b84c2c62ab67536b6d368e`: [Checks #375 P
 | V10 | Device settings persistence and communication UI; verify masked credentials, exported diagnostics and real rate limits. |
 | V11 | Responsive browser checks and existing themes; verify usability on owner desktop and mobile. V11-02 remains deferred. |
 
-All AC-V01–V11 owner checks remain **NEOVĚŘENO**. No NAS deployment, physical playback, live provider verification, merge or release performed in this series. Dedicated regression tests for the latest management and communication filters remain open. Do not treat CI as owner acceptance.
+All AC-V01–V11 owner checks remain **NEOVĚŘENO**. No NAS deployment, physical playback, live provider verification, merge or release performed in this series. Dedicated browser regressions for management and communication filters passed in Checks #381. Do not treat CI as owner acceptance.
+
+### Alpha.9 candidate for owner review
+
+Source candidate `652ec02b6ecd45c52b48c908a0c267544ffe1054`, [Checks #382 PASS](https://github.com/zafodtom/resoneth/actions/runs/51353561853). VERSION and Control package both report 0.9.0-alpha.9. Checks #381 covered accent-insensitive quality filtering and frozen communication search. The final source change closes the playlist picker on catalog context changes. Quality SQL partitions duplicate track numbers by release, disc and track; actual multidisc acceptance remains pending.
+
+For isolated NAS testing use the exact source candidate, preserve the private configuration and persistent data, back up before rebuilding Core, and verify health/version and catalog counts. No player update is required by the web-only scope. Run AC-V01–V11 in UI_ALPHA9_V01-V11.md; all owner checks remain pending. Full per-requirement conformity, live provider behavior, NAS performance and Windows workflow on this exact candidate have not been established. No release promotion authorized.
