@@ -12,6 +12,60 @@ API = '/api/v1/studio/'
 HEADERS = {'X-Resoneth':'1'}
 
 class StudioTests(unittest.TestCase):
+    def test_selected_article_media_conflict_and_restore(self):
+        from core.backup import snapshot,restore
+        from core.selection import references
+        client=self.app()
+        (self.music/'a.flac').write_bytes(b'frames')
+        self.index()
+        row=self.store.one('SELECT * FROM identities')
+        url='/api/v1/info/'+row['track_id']+'/artist'
+        entity={'id':'Q42','claims':{'P31':[{'mainsnak':{'datavalue':{'value':{'id':'Q5'}}}}]}}
+        credit=dict(author='Author',source='https://commons.wikimedia.org/?curid=1',license='CC0')
+        def preview():
+            with patch('core.providers.wikidata_entity',return_value=entity), \
+                 patch('core.providers.biography',return_value=('en','History','https://en.wikipedia.org/?oldid=1')), \
+                 patch('core.providers.portrait',return_value=(b'jpeg',credit)):
+                return client.post(url+'/preview',json=dict(provider='Wikidata',external_id='Q42')).json()['token']
+        def save(token,*fields):
+            return client.post(url+'/select',json=dict(token=token,fields=fields))
+        stale=preview()
+        self.assertFalse(client.get(url).json()['rows'])
+        self.assertEqual(save(preview(),'raw').status_code,422)
+        self.assertEqual(client.put(url,json=dict(language='de',data={'biography':'Eigener Text'})).status_code,200)
+        self.assertEqual(save(stale,'photo').status_code,409)
+        self.assertEqual(save(preview(),'biography').status_code,200)
+        self.assertFalse(references(self.path))
+        self.assertEqual(save(preview(),'photo').status_code,200)
+        self.assertEqual(client.get(url.rsplit('/',1)[0]+'/photo/local').content,b'jpeg')
+        self.store.execute("UPDATE articles SET updated=1")
+        restored=self.path.parent/'restored'
+        backup=self.path.parent/'snapshot'
+        snapshot(self.path,backup)
+        restore(backup,restored)
+        with TestClient(create_app(restored/'resoneth.sqlite',self.music),headers=HEADERS) as offline:
+            result=offline.get(url).json()
+            self.assertEqual(result['rows'][0]['data']['biography'],'Eigener Text')
+            self.assertEqual(result['rows'][1]['data']['biography'],'History')
+            self.assertEqual(result['provenance']['en:biography']['external_id'],'Q42')
+            self.assertEqual(offline.get(url.rsplit('/',1)[0]+'/photo/local').content,b'jpeg')
+        self.assertEqual((self.music/'a.flac').read_bytes(),b'frames')
+
+    def test_selection_scoped_to_kind_and_language(self):
+        client=self.app()
+        (self.music/'a.flac').write_bytes(b'frames')
+        self.index()
+        base='/api/v1/info/'+self.store.one('SELECT track_id FROM identities')['track_id']+'/'
+        for kind in ('artist','album','release','track'):
+            url=base+kind
+            with patch('core.encyclopedia.request',return_value={'id':(key:=uid()),'title':'Example','name':'Example'}):
+                token=client.post(url+'/preview',json=dict(provider='MusicBrainz',external_id=key)).json()['token']
+            self.assertEqual(client.post(url+'/select',json=dict(token=token,fields=['name'])).status_code,200)
+            self.assertEqual(client.get(url).json()['rows'][0]['data'],{'name':'Example'})
+        for lang,data in [('en',{'lyrics':'[00:02]Example'}),('cs',{'translation':'Ukázka'})]:
+            self.assertEqual(client.put(base+'track',json=dict(language=lang,data=data)).status_code,200)
+        self.assertEqual(len(client.get(base+'track').json()['rows']),3)
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -601,7 +655,7 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(self.store.one('SELECT count(*) n FROM unavailable')['n'],1)
         self.assertEqual(search(self.store,'',0,10)['total'],1)
 
-    def test_auto_refresh_confirmed_only(self):
+    def test_playback_never_refreshes_even_with_legacy_setting(self):
         client=self.app()
         (self.music/'a.flac').write_bytes(b'frames')
         self.index()
@@ -614,10 +668,11 @@ class StudioTests(unittest.TestCase):
         with patch('core.encyclopedia.lookup',return_value={'name':'Updated','mbid':mbid}) as fetch:
             client.get(url)
             fetch.assert_not_called()
-            self.assertEqual(client.put(url+'/refresh',json={'enabled':True}).status_code,200)
+            self.store.execute("INSERT INTO settings VALUES(?,'1')",('info-refresh:artist:'+row['artist_id'],))
+            self.assertEqual(client.put(url+'/refresh',json={'enabled':True}).status_code,409)
             self.assertEqual(client.get(url).json()['rows'][0]['data']['name'],'A')
-            self.assertEqual(client.get(url).json()['rows'][0]['data']['name'],'Updated')
-            fetch.assert_called_once_with('artist',mbid)
+            self.assertEqual(client.get(url).json()['rows'][0]['data']['name'],'A')
+            fetch.assert_not_called()
 
     def test_internal_art_and_quality(self):
         import base64,io

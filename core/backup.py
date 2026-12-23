@@ -7,6 +7,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 from .catalog import validate
+from .selection import references, media_file
 
 
 def copy_db(source, target):
@@ -35,6 +36,13 @@ def snapshot(db, destination, config=None):
     destination.mkdir(mode=0o700,exist_ok=False)
     files=['resoneth.sqlite']
     copy_db(db,destination/files[0])
+    for name in references(destination/files[0]):
+        target=media_file(destination/files[0],name)
+        target.parent.mkdir(mode=0o700,exist_ok=True)
+        shutil.copyfile(media_file(db,name),target)
+        if digest(target)!=target.stem:
+            raise ValueError('Media mismatch')
+        files.append('encyclopedia/'+name)
     if config:
         files.append('.env')
         shutil.copyfile(config,destination/'.env')
@@ -44,14 +52,23 @@ def snapshot(db, destination, config=None):
 
 def restore(source,destination):
     manifest=json.loads((source/'manifest.json').read_text())
-    if not isinstance(manifest,dict) or set(manifest) not in ({'resoneth.sqlite'},{'resoneth.sqlite','.env'}):
+    if not isinstance(manifest,dict) or 'resoneth.sqlite' not in manifest:
         raise ValueError('Invalid snapshot')
     destination.mkdir(mode=0o700,exist_ok=False)
     for name,value in manifest.items():
         file=source/name
+        if name not in ('resoneth.sqlite','.env'):
+            if name!='encyclopedia/'+file.name or media_file(source/'resoneth.sqlite',file.name)!=file or value!=file.stem:
+                raise ValueError('Invalid media')
         if file.is_symlink() or digest(file)!=value:
             raise ValueError('Snapshot mismatch')
     copy_db(source/'resoneth.sqlite',destination/'resoneth.sqlite')
+    for name in references(destination/'resoneth.sqlite'):
+        if 'encyclopedia/'+name not in manifest:
+            raise ValueError('Missing media')
+        target=media_file(destination/'resoneth.sqlite',name)
+        target.parent.mkdir(mode=0o700,exist_ok=True)
+        shutil.copyfile(media_file(source/'resoneth.sqlite',name),target)
     if '.env' in manifest:
         shutil.copyfile(source/'.env',destination/'.env')
         (destination/'.env').chmod(0o600)
