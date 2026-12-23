@@ -78,7 +78,8 @@ def studio_router(store):
 
     @router.get('/overview')
     def overview():
-        return snapshot.read()
+        # Scan policy is live configuration and must survive an immediate reload.
+        return {**snapshot.read(), 'full':full_scan(store)}
 
     @router.post('/overview/refresh')
     def refresh_overview():

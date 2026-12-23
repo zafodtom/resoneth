@@ -60,6 +60,10 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(result['provenance']['en:biography']['external_id'],'Q42')
             self.assertEqual(offline.get(url.rsplit('/',1)[0]+'/photo/local').content,b'jpeg')
         self.assertEqual((self.music/'a.flac').read_bytes(),b'frames')
+        (self.music/'other.png').write_bytes(data.getvalue())
+        self.store.execute("UPDATE tracks SET artwork='lost.jpg' WHERE id=?",(ids[0],))
+        self.store.execute("UPDATE tracks SET artwork='other.png' WHERE id=?",(ids[1],))
+        self.assertEqual(client.get('/api/v1/tracks/'+ids[0]+'/artwork').content,data.getvalue())
 
     def test_selection_scoped_to_kind_and_language(self):
         client=self.app()
@@ -209,6 +213,8 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(search(self.store,'',0,1)['items'][0]['id'],original)
         self.assertEqual(c.put(API+'settings',json={'full':True}).status_code,200)
         self.assertTrue(c.get(API+'overview').json()['full'])
+        self.assertEqual(c.put(API+'settings',json={'full':False}).status_code,200)
+        self.assertFalse(c.get(API+'overview').json()['full'])
 
     def test_playlists_history_and_conflicts(self):
         self.legacy()
@@ -721,6 +727,10 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(client.put('/api/v1/manage/edition/'+ids[0]+'?action=reset',json={}).status_code,200)
         self.assertFalse(self.store.one("SELECT 1 FROM settings WHERE key LIKE 'cover:%'"))
         self.assertEqual((self.music/'a.flac').read_bytes(),b'frames')
+        (self.music/'other.png').write_bytes(data.getvalue())
+        self.store.execute("UPDATE tracks SET artwork='lost.jpg' WHERE id=?",(ids[0],))
+        self.store.execute("UPDATE tracks SET artwork='other.png' WHERE id=?",(ids[1],))
+        self.assertEqual(client.get('/api/v1/tracks/'+ids[0]+'/artwork').content,data.getvalue())
 
     def test_bulk_atomicity_and_preferred_edition(self):
         client=self.app()
@@ -1108,6 +1118,7 @@ class StudioTests(unittest.TestCase):
             source=next(x for x in candidates['sources'] if x['provider']=='iTunes')
             self.assertEqual(source['state'],'review')
             self.assertEqual(source['candidates'][0]['external_id'],'99123')
+            client.get('/api/v1/discovery/candidates/'+release+'/release?provider=Discogs')
             confirmed=client.post('/api/v1/discovery/confirm/'+release+'/release/iTunes/99123',json={})
             self.assertEqual(confirmed.status_code,200)
             link=self.store.one("SELECT state FROM external_links WHERE kind='release' AND entity=? AND provider='iTunes'",(release,))

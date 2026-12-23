@@ -17,3 +17,7 @@ export function confirmAction(message:string):Promise<boolean>{
     dialog.showModal();
   });
 }
+
+export function confirmGenres(preview:{token:string;new_genres?:string[]}){
+  return !preview.new_genres?.length || confirmAction("Vytvořit nové žánry? "+preview.new_genres.join(", "));
+}

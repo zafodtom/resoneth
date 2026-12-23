@@ -216,24 +216,32 @@ def create_app(db_path=None,music_root=None,web_root=None):
         row=store.one("SELECT artwork,path,mtime_ns FROM tracks WHERE id=?",(id,))
         if not row:
             raise HTTPException(404,"No artwork")
-        try:
-            if row["artwork"]:
-                path=media_path(music,row["artwork"])
-                if path.suffix.lower() not in (".jpg",".jpeg",".png",".webp"):
-                    raise ValueError()
-                return FileResponse(path,headers={"Cache-Control":"private, no-cache"})
-            # Embedded artwork is loaded on demand, not during the initial scan.
-            import mutagen
-            audio=mutagen.File(media_path(music,row["path"]))
-            pictures=getattr(audio,"pictures",[])
-            if not pictures and audio and audio.tags:
-                pictures=[v for k,v in audio.tags.items() if str(k).startswith("APIC")]
-            if pictures:
-                pic=pictures[0]
-                if pic.mime in ("image/jpeg","image/png","image/webp") and len(pic.data)<=16*1024*1024:
-                    return Response(pic.data,media_type=pic.mime,headers={"Cache-Control":"private, no-cache"})
-        except Exception:
-            pass
+        # A stale artwork path must not prevent embedded or sibling artwork.
+        siblings=store.all("""SELECT t.artwork,t.path FROM catalog a JOIN catalog b USING(release_id)
+            JOIN tracks t ON t.id=b.track_id LEFT JOIN unavailable u ON u.track_id=t.id
+            WHERE a.track_id=? AND t.id<>? AND u.track_id IS NULL
+            ORDER BY t.artwork IS NULL,t.disc,t.track,t.id LIMIT 2""",(original_id,id))
+        for candidate in [row,*siblings]:
+            if candidate["artwork"]:
+                try:
+                    path=media_path(music,candidate["artwork"])
+                    if path.suffix.lower() in (".jpg",".jpeg",".png",".webp"):
+                        return FileResponse(path,headers={"Cache-Control":"private, no-cache"})
+                except (ValueError,OSError):
+                    pass
+            try:
+                import mutagen
+                audio=mutagen.File(media_path(music,candidate["path"]))
+                pictures=getattr(audio,"pictures",[])
+                if not pictures and audio and audio.tags:
+                    pictures=[v for k,v in audio.tags.items() if str(k).startswith("APIC")]
+                for pic in pictures:
+                    if pic.mime in ("image/jpeg","image/png","image/webp") and len(pic.data)<=16*1024*1024:
+                        return Response(pic.data,media_type=pic.mime,headers={"Cache-Control":"private, no-cache"})
+            except ImportError:
+                continue
+            except (ValueError,OSError,mutagen.MutagenError,AttributeError):
+                continue
         fallback=store.one("""SELECT value FROM settings JOIN catalog ON key='info-image:release:'||release_id
             WHERE track_id=?""",(original_id,))
         if fallback:

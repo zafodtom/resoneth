@@ -1,4 +1,5 @@
 import {useEffect,useState} from "react";
+import {confirmGenres} from "./confirm";
 import {api} from "./api";
 
 const labels={year:"Rok vydání",title:"Název",artist:"Interpret",album:"Album",album_artist:"Interpret alba",genre:"Žánr",disc:"Disk",track:"Číslo skladby"};
@@ -15,7 +16,7 @@ export function Editor({ids,done,edition=false,expanded=false,artworkOnly=false}
       else if(action)await api("/manage/edition/"+ids[0]+"?action="+action,"PUT");
       else{
         const result=await api<Preview>("/manage/edit","POST",{ids,changes:{[field]:reset?null:value},confirm:preview?.token||""});
-        if(!preview){setPreview(result);return;}
+        if(!preview){if(await confirmGenres(result))setPreview(result);return;}
       }
       setPreview(undefined);done();
     }catch(e){setPreview(undefined);setError(String(e));}finally{setBusy(false);}

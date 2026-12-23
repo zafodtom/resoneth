@@ -1,3 +1,4 @@
+import {confirmGenres} from "./confirm";
 import {confirmAction} from "./confirm";
 import type {Context} from "./Studio";
 import {useEffect,useRef,useState} from "react";
@@ -49,6 +50,7 @@ function TrackForm({row,done,dirty}:{row:Detail;done:()=>void;dirty:(v:boolean)=
     try{
       const body={ids:[row.id],changes};
       const preview=await api<{token:string;rows:{before:Record<Field,unknown>}[]}>("/manage/edit","POST",body);
+      if(!await confirmGenres(preview))return;
       const keys=Object.keys(changes) as Field[];
       if(keys.some(k=>String(preview.rows[0].before[k]??"")!==original(k)))throw Error("Údaje se změnily. Obnovte výběr.");
       if(keys.some(k=>["album","artist","album_artist"].includes(k))&&!await confirmAction("Změna může přesunout skladbu k jinému albu nebo interpretovi. Pokračovat?"))return;
@@ -87,6 +89,7 @@ function AlbumForm({album,summary,close,dirty,saved}:{album:Row;summary:Row;clos
       }
       const body={ids:items.map(x=>x.id),changes,album_scope:album.id};
       const preview=await api<{token:string;rows:{before:Record<string,string>}[]}>("/manage/edit","POST",body);
+      if(!await confirmGenres(preview))return;
       const lines=Object.entries(changes).map(([field,value])=>{
         const values=new Set(preview.rows.map(r=>r.before[field]));
         return ({album:"Album",album_artist:"Interpret alba",genre:"Žánr",year:"Rok vydání"} as Record<string,string>)[field]+" · "+
@@ -175,14 +178,18 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
 
   const [treeSearch,setTreeSearch]=useState({q:"",letter:""});
   const [explicitRelease,chooseRelease]=useState("");
-  const dirty=useRef(false);
+  const dirty=useRef(false),articleDirty=useRef(false),catalogChanged=useRef(false);
+  function closeSources(){
+    fetchData(0);
+    if(catalogChanged.current){catalogChanged.current=false;renew(n=>n+1);update();}
+  }
   const scroll=useRef<HTMLDivElement>(null);
   useEffect(()=>{lastPlace=here;},[here]);
   const [detailVersion,renew]=useState(0);
   useEffect(()=>{
-    function before(e:BeforeUnloadEvent){if(dirty.current){e.preventDefault();e.returnValue=true;}}
+    function before(e:BeforeUnloadEvent){if(dirty.current||articleDirty.current){e.preventDefault();e.returnValue=true;}}
     function protect(e:MouseEvent){
-      if(dirty.current&&(e.target as Element)?.closest?.(".top a")&&!allow()){e.preventDefault();e.stopPropagation();}
+      if((dirty.current||articleDirty.current)&&(e.target as Element)?.closest?.(".top a")&&!allow()){e.preventDefault();e.stopPropagation();}
     }
     window.addEventListener("beforeunload",before);
     document.addEventListener("click",protect,true);
@@ -197,7 +204,6 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
   const groups:Scope[]=branch==="years"?years.value||[]:(nodes.value||[]).map(g=>({genre:g.main,sub:g.sub}));
   const artists=<TreePages key={JSON.stringify(treeFilter)} url={"/studio/catalog?"+new URLSearchParams({view:"artists",...treeFilter})}
     revision={revision} render={r=><ArtistBranch key={r.id} artist={r} scope={group} path={path} revision={revision} move={move}/>}/>;
-  const treeURL="/studio/catalog?"+new URLSearchParams({view:"artists",...treeFilter});
   const releaseId=kind==="release"?current?.id:current?.default_release;
   const edition=useRead<Page>(releaseId&&kind==="album"?"/studio/catalog?view=releases&release="+encodeURIComponent(releaseId):"",revision).value?.items[0];
   const header=edition||current;
@@ -213,9 +219,6 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
     else if(entry.kind!=="genre"&&(entry.kind!=="artist"||kind==="artist"))params.set(entry.kind,entry.id);
   }
   if(tab==="editions"){params.set("view","releases");params.delete("release");params.set("album",current?.id||"");params.set("sort","name");}
-  const streamParams=new URLSearchParams(params);
-  streamParams.delete("offset");streamParams.delete("limit");
-  const streamUrl="/studio/catalog?"+streamParams;
   const page=useRead<Page>(view==="genres"?"":"/studio/catalog?"+params,revision);
   const genres=useRead<{main:string;sub:string;n:number}[]>(view==="genres"?"/studio/genre-tree":"",revision);
   const genreRows=genres.value?.map(g=>({id:JSON.stringify([g.main,g.sub]),name:g.main,sub:g.sub,n:g.n,duration:0}))
@@ -235,7 +238,11 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
   },[focus,scrollKey]);
   const artist=useRead<{rows:{data:Record<string,string>}[]}>(kind==="artist"&&track?"/info/"+track+"/artist":"",revision+articleVersion);
   const bio=Object.assign({},...(artist.value?.rows||[]).slice().reverse().map(x=>x.data)) as Record<string,string>;
-  function allow(){if(dirty.current&&!window.confirm("Zahodit neuložené úpravy skladby?"))return false;dirty.current=false;return true;}
+  function allow(){
+    if(!dirty.current&&!articleDirty.current)return true;
+    say("Nejprve uložte nebo vraťte rozpracované úpravy.");
+    return false;
+  }
   function move(next:Place,mode:"back"|"forward"|"new"="new"){
     if(!allow())return;
     renew(n=>n+1);back(mode==="back"?past.slice(0,-1):[...past.slice(-49),here]);
@@ -258,7 +265,7 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
     if(next==="editions"||tab==="editions"){search("");set({...here,q:"",letter:"",offset:0,sort:"",desc:false});}
   }
   function getData(specific=false){
-    if(dirty.current){say("Nejprve uložte nebo zrušte úpravy.");return;}
+    if(dirty.current||articleDirty.current){say("Nejprve uložte nebo zrušte úpravy.");return;}
     chooseRelease(specific?"release":"");fetchData(n=>n+1);
   }
   function editAlbum(){
@@ -279,10 +286,11 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
   async function genreEdit(row:Row,value:string){
     const genre=value.trim();
     if(!genre||genre===row.genre)return;
-    if(dirty.current){say("Nejdříve uložte nebo zrušte rozpracované úpravy.");return;}
+    if(dirty.current||articleDirty.current){say("Nejdříve uložte nebo zrušte rozpracované úpravy.");return;}
     try{
       const body={ids:[row.id],changes:{genre}};
       const preview=await api<{token:string;rows:{before:{genre:string}}[]}>("/manage/edit","POST",body);
+      if(!await confirmGenres(preview))return;
       if((preview.rows[0].before.genre||"")!==(row.genre||""))throw Error("Žánr se mezitím změnil. Obnovte seznam.");
       await api("/manage/edit","POST",{...body,confirm:preview.token});saved();
     }catch(e){say(String(e));}
@@ -371,17 +379,17 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
             {tableTracks&&<td>{r.dr||"—"}</td>}</tr>)}</tbody></table>}
       </div></>:tab!=="sources"&&track&&current&&current.kind!=="genre"&&<div className="ws-scroll ws-body">
         {tab==="article"||tab==="meta"||tab==="notes"?<Article key={track+current.kind+tab} track={track} initialKind={current.kind} direct edit={tab!=="article"} reading={tab==="article"} notesOnly={tab==="notes"}
-          reload={tab==="article"?articleVersion:undefined} manualOnly={tab!=="article"} onDirty={v=>dirty.current=v} onSaved={saved} onMatched={update}/>:<Editor ids={[activeRelease||track]} edition artworkOnly done={saved}/>}
+          reload={tab==="article"?articleVersion:undefined} manualOnly={tab!=="article"} onDirty={v=>articleDirty.current=v} onSaved={()=>{articleDirty.current=false;say("Uloženo v Core");refreshArticle(n=>n+1);}} onMatched={update}/>:<Editor ids={[activeRelease||track]} edition artworkOnly done={saved}/>}
       </div>}
       {request>0&&(explicitRelease==="track"&&focus?
         <SourceDialog name={detail.value?.title||"Skladba"} track={focus} kind="track" request={request}
-          close={()=>fetchData(0)} onArticle={()=>refreshArticle(n=>n+1)}/>:
+          close={closeSources} onArticle={()=>{catalogChanged.current=true;refreshArticle(n=>n+1);}}/>:
         track&&current&&current.kind!=="genre"&&<SourceDialog key={track+current.kind+explicitRelease} name={current.name} request={request}
           editionTrack={kind==="album"&&!explicitRelease?activeRelease:undefined} track={explicitRelease?activeRelease||track:track} kind={explicitRelease?"release":current.kind}
-          release={releaseId||resolved.value?.release_id} close={()=>fetchData(0)} onArticle={()=>refreshArticle(n=>n+1)}/>)}
+          release={releaseId||resolved.value?.release_id} close={closeSources} onArticle={()=>{catalogChanged.current=true;refreshArticle(n=>n+1);}}/>)}
     </div>
     <div className="ws-inspector" aria-label="Inspektor">
-      {(renaming||(kind==="album"&&current?.editions===1&&!!header?.n&&header.n<=200&&!picked.length&&!focus))&&current&&header?<AlbumForm key={current.id+":"+revision+":"+detailVersion} album={current} summary={header} dirty={v=>dirty.current=v}
+      {(renaming||(kind==="album"&&current?.editions===1&&!!header?.n&&header.n<=200&&!picked.length&&!focus))&&current&&header?<AlbumForm key={current.id+":"+detailVersion} album={current} summary={header} dirty={v=>dirty.current=v}
         close={()=>{dirty.current=false;rename(false);renew(n=>n+1);}}
         saved={changes=>{
           dirty.current=false;rename(false);
@@ -390,9 +398,10 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
         }}/>:picked.length?<><h2>Výběr · {picked.length}</h2><Editor key={JSON.stringify(picked)} ids={picked} expanded done={saved}/></>:focus?<>
         <small className="focus-label">Vybraná skladba · {detail.value?.track||"—"}</small>
         <h2>{detail.value?.title||"Skladba"}</h2>
-        <button disabled={!detail.value} onClick={()=>{if(dirty.current){say("Nejprve uložte změny.");return;}chooseRelease("track");fetchData(n=>n+1);}}><Icon name="refresh"/>Získat údaje</button>
+        <button disabled={!detail.value} onClick={()=>{if(dirty.current||articleDirty.current){say("Nejprve uložte změny.");return;}chooseRelease("track");fetchData(n=>n+1);}}><Icon name="refresh"/>Získat údaje</button>
         {detail.value&&<TrackForm key={focus+":"+detailVersion} row={detail.value} dirty={v=>dirty.current=v} done={saved}/>}
-        <Article track={focus} key={focus} reload={articleVersion} edit/>
+        <Article track={focus} key={focus} direct manualOnly initialKind="track" reload={articleVersion} edit
+          onDirty={v=>articleDirty.current=v} onSaved={()=>{articleDirty.current=false;say("Uloženo v Core");}}/>
       </>:<>{!current&&<><h2>{roots[root]}</h2><p>{data?.total??"—"} položek</p></>}
         {current&&<><h2>{current.name}</h2><p>{[header?.artist,header?.year,header?.label,header?.catalog_number,header?.genre].filter(Boolean).join(" · ")}</p>
           {kind==="artist"&&<p>{[bio.origin,bio.activity,bio.genres,bio.members].filter(Boolean).join(" · ")}</p>}
@@ -402,7 +411,7 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
       {!focus&&!picked.length&&current&&current.kind!=="genre"&&track&&<>
         {kind==="album"&&activeRelease&&<button onClick={()=>getData(true)}>Vyhledat konkrétní edici</button>}
         <Article track={track} key={current.id} initialKind={current.kind} direct edit manualOnly
-          reload={articleVersion} onDirty={v=>dirty.current=v} onSaved={saved}/>
+          reload={articleVersion} onDirty={v=>articleDirty.current=v} onSaved={()=>{articleDirty.current=false;say("Uloženo v Core");refreshArticle(n=>n+1);}}/>
       </>}
     </div>
     <div className="ws-bar ws-status"><strong role="status">{notice||index}</strong>{overview&&<span>{count(overview.tracks)} skladeb · {count(overview.albums)} alb · {count(overview.artists)} interpretů</span>}</div>

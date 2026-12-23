@@ -12,6 +12,7 @@ type Preview={tracks?:Pair[];token?:string;eligible?:string[];edition?:boolean;p
 type Props={query:string;provider:string;track:string;editionTrack?:string;release?:string;kind:Kind;name:string;request:number;onArticle:()=>void};
 
 function readable(text:string){
+  if(/^\[(['"]).*\1\]$/.test(text))return text.slice(2,-2).split(/['"],\s*['"]/).join(" · ");
   return text.replace(/\[(?:a|l|url)=([^\]]+)\]/gi,"$1").replace(/\[\/?(?:b|i|u|url)\]/gi,"");
 }
 export function SourcePanel({query,provider,track,editionTrack,release,kind,name,request,onArticle}:Props){
@@ -23,6 +24,15 @@ export function SourcePanel({query,provider,track,editionTrack,release,kind,name
   const [lookup,find]=useState(0);
   const generation=useRef(0);
   const linked=info?.external_ids||[];
+  const [services,setServices]=useState<string[]>([]);
+  useEffect(()=>{
+    let live=true;
+    Promise.all([api<{providers:{name:string;enabled:boolean}[]}>("/discovery/providers"),
+      api<{order:string[]}>("/discovery/providers/order/"+kind)]).then(([status,order])=>{
+        if(live)setServices(order.order.filter(p=>p!=="MusicBrainz"&&(!provider||provider===p)&&status.providers.some(x=>x.name===p&&x.enabled)));
+      }).catch(e=>{if(live)say(String(e));});
+    return ()=>{live=false;};
+  },[kind,provider]);
   async function load(search:boolean){
     const id=++generation.current;
     const valid=()=>generation.current===id;
@@ -32,8 +42,8 @@ export function SourcePanel({query,provider,track,editionTrack,release,kind,name
       if(!valid())return;
       setInfo(data);
       const jobs:Promise<void>[]=[];
-      async function details(endpoint:string){
-          const r=await api<{sources:Preview[]}>(endpoint,"POST",provider?{providers:[provider]}:{});
+      async function details(endpoint:string,service:string){
+          const r=await api<{sources:Preview[]}>(endpoint,"POST",{providers:[service]});
           const pending=r.sources.filter(x=>x.state==="waiting"&&x.retry&&x.retry<=4);
           if(pending.length){
             await new Promise(resolve=>setTimeout(resolve,Math.max(...pending.map(x=>x.retry||0))*1000+150));
@@ -52,13 +62,15 @@ export function SourcePanel({query,provider,track,editionTrack,release,kind,name
             const detail=await api<Info>(editionUrl);
             if(!valid()||!detail.external_ids.length)return;
             setEditionInfo(detail);
-            const preview=await details(editionUrl+"/external");
-            if(valid())setEdition(preview.map(r=>({...r,edition:true})));
+            await Promise.all(detail.external_ids.filter(x=>["Discogs","iTunes","TheAudioDB"].includes(x.provider)).map(async x=>{
+              const preview=await details(editionUrl+"/external",x.provider);
+              if(valid())setEdition(old=>[...old.filter(r=>r.provider!==x.provider),...preview.map(r=>({...r,edition:true}))]);
+            }));
           })());
         }
       }
-      if(data.external_ids.some(x=>["Discogs","iTunes","TheAudioDB"].includes(x.provider))){
-        jobs.push(details(url+"/external").then(rows=>{if(valid())show(rows);}));
+      for(const x of data.external_ids.filter(x=>["Discogs","iTunes","TheAudioDB"].includes(x.provider))){
+        jobs.push(details(url+"/external",x.provider).then(rows=>{if(valid())show(old=>[...old.filter(r=>r.provider!==x.provider),...rows]);}));
       }
       const outcomes=await Promise.allSettled(jobs);
       if(!valid())return;
@@ -91,8 +103,8 @@ export function SourcePanel({query,provider,track,editionTrack,release,kind,name
         url={r.edition?"/info/"+encodeURIComponent(editionTrack!)+"/release":url} updated={onArticle}/>}
       {r.url&&<a href={r.url} target="_blank" rel="noreferrer">{r.provider==="Discogs"?"Data provided by Discogs":"Zdroj"}</a>}
     </details>)}
-    {release&&provider!=="Wikidata"&&lookup>0&&<ProviderCandidates query={query} provider={provider} release={release} subject={kind} request={lookup} pending={busy}
-      artist={kind==="artist"?name:""} onConfirmed={()=>{onArticle();void load(false);}}/>}
+    {release&&provider!=="Wikidata"&&lookup>0&&services.map(service=><ProviderCandidates key={service} query={query} provider={service} release={release} subject={kind} request={lookup}
+      artist={kind==="artist"?name:""} onConfirmed={()=>{onArticle();void load(false);}}/>)}
   </div>;
 }
 
@@ -245,6 +257,7 @@ export function SourceDialog({close,kind,...props}:DialogProps){
           <button key={h.id||h.mbid} onClick={()=>load(src,h.id||h.mbid)}>{h.name} · {h.description||h.detail||h.id}</button>)}</div>)}
         {!!hits.length&&<details open><summary>{provider} · {hits.length}</summary>{hits.map(h=>
           <button key={h.id||h.mbid} onClick={()=>load(provider,h.id||h.mbid)}>{h.name} · {h.description||h.detail} · {h.id||h.mbid}</button>)}</details>}
+        {kind==="track"&&info.release_id&&<SourcePanel key={attempt} {...props} name="Vydání skladby" release={info.release_id} request={attempt} kind="release" provider="" query=""/>}
         {kind!=="track"&&<SourcePanel key={attempt} {...props} release={props.release||info.release_id} request={attempt} kind={kind} provider="" query={otherQuery}/>}
       </>}
       {draft&&<>

@@ -9,6 +9,15 @@ const Studio=React.lazy(()=>import("./Studio"));
 import {Icon} from "./Icon";
 import "./style.css";
 function App(){
+  useEffect(()=>{
+    function tooltip(event:Event){
+      const target=(event.target as Element).closest<HTMLElement>("button[aria-label],a[aria-label]");
+      if(target&&!target.title)target.title=target.getAttribute("aria-label")||"";
+    }
+    document.addEventListener("pointerover",tooltip);
+    document.addEventListener("focusin",tooltip);
+    return ()=>{document.removeEventListener("pointerover",tooltip);document.removeEventListener("focusin",tooltip);};
+  },[]);
   const pages=[
     ["overview","Přehled","grid"],["player","Přehrávač","play"],["library","Knihovna","list"],
     ["studio","Studio","edit"],["tools","Nástroje","tools"],["playlists","Playlisty","rows"],

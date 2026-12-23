@@ -171,7 +171,11 @@ def router(store):
             token=hashlib.sha256(json.dumps(payload,sort_keys=True).encode()).hexdigest()
             if body.confirm and body.confirm!=token:
                 raise HTTPException(409,'Změna dat. Obnovte náhled.')
-        return dict(rows=rows,token=token)
+            new_genres=[]
+            for name in (changes.get('genre') or '').split(';'):
+                if name.strip() and not c.execute('SELECT 1 FROM genre_map WHERE alias=?',(key(name),)).fetchone():
+                    new_genres.append(name.strip())
+        return dict(rows=rows,token=token,new_genres=new_genres)
 
     @api.post('/genres')
     def merge(body:Genre):

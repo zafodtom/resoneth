@@ -560,7 +560,7 @@ def batch_router(store,manager=None):
         with lock:
             now = time.monotonic()
             for key in list(previews):
-                if previews[key][0]<now or key[:2]==(release,kind):
+                if previews[key][0]<now or (key[:2]==(release,kind) and (not provider or key[2]==provider)):
                     previews.pop(key,None)
             sources=[]
             for name,result in outcomes:

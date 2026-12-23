@@ -378,11 +378,14 @@ def main(root):
             center.get_by_role('button',name='Album 98',exact=True).click()
             assert center.get_by_role('button',name='Vydání (1)').count()==0
             calls=[]
+            from urllib.parse import parse_qs,urlsplit
+            page.route("**/discovery/providers",lambda r:r.fulfill(json={"providers":[
+                {"name":p,"enabled":True} for p in ("Discogs","iTunes")]}))
             def candidates(route):
                 calls.append(route.request.url)
                 route.fulfill(json={"sources":[{"provider":p,"state":"review","retry":0,
                     "candidates":[{"name":"Album 98","external_id":"123","confidence":"strong"}]}
-                    for p in ("Discogs","iTunes")]})
+                    for p in parse_qs(urlsplit(route.request.url).query)['provider']]})
             page.route("**/discovery/candidates/**",candidates)
             page.route("**/discovery/confirm/**",lambda route:route.fulfill(json={"ok":True}))
             page.route("**/wikidata-search",lambda route:route.fulfill(json=[]))
@@ -395,6 +398,7 @@ def main(root):
             modal=center.get_by_role('dialog',name='Získat údaje')
             assert modal.get_by_label('Vyhledávací dotaz').input_value()=='Album 98'
             modal.locator('.source-list summary').filter(has_text='Discogs').first.wait_for()
+            modal.locator('.source-list summary').filter(has_text='iTunes').first.wait_for()
             modal.get_by_role('button',name='Ruční zápis').click()
             modal.get_by_label("Historie",exact=True).fill("Private fixture")
             modal.get_by_role("button",name="Uložit 1 změn").wait_for()
@@ -407,7 +411,7 @@ def main(root):
             buttons.first.click()
             center.get_by_text("Discogs · Propojeno",exact=True).wait_for()
             modal.locator(".source-list summary").filter(has_text="iTunes").first.click()
-            assert buttons.count()==1 and len(calls)==2
+            assert buttons.count()==1 and len(calls)==4
             assert modal.locator('.candidate').count()==2
             page.keyboard.press('Escape')
             modal.wait_for(state='detached')
@@ -422,6 +426,7 @@ def main(root):
             inspector.get_by_label('Žánr',exact=True).fill('Jazz')
             with page.expect_response(lambda response:response.url.endswith('/manage/edit') and bool(response.request.post_data_json.get('confirm'))):
                 inspector.get_by_role('button',name='Uložit změny',exact=True).click()
+                page.get_by_role('dialog',name='Potvrzení změny').get_by_text('Potvrdit',exact=True).click()
             workspace.get_by_text('Uloženo v Core',exact=True).wait_for()
             assert app.state.store.one("SELECT genre FROM tracks WHERE id='987'")['genre']=='Jazz'
             center.get_by_label('Zpět v editoru').click()

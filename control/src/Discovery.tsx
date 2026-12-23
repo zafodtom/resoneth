@@ -56,8 +56,8 @@ export function ProviderCandidates({release,onConfirmed,subject,request=0,artist
     }catch(e){setError(String(e));}finally{setBusy(false);}
   }
   if(subject)return <fieldset disabled={pending} className="source-list">
-    {busy&&<p role="status">Hledám dostupné údaje…</p>}
-    {!busy&&!error&&!sources.length&&<p>Žádné další návrhy od aktivních poskytovatelů.</p>}
+    {busy&&<p role="status">{provider} · hledám…</p>}
+    {!busy&&!error&&!sources.length&&<p>{provider} · bez dalších návrhů.</p>}
     {error&&<p role="status">{error}</p>}
     {sources.map(s=>{
       const hits=ranked.filter(x=>x.s===s);
@@ -69,8 +69,7 @@ export function ProviderCandidates({release,onConfirmed,subject,request=0,artist
           const id=c.external_id||c.mbid;
           return <details className="candidate" key={id||i} open={i===0&&c.confidence!=="conflict"&&c.confidence!=="weak"}>
             <summary>{[c.credit,c.name,c.year].filter(Boolean).join(" · ")} {c.score!=null&&" · "+c.score+" %"}</summary>
-            <p>{[c.detail,c.catalog_number,c.release_type].filter(Boolean).join(" · ")}</p>
-            <p>{id&&"ID "+id} {c.coverage!=null&&" · Pokrytí "+c.coverage+" %"}</p>
+            <small>{[c.detail,c.catalog_number,c.release_type,id&&"ID "+id].filter(Boolean).join(" · ")} {c.coverage!=null&&" · Pokrytí "+c.coverage+" %"}</small>
             {s.provider==="Discogs"&&<a href={"https://www.discogs.com/"+(kind==="album"?"master":kind)+"/"+encodeURIComponent(id||"")} target="_blank" rel="noreferrer">Data provided by Discogs</a>}
             {!!c.conflicts?.length&&<p className="warning">Rozdíly · {c.conflicts.join(", ")}</p>}
             {c.tracks&&<ol>{c.tracks.map((t,j)=><li key={j}>{t}</li>)}</ol>}
