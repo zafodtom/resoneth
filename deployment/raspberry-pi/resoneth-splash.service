@@ -1,0 +1,16 @@
+[Unit]
+Description=Resoneth Sokar boot splash
+After=dev-fb0.device
+Wants=dev-fb0.device
+Before=resoneth-kiosk.service
+ConditionPathExists=/dev/fb0
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/fbi -T 1 -d /dev/fb0 -noverbose -a /opt/resoneth-splash/sokar.png
+StandardInput=tty
+TTYPath=/dev/tty1
+TimeoutStopSec=2
+
+[Install]
+WantedBy=multi-user.target
