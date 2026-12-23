@@ -44,6 +44,10 @@ def check(page):
     dialog.get_by_role('button',name='Uložit').click()
     page.get_by_text('Smoke test',exact=True).wait_for()
     nav.get_by_role('link',name='Knihovna',exact=True).click()
+    tab('Kompilace')
+    assert not page.locator('aside button[aria-current="page"]').count()
+    tab('Oblíbené')
+    assert not page.locator('aside button[aria-current="page"]').count()
     tab('Interpreti')
     tile=page.locator('.s-tiles article').first
     tile.wait_for()
@@ -86,7 +90,9 @@ def check(page):
     page.get_by_text('Album 99',exact=True).wait_for()
     assert page.locator('.s-stream').evaluate('el => el.scrollTop > 0')
     page.evaluate('window.studioNavigationProbe = 1')
+    coords=nav.get_by_role('link').evaluate_all("els=>els.map(e=>e.getBoundingClientRect().left)")
     page.get_by_role('link',name='Přehrávač',exact=True).click()
+    assert coords==nav.get_by_role('link').evaluate_all("els=>els.map(e=>e.getBoundingClientRect().left)")
     page.get_by_role('link',name='Knihovna',exact=True).click()
     assert page.evaluate('window.studioNavigationProbe') == 1
     page.get_by_text('Album 99',exact=True).wait_for()
@@ -355,9 +361,10 @@ def main(root):
             workspace=page.locator('.ws')
             center=workspace.locator('.ws-center')
             center.get_by_role('button',name='Artist 9',exact=True).click()
-            center.get_by_role('button',name='Poznámky',exact=True).click()
-            center.get_by_label('Osobní poznámky').fill('Artist fixture')
-            center.get_by_role('button',name='Uložit ruční údaje').click()
+            inspector=workspace.locator('.ws-inspector')
+            assert not center.get_by_role('button',name='Poznámky',exact=True).count()
+            inspector.get_by_label('Osobní poznámky').fill('Artist fixture')
+            inspector.get_by_role('button',name='Uložit ruční údaje').click()
             workspace.get_by_text('Uloženo v Core',exact=True).wait_for()
             center.get_by_role('button',name='Diskografie',exact=True).click()
             center.get_by_role('button',name='Album 98',exact=True).click()
@@ -463,12 +470,13 @@ def main(root):
             assert items.nth(1).locator('td').nth(1).inner_text()==first
             with page.expect_response(lambda r:r.url.endswith('/batch') and r.status==200):
                 page.get_by_role('button',name='Uložit pořadí').click()
-            # Direct playlist action from the listening catalog, independent of player availability.
+            # Playlist menu action from the listening catalog, independent of player availability.
             page.get_by_role('link',name='Knihovna',exact=True).click()
             page.locator('aside').get_by_text('Skladby',exact=True).click()
-            direct=page.get_by_role('button',name=re.compile(r'^Do playlistu · '))
+            direct=page.get_by_role('button',name=re.compile(r'^Fronta · Track '))
             direct.first.wait_for()
             direct.first.click()
+            page.get_by_role('group',name='Operace fronty').get_by_text('Přidat do playlistu').click()
             picker=page.get_by_role('dialog',name='Přidat výběr do playlistu')
             picker.get_by_label('Playlist',exact=True).select_option(label='Saved queue (2)')
             with page.expect_response(lambda r:r.url.endswith('/batch') and r.status==200) as appended:

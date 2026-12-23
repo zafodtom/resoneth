@@ -140,19 +140,20 @@ export default function Studio(props:Props){
   };
   const bulkQueue=(operation:string,target:Player)=>enqueue(grouped?(section==="artists"?"catalog_artist":"release"):"selection",grouped?picked[0]:"",grouped?{values:picked}:{track_ids:picked},operation,target);
   const selectAll=async()=>{const epoch=++selectionEpoch.current;const ids:string[]=[];for(let offset=0;;offset+=100){const page=await api<Page<Row>>(url+"&limit=100&offset="+offset);if(epoch!==selectionEpoch.current)return;ids.push(...page.items.filter(r=>!r.since).map(rowKey));if(!page.items.length||offset+page.items.length>=page.total)break;}if(epoch===selectionEpoch.current)setPicked([...new Set(ids)]);};
-  const add=(name:string,fn:(operation:string,target:Player)=>void,disabled=false)=>(library||section==="home"||props.area==="playlists")&&<QueueMenu players={props.players} selected={selected} name={name} onChoose={fn} disabled={busy||disabled||!props.players.some(p=>p.online)}/>;
-  const queueRow=(row:Row)=><>{grouped&&<button className="entity-info" aria-label={"Informace · "+row.name} onClick={()=>void run("studio.info",async()=>{
+  const add=(name:string,fn:(operation:string,target:Player)=>void,disabled=false,saveList?:()=>void)=>(library||section==="home"||props.area==="playlists")&&<QueueMenu saveList={saveList} players={props.players} selected={selected} name={name} onChoose={fn} disabled={busy||disabled||(!saveList&&!props.players.some(p=>p.online))}/>;
+  const queueRow=(row:Row)=><>{grouped&&<button className="entity-info" title="Zobrazit informace" aria-label={"Informace · "+row.name} onClick={()=>void run("studio.info",async()=>{
     const kind=section==="artists"?"artist":section==="albums"?"album":"release";
     const epoch=++detailEpoch.current;
     const {track}=await api<{track:string}>("/info/resolve?"+new URLSearchParams({kind,value:row.id}));
     if(epoch===detailEpoch.current)inspect({track,kind,name:row.name,row});
-  })}>ⓘ</button>}
+  })}><Icon name="book"/></button>}
     {add(row.name,(operation,target)=>{
     if(section==="artists")enqueue("catalog_artist",row.id,{},operation,target);
     else if(section==="albums")enqueue("release",row.default_release!,{},operation,target);
     else if(section==="releases")enqueue("release",row.id,{},operation,target);
     else enqueue("selection","",{track_ids:[row.id]},operation,target);
-  },!!row.since)}{(library||history)&&<button className="entity-info playlist-add" title="Přidat do playlistu" aria-label={"Do playlistu · "+row.name} disabled={busy||!!row.since||!rowKey(row)} onClick={()=>openList({ids:[rowKey(row)],kind:section==="artists"?"artist":grouped?"release":"track"})}><Icon name="plus"/></button>}</>;
+  },!!row.since,library&&rowKey(row)?()=>openList({ids:[rowKey(row)],kind:section==="artists"?"artist":grouped?"release":"track"}):undefined)}
+  {history&&<button title="Přidat do playlistu" disabled={busy||!!row.since} onClick={()=>openList({ids:[row.id],kind:"track"})}><Icon name="plus"/></button>}</>;
   const albumId=params.album;
   const [editions,setEditions]=useState<Row[]>([]);
   const [editionError,editionWarn]=useState("");
@@ -233,14 +234,14 @@ export default function Studio(props:Props){
       {k==="artists"&&<small>{library?"Katalog":"Správa katalogu"}</small>}{k==="selection"&&<small>Poslech</small>}{k==="jobs"&&<small>Správa</small>}{k==="tracks"&&library&&<>
         <button aria-pressed={params.compilation==="true"} onClick={()=>go(initial("albums","Kompilace",{compilation:"true"}))}>Kompilace</button>
         <button aria-pressed={params.status==="liked"} onClick={()=>go(initial("tracks","Oblíbené",{status:"liked"}))}>Oblíbené</button></>}
-      <button aria-current={section===k?"page":undefined} onClick={()=>go(initial(k))}>{sections[k]}</button>
+      <button aria-current={section===k&&!(library&&(params.compilation==="true"||params.status==="liked"))?"page":undefined} onClick={()=>go(initial(k))}>{k==="discovery"&&props.area==="tools"?"Doplnění údajů":sections[k]}</button>
     </React.Fragment>)}</aside>}
     <div className="s-content">
       <div className="s-tools s-head">{stack.length>0&&<button aria-label="Zpět" onClick={()=>{
         const prev=stack[stack.length-1];go(prev);setStack(stack.slice(0,-1));
       }}><Icon name="left"/></button>}
-      <h1>{sections[section]}</h1><button onClick={()=>{update();}}><Icon name="refresh"/> Obnovit</button></div>
-      {label&&<div className="s-tools"><h2>{label}</h2>
+      <h1>{library&&params.compilation==="true"?"Kompilace":library&&params.status==="liked"?"Oblíbené":sections[section]}</h1><button onClick={()=>{update();}}><Icon name="refresh"/> Obnovit</button></div>
+      {label&&label!=="Kompilace"&&label!=="Oblíbené"&&<div className="s-tools"><h2>{label}</h2>
         {albumId&&editions.length>1&&<select aria-label="Vydání alba" value={params.release} onChange={e=>filter("release",e.target.value)}>
           {editions.map(r=><option key={r.id} value={r.id}>{summary(r)}</option>)}</select>}
         {params.release&&add("Vydání",(operation,target)=>enqueue("release",params.release,{},operation,target))}
@@ -418,7 +419,7 @@ function Modal({title,close,children}:{title:string;close:()=>void;children:Reac
     <div className="s-tools"><h2 style={{flex:1}}>{title}</h2><button onClick={close}>Zavřít</button></div>{children}</dialog>;
 }
 
-function QueueMenu({name,onChoose,disabled,selected,players}:{name:string;onChoose:(operation:string,target:Player)=>void;disabled:boolean;selected?:Player;players:Player[]}){
+function QueueMenu({name,onChoose,disabled,selected,players,saveList}:{saveList?:()=>void;name:string;onChoose:(operation:string,target:Player)=>void;disabled:boolean;selected?:Player;players:Player[]}){
   const [other,choose]=useState("");
   const target=other?players.find(p=>p.id===other):selected;
   useEffect(()=>{setPos(null);},[selected?.id]);
@@ -435,11 +436,14 @@ function QueueMenu({name,onChoose,disabled,selected,players}:{name:string;onChoo
     window.addEventListener("resize",close);window.addEventListener("scroll",close,true);
     return ()=>{document.removeEventListener("pointerdown",outside);document.removeEventListener("keydown",key);window.removeEventListener("resize",close);window.removeEventListener("scroll",close,true);};
   },[pos]);
-  return <><button ref={trigger} className="s-add" disabled={disabled} aria-label={"Fronta · "+name} title="Operace fronty" aria-expanded={!!pos} onClick={()=>{const r=trigger.current!.getBoundingClientRect();choose("");setPos(pos?null:{left:Math.max(8,Math.min(r.right-240,innerWidth-248)),top:Math.max(8,Math.min(r.bottom+4,innerHeight-255))});}}><Icon name="list"/></button>
+  return <>{saveList&&<button className="entity-info playlist-add" title="Přidat na konec fronty" aria-label={"Na konec fronty · "+name}
+    disabled={disabled||!selected?.online} onClick={()=>selected&&onChoose("append",selected)}><Icon name="plus"/></button>}
+    <button ref={trigger} className="s-add" disabled={disabled} aria-label={"Fronta · "+name} title="Operace fronty" aria-expanded={!!pos} onClick={()=>{const r=trigger.current!.getBoundingClientRect();choose("");setPos(pos?null:{left:Math.max(8,Math.min(r.right-240,innerWidth-248)),top:Math.max(8,Math.min(r.bottom+4,innerHeight-255))});}}><Icon name="list"/></button>
     {pos&&!disabled&&createPortal(<div ref={menu} className="s-queue-menu" style={pos} role="group" aria-label="Operace fronty">
       <small>Cíl · {target?.name||"Nevybrán"} {!target?.online&&" · offline"}</small>
       <select aria-label="Odeslat do jiného přehrávače" value={other} onChange={e=>choose(e.target.value)}>
         <option value="">Aktivní přehrávač</option>
         <optgroup label="Odeslat do jiného přehrávače">{players.filter(p=>p.id!==selected?.id).map(p=><option key={p.id} disabled={!p.online} value={p.id}>{p.name}{!p.online&&" · offline"}</option>)}</optgroup>
-      </select>{[["append","Přidat do fronty"],["insert","Přehrát jako další"],["replace","Vyčistit a přidat"]].map(([value,label])=><button key={value} disabled={!target?.online} onClick={()=>{setPos(null);trigger.current?.focus();if(target?.online)onChoose(value,target);}}>{label}</button>)}</div>,document.body)}</>;
+      </select>{[["append","Přidat do fronty"],["insert","Přehrát jako další"],["replace","Vyčistit a přidat"]].map(([value,label])=><button key={value} disabled={!target?.online} onClick={()=>{setPos(null);trigger.current?.focus();if(target?.online)onChoose(value,target);}}>{label}</button>)}
+      {saveList&&<button onClick={()=>{setPos(null);saveList();}}>Přidat do playlistu</button>}</div>,document.body)}</>;
 }

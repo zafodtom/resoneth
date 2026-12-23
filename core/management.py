@@ -18,6 +18,8 @@ def project(c, t):
     c.execute("UPDATE tracks SET title=?,artist=?,album=?,album_artist=?,genre=?,disc=?,track=? WHERE id=?",
               (*[t[k] for k in FIELDS], t['id']))
     index_track(c,t)
+    if 'year' in t:
+        c.execute('UPDATE catalog SET year=? WHERE track_id=?',(t['year'],t['id']))
     album,release = c.execute("""SELECT r.album_id,r.id FROM catalog x JOIN releases r
         ON x.release_id=r.id WHERE x.track_id=?""",(t['id'],)).fetchone()
     name = key(t['artist'])
@@ -115,10 +117,12 @@ def router(store):
             raise HTTPException(422,'Neplatný výběr')
         changes = {}
         for field,value in body.changes.items():
-            if field not in FIELDS or (value is not None and (not value.strip() or len(value)>300)):
+            if field not in (*FIELDS,'year') or (value is not None and (not value.strip() or len(value)>300)):
                 raise HTTPException(422,'Neplatné pole nebo hodnota')
             if value is not None:
                 value = value.strip()
+                if field=='year' and (not value.isascii() or not value.isdigit() or len(value)!=4 or value[0]=='0'):
+                    raise HTTPException(422,'Zadejte čtyřmístný rok')
                 if field in ('disc','track'):
                     if not value.isascii() or not value.isdigit() or not 1<=int(value)<=9999:
                         raise HTTPException(422,'Zadejte celé číslo 1–9999')
@@ -132,18 +136,19 @@ def router(store):
                     JOIN releases r ON r.id=x.release_id WHERE r.album_id=?""",(body.album_scope,)).fetchall()
                 if {row[0] for row in members}!=set(body.ids) or len({row[1] for row in members})!=1:
                     raise HTTPException(409,'Rozsah alba se změnil. Znovu otevřete album.')
-                if set(changes)-{'album','album_artist','genre'} or any(v is None for v in changes.values()):
+                if set(changes)-{'album','album_artist','genre','year'} or any(v is None for v in changes.values()):
                     raise HTTPException(422,'Neplatná úprava alba.')
                 if any(row[2] for row in members) and set(changes)-{'genre'}:
                     raise HTTPException(409,'Přejmenování kompilace vyžaduje samostatnou kontrolu.')
             if body.confirm:
                 retain_group(c,body.ids,changes)
             for track in body.ids:
-                row=c.execute("""SELECT t.*,s.original,x.raw_tags FROM tracks t JOIN sources s ON t.id=s.track_id
+                row=c.execute("""SELECT t.*,s.original,x.raw_tags,x.year FROM tracks t JOIN sources s ON t.id=s.track_id
                         JOIN catalog x ON t.id=x.track_id WHERE t.id=?""",(track,)).fetchone()
                 if not row:
                     raise HTTPException(409,'Spusťte indexaci knihovny')
                 original=json.loads(row['original'])
+                original['year']=(json.loads(row['raw_tags'] or 'null') or {}).get('date')
                 before={k:row[k] for k in changes}
                 after={k:original[k] if v is None else v for k,v in changes.items()}
                 previous=dict(c.execute('SELECT field,updated FROM edits WHERE track_id=?',(track,)))

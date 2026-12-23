@@ -96,7 +96,7 @@ function Page({reading,notesOnly,track,elapsed,edit,kind,onMatched,reload,manual
   const manualForm=edit&&result&&<section className="manual-fields">
       <select aria-label="Jazyk" value={lang} disabled={busy} onChange={e=>{if(onDirty&&JSON.stringify(data)!==JSON.stringify(local(result)?.data||{})&&!window.confirm("Zahodit neuložené údaje?"))return;onDirty?.(false);language(e.target.value);draft(local(result,e.target.value)?.data||{});}}>
         {[...new Set(["cs","en","de","fr","es","it","pl","sk","ja",...variants])].map(l=><option key={l} value={l}>{l==="cs"?"Čeština":l==="en"?"English":l}</option>)}</select>
-      {(notesOnly?["notes"]:manualOnly?[...fields[kind],"external"]:[...fields[kind],"external","notes"]).filter(k=>!["translation","line_map"].includes(k)||lang==="cs").map(k=><label key={k} style={{display:"block"}}>{labels[k]}
+      {(notesOnly?["notes"]:manualOnly?[...fields[kind],"external","notes"]:[...fields[kind],"external","notes"]).filter(k=>!["translation","line_map"].includes(k)||lang==="cs").map(k=><label key={k} style={{display:"block"}}>{labels[k]}
         <textarea disabled={busy} style={{width:"100%"}} value={data[k]||""} onChange={e=>{draft({...data,[k]:e.target.value});onDirty?.(true);}}/></label>)}
       <button disabled={busy} onClick={()=>submit()}>Uložit ruční údaje</button></section>;
   if(manualOnly)return <div className="article">{manualForm}{msg&&<p role="status">{msg}</p>}</div>;

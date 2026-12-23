@@ -218,3 +218,6 @@ progress{accent-color:var(--gold)}
 .area-library .s-stream .s-table td:last-child :is(.s-add,.entity-info){width:32px;vertical-align:middle}
 .area-library .s-stream .s-table td:last-child{padding-inline:3px}
 .area-library .s-tiles article>button:first-child{padding-bottom:44px}
+.area-library .s-content>.s-tools{gap:5px;margin-block:0;padding-block:2px}
+.area-library .s-head h1{font-size:1.15rem;margin:0}
+.area-library .s-tools :is(button,input,select){min-height:30px;padding-block:4px}

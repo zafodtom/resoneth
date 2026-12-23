@@ -119,6 +119,11 @@ def studio_router(store):
             count(DISTINCT CASE WHEN g.assigned=0 THEN track_id END) pending
             FROM track_genres JOIN genre_map g USING(alias)""")
 
+    @router.get('/years')
+    def years():
+        return store.all("""SELECT DISTINCT coalesce(nullif(substr(year,1,4),''),'?') AS year
+            FROM catalog ORDER BY year DESC""")
+
     @router.get('/genre-tree')
     def tree():
         return store.all("""WITH nodes AS (
@@ -172,11 +177,11 @@ def studio_router(store):
 
     @router.get('/catalog')
     def catalog(view:Literal['artists','albums','releases','tracks','history']='tracks',
-                q:str=Query('',max_length=200),artist:str|None=None,album:str|None=None,
+                year:str|None=None,q:str=Query('',max_length=200),artist:str|None=None,album:str|None=None,
                 release:str|None=None,genre:str|None=None,codec:str|None=None,
                 compilation:bool=False,letter:str=Query('',pattern='^[A-Z#]?$'),sub:str|None=None,
                 status:Literal['all','available','missing','issues','no_dr','liked','disliked']='all',
-                sort:Literal['name','count','duration','artist','disc','recent','album','codec','dr']='name',
+                sort:Literal['year','name','count','duration','artist','disc','recent','album','codec','dr']='name',
                 desc:bool=False,offset:int=Query(0,ge=0),limit:int=Query(40,ge=1,le=100)):
         source = """tracks t JOIN catalog c ON c.track_id=t.id JOIN releases r ON r.id=c.release_id
             JOIN albums a ON a.id=r.album_id LEFT JOIN unavailable u ON u.track_id=t.id
@@ -188,6 +193,9 @@ def studio_router(store):
             source += ' JOIN tracks_fts ON tracks_fts.rowid=t.rowid'
             conditions.append('tracks_fts MATCH ?')
             args.append(' AND '.join('"'+term+'"*' for term in terms))
+        if year is not None:
+            conditions.append("coalesce(nullif(substr(c.year,1,4),''),'?')=?")
+            args.append(year)
         if compilation:
             conditions.append('c.compilation=1')
         if artist is not None:
@@ -251,6 +259,8 @@ def studio_router(store):
             sql = 'SELECT * FROM ('+sql+') WHERE initial(name)=?'
             args.append(letter)
         order = {'name':'sort_text(name)','artist':'sort_text(artist)','duration':'duration'}
+        if view in ('albums','releases'):
+            order['year']='CAST(year AS INTEGER)'
         if view in ('tracks','history'):
             order['disc']='disc DESC,track' if desc else 'disc,track'
             order.update(album='sort_text(album)',codec='sort_text(codec)',dr='CAST(dr AS REAL)')

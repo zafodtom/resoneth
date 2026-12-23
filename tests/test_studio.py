@@ -736,12 +736,14 @@ class StudioTests(unittest.TestCase):
         album=client.get(API+'catalog?view=albums').json()['items'][0]
         self.assertEqual(album['default_release'],rows[1]['release_id'])
         url='/api/v1/manage/edit'
-        body=dict(ids=ids,changes={'genre':'Pop','disc':'3'})
+        body=dict(ids=ids,changes={'genre':'Pop','disc':'3','year':'2008'})
         preview=client.post(url,json=body).json()
         self.assertEqual(client.post(url,json=dict(body,confirm='invalid')).status_code,409)
         self.assertEqual(self.store.all("SELECT * FROM edits"),[])
         self.assertEqual(client.post(url,json=dict(body,confirm=preview['token'])).status_code,200)
         self.index(full=True)
+        self.assertEqual(client.get(API+'catalog?view=artists&year=2007').json()['total'],0)
+        self.assertEqual(self.store.one("SELECT count(*) n FROM catalog WHERE year='2008'")['n'],2)
         self.assertEqual(self.store.one("SELECT count(*) n FROM tracks WHERE genre='Pop' AND disc=3")['n'],2)
 
     def test_signature_dsf_and_mp3(self):

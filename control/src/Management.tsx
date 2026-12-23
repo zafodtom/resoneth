@@ -1,7 +1,7 @@
 import {useEffect,useState} from "react";
 import {api} from "./api";
 
-const labels={title:"Název",artist:"Interpret",album:"Album",album_artist:"Interpret alba",genre:"Žánr",disc:"Disk",track:"Číslo skladby"};
+const labels={year:"Rok vydání",title:"Název",artist:"Interpret",album:"Album",album_artist:"Interpret alba",genre:"Žánr",disc:"Disk",track:"Číslo skladby"};
 type Preview={token:string;rows:{id:string;title:string;before:Record<string,string>;after:Record<string,string>;manual:Record<string,number>}[]};
 
 export function Editor({ids,done,edition=false,expanded=false,artworkOnly=false}:{ids:string[];done:()=>void;edition?:boolean;expanded?:boolean;artworkOnly?:boolean}){
@@ -24,7 +24,7 @@ export function Editor({ids,done,edition=false,expanded=false,artworkOnly=false}
     {artworkOnly?null:ids.length>200?<p>Vyberte nejvýše 200 skladeb.</p>:<>
     <div className="s-tools"><select aria-label="Pole" disabled={busy} value={field} onChange={e=>{setField(e.target.value);setPreview(undefined);}}>
       {Object.entries(labels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
-      <input placeholder="Nová hodnota" value={value} disabled={reset||busy} onChange={e=>{setValue(e.target.value);setPreview(undefined);}}/>
+      <input list={field==="genre"?"studio-genres":undefined} placeholder="Nová hodnota" value={value} disabled={reset||busy} onChange={e=>{setValue(e.target.value);setPreview(undefined);}}/>
       <label><input type="checkbox" checked={reset} disabled={busy} onChange={e=>{setReset(e.target.checked);setPreview(undefined);}}/> Obnovit ze souboru</label>
       <button disabled={busy||(!reset&&!value.trim())} onClick={()=>submit()}>{preview?"Potvrdit změny":"Náhled"}</button></div>
       {preview&&<div style={{maxHeight:240,overflow:"auto"}}>{preview.rows.map(r=><p key={r.id}>{r.title} · {r.manual[field]?"ručně":"zdroj"} · {r.before[field]} → <b>{r.after[field]}</b></p>)}</div>}</>}

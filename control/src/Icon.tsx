@@ -1,5 +1,6 @@
 import React from "react";
 const paths={
+  book:<path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14M5 9h4m-4 4h4m6-4h4m-4 4h4"/> ,
   offline:<><circle cx="12" cy="12" r="9"/><path d="M5.5 18.5l13-13"/></>,
   edit:<path d="M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4"/>,
   tools:<path d="M14 3a6 6 0 0 0-5 8L2 18l4 4 7-7a6 6 0 0 0 8-7l-4 4-5-5 4-4z"/>,
