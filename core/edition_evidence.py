@@ -99,3 +99,41 @@ def brainz_record(data):
             tracks.append((t.get('title'),(positive(t.get('length')) or 0)/1000))
     out.update(listing(tracks,data.get('track-count')))
     return out
+
+
+def discogs_positions(rows):
+    """Only numeric CD positions. Never guess sides, headings or indexes."""
+    result=[]
+    for item in rows[:500]:
+        match=re.fullmatch(r'(?:(\d{1,3})[-.])?(\d{1,3})',str(item.get('position','')))
+        title=str(item.get('title') or '').strip()
+        if not match or not 0<len(title)<=300 or item.get('type_','track')!='track' or item.get('sub_tracks'):
+            continue
+        result.append(dict(disc=int(match[1] or 1),track=int(match[2]),title=title,seconds=clock(item.get('duration'))))
+    return result
+
+
+def compare_titles(c,release,remote):
+    from difflib import SequenceMatcher
+    from collections import Counter
+    rows=c.execute("""SELECT t.id,t.title,t.track,t.disc,t.duration,
+        (SELECT updated FROM edits WHERE track_id=t.id AND field='title') edited
+        FROM tracks t JOIN catalog x ON x.track_id=t.id WHERE x.release_id=? ORDER BY t.disc,t.track""",(release,)).fetchall()
+    def positions(items):
+        return Counter((r['disc'] or 1,r['track']) for r in items)
+    local_counts=positions(rows)
+    remote_counts=positions(remote)
+    by_position={(r['disc'],r['track']):r for r in remote}
+    comparisons=[]
+    for row in rows:
+        key=(row['disc'] or 1,row['track'])
+        target=by_position.get(key)
+        if not target or local_counts[key]!=1 or remote_counts[key]!=1:
+            continue
+        seconds=target['seconds']
+        delta=abs(row['duration']-seconds) if seconds and row['duration'] else None
+        similarity=SequenceMatcher(None,row['title'].casefold(),target['title'].casefold()).ratio()
+        comparisons.append(dict(id=row['id'],disc=key[0],track=key[1],before=row['title'],after=target['title'],
+            edited=row['edited'],delta=delta,similarity=round(similarity*100),
+            strong=delta is not None and delta<=3 and similarity>=.85))
+    return comparisons

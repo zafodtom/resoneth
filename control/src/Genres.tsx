@@ -1,3 +1,4 @@
+import {confirmAction} from "./confirm";
 import React,{useEffect,useState} from "react";
 import {api} from "./api";
 import {Icon} from "./Icon";
@@ -41,8 +42,8 @@ export function Genres({library,genres,refresh,busy,open,queue,save}:Props){
       .then(r=>{if(valid)count(r.n);}).catch(e=>{if(valid)warn(String(e));}),160);
     return ()=>{valid=false;clearTimeout(id);};
   },[chosen,refresh]);
-  const apply=(reset:boolean)=>{
-    if(!confirm((reset?"Obnovit podle tagů":"Přiřadit "+[main,sub].filter(Boolean).join(" / "))+" · "+preview+" skladeb?\n"+chosen.join(", ")))return;
+  const apply=async(reset:boolean)=>{
+    if(!await confirmAction((reset?"Obnovit podle tagů":"Přiřadit "+[main,sub].filter(Boolean).join(" / "))+" · "+preview+" skladeb?\n"+chosen.join(", ")))return;
     return save("genre.map",async()=>{
     await api("/studio/genres/batch","PUT",{aliases:chosen,main,sub,reset});
     select([]);
@@ -92,9 +93,9 @@ export function Genres({library,genres,refresh,busy,open,queue,save}:Props){
         <details key={n.main} className="genre-branch"><summary>{n.main} · {n.n} {n.managed?"":" · původní tag"}</summary>
           <div className="s-tools"><button onClick={()=>{setMain(n.main);setSub("");}}>Přidat podžánr</button>
           {!n.managed&&<button disabled={busy} onClick={()=>void save("genre.create",()=>api("/studio/genre-tree","POST",{main:n.main,sub:""}))}>Přidat mezi spravované</button>}
-          <button disabled={busy} onClick={()=>{
+          <button disabled={busy} onClick={async()=>{
             const target=prompt("Nový název nebo existující cílový žánr",n.main)?.trim();
-            if(target&&target!==n.main&&confirm("Přesunout všechny vazby a podžánry z "+n.main+" do "+target+"? ("+n.n+" skladeb)"))
+            if(target&&target!==n.main&&await confirmAction("Přesunout všechny vazby a podžánry z "+n.main+" do "+target+"? ("+n.n+" skladeb)"))
               void save("genre.merge",()=>api("/manage/genres","POST",{main:n.main,target}));
           }}>Přejmenovat nebo sloučit</button></div>
           {nodes.filter(x=>x.main===n.main&&x.sub).map(x=><p key={x.sub}>{x.sub} · {x.n}</p>)}</details>)}</div>:<>

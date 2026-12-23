@@ -1,3 +1,4 @@
+import {confirmAction} from "./confirm";
 import {Ambient} from "./Ambient";
 import React,{useEffect,useState,useCallback} from "react";
 import {api,type Player} from "./api";
@@ -38,7 +39,7 @@ export function CoreSettings({busy,run}:{busy:boolean;run:Action}){
 <input type="checkbox" checked={analytics} disabled={busy} onChange={e=>{const enabled=e.target.checked;void run("analytics.toggle",async()=>{await api("/analytics","PUT",{enabled});setAnalytics(enabled);localStorage.setItem("resoneth.analytics",enabled?"1":"0");});}}/>Ukládat anonymizované akce lokálně</label>
 <div className="quick">
 <a className="button" href="/api/v1/analytics/export">Export CSV</a>
-<button onClick={()=>{if(confirm("Smazat zaznamenané akce?"))void run("analytics.delete",()=>api("/analytics","DELETE"));}}>Smazat data</button>
+<button onClick={async()=>{if(await confirmAction("Smazat zaznamenané akce?"))void run("analytics.delete",()=>api("/analytics","DELETE"));}}>Smazat data</button>
 </div>
 </section></>;
 }

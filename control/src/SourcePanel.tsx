@@ -7,7 +7,8 @@ import {labels,ProviderCandidates} from "./Discovery";
 type Kind="artist"|"album"|"release";
 type Info={selected_fields?:{field:string;value:string}[];release_id?:string;cached_fields?:{field:string;value:string;expires:number}[];musicbrainz:boolean;external_ids:{provider:string;external_id:string}[];
   rows:{language:string;updated:number;source:string;data:Record<string,string>}[]};
-type Preview={token?:string;eligible?:string[];edition?:boolean;provider:string;url?:string;state:string;retry?:number;data?:Record<string,string>};
+type Pair={id:string;disc:number;track:number;before:string;after:string;delta:number|null;similarity:number;edited:number|null;strong:boolean};
+type Preview={tracks?:Pair[];token?:string;eligible?:string[];edition?:boolean;provider:string;url?:string;state:string;retry?:number;data?:Record<string,string>};
 type Props={query:string;provider:string;track:string;editionTrack?:string;release?:string;kind:Kind;name:string;request:number;onArticle:()=>void};
 
 function readable(text:string){
@@ -96,6 +97,7 @@ export function SourcePanel({query,provider,track,editionTrack,release,kind,name
 }
 
 function Comparison({source,info,name,url,updated}:{source:Preview;info?:Info;name:string;url:string;updated:()=>void}){
+  const [titles,selectTitles]=useState<string[]>([]);
   const values=source.data!;
   const keys=Object.keys(values);
   const local=(k:string)=>info?.rows.find(r=>r.data[k])?.data[k]||
@@ -107,7 +109,7 @@ function Comparison({source,info,name,url,updated}:{source:Preview;info?:Info;na
   async function apply(){
     wait(true);
     try{
-      await api(url+"/external/select","POST",{token:source.token,fields:allowed});
+      await api(url+"/external/select","POST",{token:source.token,fields:allowed,titles});
       done(true);say("Uloženo do knihovny. Ruční údaje mají přednost.");updated();
     }catch(e){say(String(e));}finally{wait(false);}
   }
@@ -125,7 +127,15 @@ function Comparison({source,info,name,url,updated}:{source:Preview;info?:Info;na
         <button disabled={!source.eligible?.includes(k)} aria-pressed={picked.includes(k)} onClick={()=>pick([...new Set([...picked,k])])}>{readable(String(values[k]))}</button>
       </div>)}
     </div>
-    {source.token&&<button disabled={saved||busy||!allowed.length} onClick={apply}>Uložit vybrané údaje ({allowed.length})</button>}
+    {!!source.tracks?.length&&<details open><summary>Porovnat názvy podle disku a čísla skladby</summary>
+      <p>Jen jednoznačné pozice. Změny názvů vyberte jednotlivě. Uloží se pouze v Core.</p>
+      {source.tracks.map(t=><label key={t.id} style={{display:"block"}}>
+        <input type="checkbox" checked={titles.includes(t.id)} disabled={busy||saved||t.before===t.after}
+          onChange={e=>selectTitles(e.target.checked?[...titles,t.id]:titles.filter(id=>id!==t.id))}/>
+        {t.disc}.{t.track} · {t.before} → {t.after} · {t.similarity} % · {t.delta==null?"délka neznámá":"rozdíl "+t.delta.toFixed(1)+" s"}
+        {t.edited?" · přepíše ruční název":""}{!t.strong?" · ověřit":""}</label>)}
+    </details>}
+    {source.token&&<button disabled={saved||busy||(!allowed.length&&!titles.length)} onClick={apply}>Uložit vybrané údaje ({allowed.length+titles.length})</button>}
     <p className="muted">Uloží se pouze označená pole do Core. Ruční hodnoty mají přednost.</p>
     {notice&&<p role="status">{notice}</p>}
   </section>;

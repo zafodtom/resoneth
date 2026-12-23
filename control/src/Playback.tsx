@@ -1,3 +1,4 @@
+import {confirmAction} from "./confirm";
 import {LyricsPanel} from "./LyricsPanel";
 import {Article} from "./Article";
 import React,{useEffect,useLayoutEffect,useState,useCallback,useMemo,useRef} from "react";
@@ -282,7 +283,7 @@ export function Playback({studio,player,players,run,busy,onTransferred}:{studio:
           <button title="Další skladba" aria-label="Další skladba" disabled={disabled||now.cursor+1>=now.total} onClick={()=>send("next")}><Icon name="next"/></button>
           <button title="Zastavit" aria-label="Zastavit" disabled={disabled||!track} onClick={()=>send("stop")}><Icon name="stop"/></button>
           <button className="sample" title="100 náhodných skladeb" aria-label="100 náhodných skladeb" disabled={queueDisabled}
-            onClick={()=>{if(!queue.total||confirm("Nahradit frontu až 100 náhodnými skladbami bez spuštění?"))void run("queue.sample",()=>update({operation:"replace",scope:"random_sample",start:false}));}}>100</button>
+            onClick={async()=>{if(!queue.total||await confirmAction("Nahradit frontu až 100 náhodnými skladbami bez spuštění?"))void run("queue.sample",()=>update({operation:"replace",scope:"random_sample",start:false}));}}>100</button>
           <button title="Náhodné přehrávání fronty" aria-label="Náhodné přehrávání fronty" aria-pressed={queue.mode==="random"} className={queue.mode==="random"?"chosen":""} disabled={queueDisabled||!queue.total} onClick={()=>run("queue.mode",()=>update({operation:"mode",mode:queue.mode==="random"?"sequential":"random"}))}><Icon name="shuffle"/></button>
           <button title="Uložit frontu jako playlist" aria-label="Uložit frontu jako playlist" disabled={busy||moving||queueLoading||!queue.total} className="queue-save-button" onClick={()=>{setSavedList("");setSaveError("");setDestination("");keepDuplicates(false);setChoices([]);setSaveList({revision:queue.revision,total:queue.total,name:""});}}><Icon name="save"/></button>
           <div className="spacer"/>{track&&<>
@@ -300,7 +301,7 @@ export function Playback({studio,player,players,run,busy,onTransferred}:{studio:
         <div className="panel-head"><h2>Fronta <small>{queue.total.toLocaleString("cs")}</small></h2>
           {queueLoading&&<small role="status">Načítám…</small>}
           <small className="queue-saving" role="status" style={{visibility:moving?"visible":"hidden"}}>Ukládám…</small>
-          <button title="Vyprázdnit frontu" aria-label="Vyprázdnit frontu" disabled={disabled||!queue.total} onClick={()=>{if(confirm("Vyprázdnit frontu a zastavit přehrávání?"))void run("queue.clear",async()=>{await update({operation:"clear"});});}}><Icon name="trash"/></button>
+          <button title="Vyprázdnit frontu" aria-label="Vyprázdnit frontu" disabled={disabled||!queue.total} onClick={async()=>{if(await confirmAction("Vyprázdnit frontu a zastavit přehrávání?"))void run("queue.clear",async()=>{await update({operation:"clear"});});}}><Icon name="trash"/></button>
         </div>
         {moveError&&<p className="warning" role="alert">{moveError}</p>}
 

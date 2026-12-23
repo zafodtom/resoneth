@@ -107,6 +107,7 @@ class Match(Model):
 
 
 class CacheSelection(Model):
+    titles: list[str] = Field(default_factory=list,max_length=200)
     token: str
     fields: list[str]
 
@@ -260,8 +261,8 @@ def router(store,music,manager=None):
             preview=previews.pop(body.token,None)
         if not preview or preview[0]<=time.time() or preview[1:3]!=(track,kind):
             raise HTTPException(409,'Obnovte náhled.')
-        expires,_,_,entity,link,stamp,facts=preview
-        if not body.fields or not set(body.fields)<=facts.keys():
+        expires,_,_,entity,link,stamp,facts,pairs=preview
+        if (not body.fields and not body.titles) or not set(body.fields)<=facts.keys() or not set(body.titles)<=pairs.keys():
             raise HTTPException(422,'Neplatný výběr polí.')
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
@@ -270,6 +271,19 @@ def router(store,music,manager=None):
                 AND external_id=? AND state IN ('manual','automatic')""",(kind,entity,link)).fetchone()
             if not current or current[0]!=entity or not linked or version(c,kind,entity)!=stamp or 'Discogs' not in manager.adapters:
                 raise HTTPException(409,'Údaje se změnily. Obnovte náhled.')
+            for track_id in set(body.titles):
+                pair=pairs[track_id]
+                row=c.execute("""SELECT t.title,t.disc,t.track,
+                    (SELECT updated FROM edits WHERE track_id=t.id AND field='title')
+                    FROM tracks t JOIN catalog x ON x.track_id=t.id WHERE t.id=? AND x.release_id=?""",
+                    (track_id,entity)).fetchone()
+                if not row or (row[0],row[1] or 1,row[2],row[3])!=(pair['before'],pair['disc'],pair['track'],pair['edited']):
+                    raise HTTPException(409,'Skladba se změnila. Obnovte náhled.')
+                c.execute("INSERT OR REPLACE INTO edits VALUES(?, 'title', ?, ?)",
+                          (track_id,json.dumps(pair['after']),time.time()))
+                c.execute("UPDATE tracks SET title=? WHERE id=?",(pair['after'],track_id))
+                c.execute("""INSERT OR REPLACE INTO selected_facts VALUES('track',?,'Discogs',?,'name',?,?)""",
+                          (track_id,link,pair['after'],time.time()))
             for field in set(body.fields):
                 c.execute("""INSERT INTO selected_facts VALUES(?,?,'Discogs',?,?,?,?)
                     ON CONFLICT(kind,entity,provider,field) DO UPDATE SET
@@ -317,17 +331,23 @@ def router(store,music,manager=None):
                 continue
             entry=dict(provider=provider,external_id=external_id,state=result.state,url=url,retry=result.retry)
             if result.state=='ready' and isinstance(result.value,dict):
-                entry['data']=result.value
+                entry['data']={k:v for k,v in result.value.items() if k!='_positions'}
                 if provider=='Discogs' and kind in ('album','release'):
                     facts={k:v[:12000] for k,v in result.value.items()
                            if k in (CACHEABLE_DISCOGS | {'genres','styles'}) and isinstance(v,str) and v.strip()}
-                    if facts:
+                    pairs={}
+                    if kind=='release' and result.value.get('_positions'):
+                        from .edition_evidence import compare_titles
+                        with store.connect() as c:
+                            entry['tracks']=compare_titles(c,entity,result.value['_positions'])
+                        pairs={p['id']:p for p in entry['tracks'] if p['after']!=p['before']}
+                    if facts or pairs:
                         now=time.time()
                         token=secrets.token_urlsafe(24)
                         with preview_lock:
                             while previews and (len(previews)>=64 or next(iter(previews.values()))[0]<=now):
                                 previews.pop(next(iter(previews)))
-                            previews[token]=(now+300,track,kind,entity,external_id,stamp,facts)
+                            previews[token]=(now+300,track,kind,entity,external_id,stamp,facts,pairs)
                         entry.update(token=token,eligible=sorted(facts))
             sources.append(entry)
         return JSONResponse({'sources':sources},headers={'Cache-Control':'no-store'})

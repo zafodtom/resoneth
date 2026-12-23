@@ -140,6 +140,8 @@ def discogs(token):
                 add('date',str(data.get('year') or ''))
                 add('credits',', '.join(str(x.get('name','')).strip() for x in data.get('artists',[]) if x.get('name')))
                 add('label',', '.join(str(x.get('name','')).strip() for x in data.get('labels',[]) if x.get('name')))
+                if entity=='release':
+                    values['_positions']=evidence.discogs_positions(data.get('tracklist') or [])
                 add('genres',', '.join(str(x) for x in data.get('genres',[]) if x))
                 add('styles',', '.join(str(x) for x in data.get('styles',[]) if x))
                 add('listing','\n'.join(str(i+1)+'. '+str(x.get('title','')).strip()

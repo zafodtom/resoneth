@@ -1,3 +1,4 @@
+import {confirmAction} from "./confirm";
 import {Playlists,type List} from "./Playlists";
 import {PlayerCard} from "./Players";
 import {Workspace} from "./Workspace";
@@ -222,7 +223,7 @@ export default function Studio(props:Props){
   if(props.area==="playlists"&&playlist)return <Playlists lists={lists} busy={busy} run={run} refresh={update} error={listError}
     favorites={()=>switchArea("library",initial("tracks","Oblíbené",{status:"liked"}))}
     queue={l=><>{(["sequential","random"] as const).map(mode=><button key={mode} disabled={busy||!selected?.online||!l.n}
-      onClick={()=>{if(selected&&confirm("Nahradit frontu a spustit na "+selected.name+"?"))enqueue("playlist",l.id,{playlist_revision:l.revision,start:true,mode},"replace",selected);}}>
+      onClick={async()=>{if(selected&&await confirmAction("Nahradit frontu a spustit na "+selected.name+"?"))enqueue("playlist",l.id,{playlist_revision:l.revision,start:true,mode},"replace",selected);}}>
       <Icon name={mode==="random"?"shuffle":"play"}/>{mode==="random"?"Náhodně":"Přehrát"}</button>)}
       {add(l.name,(op,target)=>enqueue("playlist",l.id,{playlist_revision:l.revision},op,target),!l.n)}</>}/>;
   if(!library&&section==="workspace"&&!entity)return <Workspace entry={props.editor} overview={info} revision={refresh} update={update}
@@ -234,11 +235,11 @@ export default function Studio(props:Props){
     }}/>;
   return <div className={"studio s-shell area-"+props.area}>
     {props.area!=="overview"&&<aside aria-label={library?"Sekce Knihovny":"Sekce Studia"}>{(Object.keys(sections) as Section[]).filter(k=>library?
-      ["artists","albums","releases","tracks","genres","selection"].includes(k):props.area==="system"?["system","devices","discovery","communication"].includes(k):props.area==="tools"?["tools","manage","jobs","duplicates","dr","genres","discovery"].includes(k):props.area==="history"?["history","statistics"].includes(k):props.area==="playlists"?k==="playlists":["workspace","artists","albums","releases","tracks"].includes(k)).map(k=><React.Fragment key={k}>
+      ["artists","albums","releases","tracks","genres","selection"].includes(k):props.area==="system"?["system","devices","discovery","communication"].includes(k):props.area==="tools"?["tools","manage","jobs","duplicates","dr","genres","discovery","tracks"].includes(k):props.area==="history"?["history","statistics"].includes(k):props.area==="playlists"?k==="playlists":["workspace","artists","albums","releases","tracks"].includes(k)).map(k=><React.Fragment key={k}>
       {k==="artists"&&<small>{library?"Katalog":"Správa katalogu"}</small>}{k==="selection"&&<small>Poslech</small>}{k==="jobs"&&<small>Správa</small>}{k==="tracks"&&library&&<>
         <button aria-pressed={params.compilation==="true"} onClick={()=>go(initial("albums","Kompilace",{compilation:"true"}))}>Kompilace</button>
         <button aria-pressed={params.status==="liked"} onClick={()=>go(initial("tracks","Oblíbené",{status:"liked"}))}>Oblíbené</button></>}
-      <button aria-current={section===k&&!(library&&(params.compilation==="true"||params.status==="liked"))?"page":undefined} onClick={()=>go(initial(k))}>{k==="discovery"&&props.area==="tools"?"Doplnění údajů":sections[k]}</button>
+      <button aria-current={section===k&&!(library&&(params.compilation==="true"||params.status==="liked"))?"page":undefined} onClick={()=>go(initial(k))}>{k==="tracks"&&props.area==="tools"?"Tabulkový editor":k==="discovery"&&props.area==="tools"?"Doplnění údajů":sections[k]}</button>
     </React.Fragment>)}</aside>}
     <div className="s-content">
       <div className="s-tools s-head">{stack.length>0&&<button aria-label="Zpět" onClick={()=>{

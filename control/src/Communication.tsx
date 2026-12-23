@@ -1,3 +1,4 @@
+import {confirmAction} from "./confirm";
 import {useCallback,useState} from "react";
 import {api} from "./api";
 import {usePolling} from "./ui";
@@ -52,7 +53,7 @@ export function Communication(){
       <input type="search" aria-label="Hledat v komunikaci" placeholder="Operace, HTTP, výsledek" value={query} onChange={e=>search(e.target.value)}/>
       <span role="status">{visible.length} / {rows.length} událostí{frozen?" · Pozastaveno":""}</span>
       <Copy data={visible}/>
-      <button disabled={clearing} onClick={async()=>{if(!confirm("Vymazat uložený protokol komunikace?"))return;
+      <button disabled={clearing} onClick={async()=>{if(!await confirmAction("Vymazat uložený protokol komunikace?"))return;
         setClearing(true);say("");try{await api("/system/communication","DELETE");accept([]);freeze(null);refresh(n=>n+1);}catch(e){say(String(e));}finally{setClearing(false);}}}>Vymazat protokol</button>
     </div>
     {(error||msg)&&<p role="alert">{error||msg}</p>}

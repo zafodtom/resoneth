@@ -1,3 +1,4 @@
+import {confirmAction} from "./confirm";
 import {useEffect,useRef,useState,type ReactNode} from "react";
 import {api,clock} from "./api";
 import {Icon} from "./Icon";
@@ -44,7 +45,7 @@ export function Playlists({lists,run,busy,refresh,error,queue,favorites}:Props){
         <div className="s-tools">{queue(list)}
           <button disabled={busy} onClick={()=>start("details",list)}>Upravit</button>
           <button disabled={busy} onClick={()=>start("copy",list)}>Duplikovat</button>
-          <button disabled={busy} onClick={()=>{if(confirm("Smazat playlist „"+list.name+"“?"))void write("delete",{},list);}}>Smazat</button>
+          <button disabled={busy} onClick={async()=>{if(await confirmAction("Smazat playlist „"+list.name+"“?"))void write("delete",{},list);}}>Smazat</button>
         </div>
         <Contents key={list.id+":"+list.revision} list={list} busy={busy} save={(action,ids)=>write(action,{ids},list)}/>
       </>:<p>Vytvořte nebo vyberte playlist.</p>}

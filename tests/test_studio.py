@@ -1027,6 +1027,32 @@ class StudioTests(unittest.TestCase):
             self.store.execute("DELETE FROM external_links WHERE provider='Discogs'")
             self.assertEqual(select(stale,'date'),409)
 
+    def test_selected_edition_titles_are_explicit_and_atomic(self):
+        from core.metadata_manager import Result
+        from core.edition_evidence import discogs_positions
+        with patch.dict('os.environ',{'RESONETH_DISCOGS_TOKEN':'fixture'}):
+            client,url,_=self.discovery_fixture()
+            release=self.store.one('SELECT release_id FROM identities LIMIT 1')['release_id']
+            self.store.execute("INSERT INTO external_links VALUES('release',?,'Discogs','123','manual',1)",(release,))
+            endpoint=url+'release/external'
+            def preview():
+                positions=discogs_positions([dict(title='Song 01',position='1-1',duration='2:01'),
+                    dict(title='Other',position='2'),dict(title='Hidden',position='A1')])
+                with patch('core.metadata_manager.MetadataManager.independent',return_value=[
+                        ('Discogs',Result('ready',dict(_positions=positions,name='Record')))]):
+                    return client.post(endpoint,json={}).json()['sources'][0]
+            p=preview()
+            one,two=p['tracks']
+            self.assertTrue(one['strong'])
+            self.assertFalse(two['strong'])
+            def select(p,ids):
+                return client.post(endpoint+'/select',json={'token':p['token'],'fields':[],'titles':ids}).status_code
+            self.store.execute("UPDATE tracks SET title='New' WHERE id=?",(two['id'],))
+            self.assertEqual(select(p,[one['id'],two['id']]),409)
+            self.assertEqual(self.store.one("SELECT title FROM tracks WHERE id=?",(one['id'],))['title'],'Song 1')
+            self.assertEqual(select(preview(),[one['id']]),200)
+            self.assertEqual(self.store.one("SELECT title FROM tracks WHERE id=?",(one['id'],))['title'],'Song 01')
+
     def test_search_override_does_not_change_candidate_evidence(self):
         from core.metadata_manager import Result
         client,_,_=self.discovery_fixture()
