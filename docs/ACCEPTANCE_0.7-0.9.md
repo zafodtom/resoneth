@@ -1,5 +1,17 @@
 # Resoneth 0.7–0.9 · souhrnná akceptace / combined acceptance
 
+## Alpha.7 · praktická akceptace a uzavření etapy (2026-12-23)
+
+Vlastník schválil přechod k nové generaci GUI na základě praktických zkušeností. Funkční základ komunikace je dostatečný; nejde o bezvýhradnou akceptaci EXT-01–09 ani stabilní release.
+
+- Živé vyhledávání a ruční potvrzení nezávislých ID Discogs, TheAudioDB, iTunes funguje. Detail interpreta, alba a vydání v editoru zobrazuje správné oddělené vazby. Načtení textových údajů a diskografie Discogs funguje; diskografie je omezený náhled, nikoli import do knihovny.
+- Nezávislé Wikidata ID a český článek Wikipedia fungují; článek je uložen a viditelný v editoru. Fotografie interpreta není potvrzena. Commons odpovědi v logu patří spořiči, nikoli důkazu načtení fotografie interpreta.
+- Diagnostika a JSON export prakticky ověřeny: 57 událostí, 50 HTTP 200, 7 HTTP 503 výhradně MusicBrainz. Discogs 16/16, TheAudioDB 10/10, iTunes 11/11, Wikidata 8/8, Wikipedia 2/2, Commons 2/2, MB 1/8. Všechny odezvy pod 1 s. MB ochranné intervaly 15 až 900 s, ostatní zdroje pokračovaly. Příčina 503 neprokázána. Export obsahuje bezpečné vybrané hlavičky, bez tokenů, URL a obsahu knihovny; nejde o úplný bezpečnostní audit. Surový export a snímky nezveřejňovat.
+- GUI: potvrzení jednoho ID odstraní celý seznam kandidátů, nutno znovu hledat. Nejasné oddělení interpreta/alba/vydání, zavádějící „Zatím bez údajů“, duplicity, dlouhé nesbalené texty, surové značky Discogs, anglické klíče polí, nečleněná diskografie, nerelevantní kandidáti, varování o více silných shodách i mezi různými zdroji. Oddělit dočasné náhledy od uložených údajů. Rozdílný počet skladeb mezi vydáními není automaticky chyba alba.
+- Neověřeno: trvalost diagnostiky po skutečném restartu Core, úplná dávka a její obnovení, izolovaná obnova migrace, souběh s přehráváním a zátěž NAS, kompletní provenance a trvalé využití externích polí, úplná fyzická regrese. Starší neověřené body zůstávají otevřené. Pracovní odhad praktické série 98 % není měřítkem úplnosti implementace.
+- Další krok: revize S01–S09 a koncepční/vizuální návrh před implementací alpha.8; viz ROADMAP a UI_NEXT_S01-S09. Bez dalších oprav provizorního vzhledu, bez nasazení, merge či release.
+
+
 **0.9.0-alpha.7 · Core a web na dev** · [Schválený rozsah / scope](PLAN_0.7-0.9.md). Schéma 5 a protokol 1. Akceptace na NAS čeká na uživatele.
 
 ## Alpha.7 · Studio S01/S02 · 2026-12-23
