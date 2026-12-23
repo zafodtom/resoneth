@@ -16,10 +16,10 @@ class TouchServerTest(unittest.TestCase):
         self.server.server_close()
         self.thread.join()
 
-    def request(self, path, method="GET", headers=None):
+    def request(self, path, method="GET", headers=None, body=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
         try:
-            conn.request(method, path, headers=headers or {})
+            conn.request(method, path, body=body, headers=headers or {})
             response = conn.getresponse()
             return response.status, dict(response.getheaders()), response.read()
         finally:
@@ -58,3 +58,16 @@ class TouchServerTest(unittest.TestCase):
             self.assertIn(b'data-action="' + action + b'"', body)
         self.assertNotIn(b"DEMO", body)
         self.assertEqual(self.request("/assets/touch.js")[0], 404)
+
+    def test_power_is_local_explicit_and_single_use(self):
+        actions = []
+        self.server.power = actions.append
+        headers = {"Origin": f"http://127.0.0.1:{self.server.server_port}",
+                   "X-Resoneth": "1", "Content-Type": "application/json"}
+        self.assertEqual(self.request("/power")[0], 405)
+        self.assertEqual(self.request("/power", "POST", body=b'{"action":"reboot"}')[0], 403)
+        for body in (b'{"action":"shell"}', b'{"action":"reboot","extra":1}', b'[]'):
+            self.assertEqual(self.request("/power", "POST", headers, body)[0], 400)
+        self.assertEqual(self.request("/power", "POST", headers, b'{"action":"reboot"}')[0], 200)
+        self.assertEqual(self.request("/power", "POST", headers, b'{"action":"poweroff"}')[0], 409)
+        self.assertEqual(actions, ["reboot"])

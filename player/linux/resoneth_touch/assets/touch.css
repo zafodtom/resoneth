@@ -51,3 +51,8 @@ footer{min-height:0}
 #ambient .ambient-brand span{position:static;color:white}
 #ambient .ambient-brand .mark{border-color:white;color:white}
 @media(max-height:500px){main{grid-template-rows:36px minmax(0,1fr) 36px 76px 20px;gap:4px}.transport .play{flex-basis:76px;height:76px}.transport button{height:60px}.details h1{font-size:27px}.details h2{font-size:22px}}
+
+.transport .random{border:2px dashed var(--gold);border-radius:9px}
+#power-menu{min-height:0;min-width:0;padding:0;border:0;background:transparent;text-align:left;color:inherit;font-weight:bold}
+#power-dialog{width:min(560px,90vw);max-width:560px}
+#power-error{color:#ffbc91}

@@ -55,6 +55,13 @@ PYTHON
 )
 chown root:resoneth-touch "$stage/resoneth_touch/connection.json"
 chmod 640 "$stage/resoneth_touch/connection.json"
+# Narrow local logind authorization; keep NoNewPrivileges.
+if ! command -v polkitd >/dev/null && [[ ! -x /usr/lib/polkit-1/polkitd ]]; then
+    apt-get update
+    apt-get install -y --no-install-recommends --no-remove polkitd
+fi
+install -d -m 755 /etc/polkit-1/rules.d
+install -m 644 "$UNITS/49-resoneth-touch-power.rules" /etc/polkit-1/rules.d/
 # Keep one previous code snapshot for manual recovery.
 [[ ! -L "$APP" && ! -L "$APP.previous" ]] || { echo "Unexpected symlink" >&2; exit 1; }
 for unit in resoneth-kiosk.service resoneth-touch.service; do

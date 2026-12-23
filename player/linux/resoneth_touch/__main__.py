@@ -2,6 +2,8 @@ import argparse
 from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import subprocess
+import threading
 from pathlib import Path
 from .client import Core
 
@@ -20,7 +22,7 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path
         body = None
         if self.command == "POST":
-            if path != "/command":
+            if path not in ("/command", "/power"):
                 return self.send_error(404)
             if (self.headers.get_all("Origin") != ["http://" + host]
                     or self.headers.get("X-Resoneth") != "1"
@@ -33,7 +35,27 @@ class Handler(BaseHTTPRequestHandler):
             body = self.rfile.read(int(length))
             if len(body) != int(length):
                 return self.send_error(400)
-        if path == "/healthz":
+        if path == "/power":
+            if self.command != "POST":
+                return self.send_error(405)
+            try:
+                payload = json.loads(body)
+                if not isinstance(payload, dict) or set(payload) != {"action"} or payload["action"] not in ("poweroff", "reboot"):
+                    return self.send_error(400)
+            except (ValueError, TypeError, RecursionError):
+                return self.send_error(400)
+            if not self.server.power:
+                return self.send_error(503)
+            with self.server.power_lock:
+                if self.server.power_pending:
+                    return self.send_error(409)
+                try:
+                    self.server.power(payload["action"])
+                except (OSError, subprocess.SubprocessError):
+                    return self.send_error(503)
+                self.server.power_pending = True
+            data, mime = b'{"ok":true}', "application/json"
+        elif path == "/healthz":
             data, mime = b'{"status":"ok"}', "application/json"
         elif path in ROUTES:
             name, mime = ROUTES[path]
@@ -83,10 +105,19 @@ class Handler(BaseHTTPRequestHandler):
         super().setup()
 
 
-def make_server(port=8765, core=None):
+def make_server(port=8765, core=None, power=None):
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.core = core
+    server.power = power
+    server.power_lock = threading.Lock()
+    server.power_pending = False
     return server
+
+
+def system_power(action):
+    if action not in ("poweroff", "reboot"):
+        raise ValueError("Invalid power action")
+    subprocess.run(["/usr/bin/systemctl", "--no-ask-password", "--no-block", action], check=True, timeout=5)
 
 
 def main():
@@ -95,7 +126,7 @@ def main():
     args = parser.parse_args()
     path = Path(__file__).with_name("connection.json")
     core = Core(json.loads(path.read_bytes()), Path("/var/cache/resoneth-touch/slide.json")) if path.exists() else None
-    with make_server(args.port, core) as server:
+    with make_server(args.port, core, system_power) as server:
         server.serve_forever()
 
 

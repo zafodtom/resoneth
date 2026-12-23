@@ -4,7 +4,7 @@
 <title>Sokar Touch</title><link rel="stylesheet" href="/touch.css">
 <script defer src="/touch.js"></script></head>
 <body><main>
-<header><strong class="brand"><span class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h3l3-7 4 14 4-14 3 7h3"/></svg></span><span class="brand-name">resoneth <small>Sokar Touch</small></span></strong><time id="player-clock"></time></header>
+<header><button type="button" id="power-menu" class="brand" aria-label="Napájení Sokaru"><span class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h3l3-7 4 14 4-14 3 7h3"/></svg></span><span class="brand-name">resoneth <small>Sokar Touch</small></span></button><time id="player-clock"></time></header>
 <section class="track"><span id="connection" role="status">Připojuji…</span><div class="cover" aria-label="Obal alba"><i></i><span>RESONETH</span><img hidden id="art" alt=""></div><div class="details">
 <h1 id="track">Čekám na Core</h1><h2 id="artist"></h2><p id="album"></p><p id="genre" class="muted"></p><p id="format" class="format"></p><p id="status" role="status"></p></div></section>
 <section class="timeline"><span id="elapsed">0:00</span><div id="seek" role="slider" tabindex="0" aria-disabled="true" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-label="Pozice skladby"><progress max="1" value="0" aria-hidden="true"></progress></div><span id="duration">0:00</span></section>
@@ -20,6 +20,7 @@
 </section>
 <footer><span id="feedback" aria-live="polite"></span></footer>
 </main>
+<dialog id="power-dialog"><h2>Napájení Sokaru</h2><p id="power-error" role="status"></p><div><button id="power-off">Vypnout</button><button id="power-reboot">Restartovat</button><button id="power-cancel" autofocus>Zrušit</button></div></dialog>
 <dialog id="confirm">
 <h2>Nahradit celou frontu?</h2>
 <p>Vybere se až 100 náhodných skladeb. Přehrávání se zastaví a počká na Play.</p>

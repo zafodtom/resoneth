@@ -73,8 +73,14 @@ def check_touch(browser, width=800, height=480):
             assert [c["action"] for c in commands] == ["play","seek","seek"], commands
             page.locator('[data-action="random"]').tap()
             page.locator("#replace").tap()
-            expect(page.locator("#feedback")).to_contain_text("nahrazena")
+            expect(page.locator("#feedback")).to_have_text("")
+            expect(page.locator("#status")).to_have_text("Přehrává se")
+            page.wait_for_function("!busy")
             assert commands[-1]["confirm"] is True
+            page.locator("#power-menu").tap()
+            expect(page.locator("#power-dialog")).to_be_visible()
+            page.locator("#power-cancel").tap()
+            expect(page.locator("#power-dialog")).to_be_hidden()
             page.clock.fast_forward(125000)
             expect(page.locator("#ambient")).to_be_visible()
             expect(page.locator(".ambient-brand")).to_be_visible()

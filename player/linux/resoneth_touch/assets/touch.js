@@ -16,7 +16,7 @@ function feedback(text, warn = false) {
 }
 
 function controls() {
-  const active = ready && !busy;
+  const active = ready;
   for (const button of buttons) {
     const action = button.dataset.action;
     button.disabled = !active || (action !== "random" && !current.track)
@@ -120,7 +120,7 @@ async function send(action, expected, extra = {}) {
   generation++;
   clearTimeout(timer);
   controls();
-  feedback("Odesílám…");
+  feedback("");
   const {revision, entry_id, state} = expected;
   let error;
   try {
@@ -132,7 +132,7 @@ async function send(action, expected, extra = {}) {
   controls();
   if (error) feedback(error === 409 ? "Stav se změnil. Zkontroluj frontu." :
     error === 422 ? "Akci nelze provést." : "Výsledek nejistý. Ověř stav.", true);
-  else feedback(action === "random" ? "Fronta nahrazena. Spusť Play." : "");
+  else feedback("");
 }
 
 for (const b of buttons) b.addEventListener("click", () => {
@@ -179,7 +179,7 @@ function cancelSeek() {
   if (id !== null && seek.hasPointerCapture(id)) seek.releasePointerCapture(id);
 }
 seek.onpointerdown = event => {
-  if (seek.disabled || pointerId !== null || !event.isPrimary || event.button !== 0) return;
+  if (busy || seek.disabled || pointerId !== null || !event.isPrimary || event.button !== 0) return;
   event.preventDefault();
   drag = current;
   pointerId = event.pointerId;
@@ -200,7 +200,7 @@ seek.onpointercancel = seek.onlostpointercapture = event => {
   if (event.pointerId === pointerId) { cancelSeek(); progress(); }
 };
 seek.onkeydown = event => {
-  if (seek.disabled || drag || !["ArrowLeft","ArrowRight","Home","End"].includes(event.key)) return;
+  if (busy || seek.disabled || drag || !["ArrowLeft","ArrowRight","Home","End"].includes(event.key)) return;
   event.preventDefault();
   const position = event.key === "Home" ? 0 : event.key === "End" ? seek.max :
     Math.max(0, Math.min(seek.max, Number(seek.value) + (event.key === "ArrowRight" ? 5 : -5)));
@@ -211,6 +211,26 @@ controls();
 poll();
 
 // The wake gesture lands on a full-screen button, never on a transport control.
+const powerDialog = $("power-dialog");
+let powerBusy = false;
+$("power-menu").onclick = () => { $("power-error").textContent = ""; powerDialog.showModal(); };
+$("power-cancel").onclick = () => { if (!powerBusy) powerDialog.close(); };
+powerDialog.addEventListener("cancel", e => { if (powerBusy) e.preventDefault(); });
+async function power(action) {
+  if (powerBusy) return;
+  powerBusy = true;
+  powerDialog.querySelectorAll("button").forEach(b => b.disabled = true);
+  try {
+    await request("/power", {method:"POST", headers:{"Content-Type":"application/json","X-Resoneth":"1"}, body:JSON.stringify({action})}, 8000);
+    $("power-error").textContent = action === "reboot" ? "Restartování…" : "Vypínání…";
+  } catch {
+    $("power-error").textContent = "Výsledek nejistý. Ověř stav zařízení.";
+    powerBusy = false;
+    powerDialog.querySelectorAll("button").forEach(b => b.disabled = false);
+  }
+}
+$("power-off").onclick = () => power("poweroff");
+$("power-reboot").onclick = () => power("reboot");
 const ambient = $("ambient"), photo = $("photo");
 let idleSince = performance.now(), options, slide;
 function wake() {
@@ -226,7 +246,7 @@ function clock() {
   $("date").textContent = now.toLocaleDateString("cs-CZ", {weekday:"long",day:"numeric",month:"long",year:"numeric"});
 }
 function checkIdle() {
-  if (!options?.enabled || busy || drag || dialog.open || (!options.while_playing && ready && current.state === "play")) {
+  if (!options?.enabled || busy || drag || dialog.open || powerDialog.open || (!options.while_playing && ready && current.state === "play")) {
     wake();
     return;
   }
