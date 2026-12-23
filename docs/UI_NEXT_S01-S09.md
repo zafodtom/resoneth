@@ -206,3 +206,16 @@ Testy musejí být po schválení a realizaci skutečně provedeny a evidovány 
 ## English summary
 
 Approved future direction, not implementation authorization: shared top navigation (Overview, Player, Library, Studio, Tools, Playlists, History, System), hybrid client-local playback targeting, object-first Studio with tree, workspace and contextual inspector, inline editing, multi-selection, optional editor-only value propagation (no database inheritance), no mandatory visible preview for routine reversible internal edits, side-by-side external field comparison, simplified genre/subgenre and aliases, task-oriented tools and a fixed dashboard with a random album suggestion. Preserve all existing data, identity, manual overrides, queue semantics, read-only audio, provider limits and transaction/conflict protections. S01 rev.2 and S02 are approved visual references; other sections describe workflows. E01–E06 and acceptance checks are proposals, not active scope. Existing alpha.7 EXT work remains unchanged; no source changes, deployment, merge or release authorized by this record.
+
+
+## Revize po praktické akceptaci alpha.7 (2026-12-23)
+
+Schválený směr: začít novou generaci GUI, nikoli dále kosmeticky opravovat prototyp. Dosavadní S01–S09 a makety jsou výchozí podklad; konkrétní revize obrazovek vyžaduje schválení před implementací. Player a Library prozatím zachovat, nejprve Studio. Úplná evidence zkoušek a nedostatků je v [ACCEPTANCE_0.7-0.9.md](ACCEPTANCE_0.7-0.9.md).
+
+- Oddělit výslednou encyklopedii (čitelné informace, média, diskografie) od správy zdrojů (ID, kandidáti, porovnání, potvrzení, odmítnutí, původ a platnost).
+- Jasně oddělit interpreta, album a konkrétní vydání; neporovnávat různé edice jako totožné. Ukázat lokální vs externí hodnoty, rozdíly, pokrytí a konflikty; shody různých poskytovatelů nejsou samy o sobě nejednoznačnost.
+- Zachovat výsledky po potvrzení jednoho ID; zobrazit stav jednotlivých zdrojů, nabídnout další potvrzení bez opakovaného hledání.
+- Přehledné karty zdrojů, sbalitelné dlouhé texty, bezpečné formátování Discogs, členění diskografie, české popisky, skrýt nerelevantní kandidáty s možností rozbalení. Odstranit duplicity a zavádějící prázdné stavy.
+- Rozlišovat ruční hodnoty, uložené externí hodnoty a dočasné náhledy; dodržet licence, atribuci a expiraci. Nezaměňovat funkční načtení s trvalým importem.
+- MusicBrainz volitelný, výchozí vypnutí jako cílový stav; zachovat vazby a kompatibilitu. Diagnostika samostatně.
+- Návrh etap alpha.8/alpha.9/rc.1 je v ROADMAP. Před kódem provést audit existujících komponent, datových kontraktů a návrh obrazovek včetně akceptačních kritérií.
