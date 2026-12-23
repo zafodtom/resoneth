@@ -10,6 +10,19 @@ function capacity(mb:number){
   const n=mb>=1048576?2:mb>=1024?1:0;
   return (mb/1024**n).toLocaleString("cs",{maximumFractionDigits:2})+" "+["MiB","GiB","TiB"][n];
 }
+type Projection={reason:string;elapsed_ms?:number;error?:string;sections_state:{name:string;revision:number;built:number;updated:number}[]};
+function OverviewStatus(){
+  const [data,set]=useState<Projection>(),[error,fail]=useState("");
+  const names:Record<string,string>={catalog:"Katalog",history:"Historie",ratings:"Hodnocení"};
+  const reasons:Record<string,string>={cold:"První načtení",restored:"Obnoveno z databáze",initial:"První výpočet",daily:"Denní kontrola",changed:"Aktualizace"};
+  return <details onToggle={e=>{if(e.currentTarget.open){
+    fail("");api<Projection>("/studio/overview/status").then(set).catch(e=>fail(String(e)));
+  }}}><summary>Výpočty Přehledu</summary>
+    {data&&<><p>{reasons[data.reason]} · {data.elapsed_ms??"—"} ms</p>
+      {data.sections_state.map(r=><p key={r.name}>{names[r.name]} · {r.updated?new Date(r.updated*1000).toLocaleString("cs"):"—"} · {r.revision===r.built?"aktuální":"čeká na přepočet"}</p>)}</>}
+    {(error||data?.error)&&<p role="alert">{error||data?.error}</p>}
+  </details>;
+}
 export function System({stats=false}:{stats?:boolean}){
   const [sort,order]=useState<keyof Stats>(),[desc,reverse]=useState(false);
 
@@ -32,6 +45,7 @@ export function System({stats=false}:{stats?:boolean}){
         {report.devices.map((d,i)=><p key={i}>{d.name||"Přehrávač "+(i+1)} · {d.version||"verze nehlášena"} · {d.online?"online":"offline"} {d.online&&!d.storage_ok&&" · ověřte úložiště"} {d.audio_error&&" · chyba audia"}</p>)}
         <details><summary>Diagnostika bez názvů a cest</summary><Copy data={anonymous}/><pre style={{whiteSpace:"pre-wrap"}}>{JSON.stringify(anonymous,null,2)}</pre></details>
       </>}
+      <OverviewStatus/>
       <h3>Aktualizace</h3>
       <button onClick={async()=>{say("Ověřuji…");show(undefined);try{show(await api("/system/check","POST"));say("");}catch(e){say(String(e));}}}>Ověřit stabilní vydání na GitHubu</button>
       {release&&<p><a href={"https://github.com/zafodtom/resoneth/releases/tag/"+release.tag}>{release.tag}</a> · {release.newer?"Dostupná aktualizace":"Novější stabilní verze nenalezena"}</p>}

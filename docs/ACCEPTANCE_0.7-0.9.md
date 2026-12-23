@@ -246,3 +246,32 @@ Studený Přehled a Studio v této sérii vyšly pomaleji. Přínos se projevil 
 | E14 | Při 1440 × 900 řádky alb a skladeb 38 px, hlavička Studia 152 px, režimy prohlížeče cs-CZ/dark a en-US/light. | Web na výchozím commitu i kandidátu deklaruje dark a české ovládání. Samostatný světlý vzhled a plná anglická lokalizace UI nebyly prokázány. V11-02 zůstává odložený. |
 
 EN: Source candidate ce6734c, 180 Python tests and 9 Control tests passed locally, production build and Chromium integration passed. No live NAS, player, language/theme or provider acceptance is implied. Browser timing medians above include automation overhead. AI, deployment, merge and release remain out of scope.
+
+## Alpha.10 · postup ověření / owner checklist
+
+Vývojová větev dev. Změny a omezení viz [F00–F08](ALPHA10.md). Praktické výsledky z alpha.9 se nepřenášejí. No physical deployment, real provider requests or live player verification in this development run.
+
+### Před aktualizací
+1. Ověřit SHA balíčku a výsledky Checks a Windows Player. Zachovat starý zdrojový adresář, .env a oddělené úložiště. Použít kopii dat. Hudba zůstává připojena jen pro čtení.
+2. Ze stávajícího prostředí Core spustit příklad níže se dvěma dosud neexistujícími cíli. Záloha je privátní. Soubor .env uchovat odděleně.
+
+```sh
+python -m core.backup snapshot /data/resoneth.sqlite /data/before-alpha10
+python -m core.backup restore /data/before-alpha10 /data/check-alpha10
+```
+
+3. Při schválené aktualizaci vytvořit projekt Container Manager z nového zdrojového adresáře. Zkontrolovat mapování dat, oprávnění a port. Pro izolovaný test použít obnovený adresář a jiný port. Nesdílet živou databázi mezi dvěma Core. První start doplní tabulky vybraných údajů a přehledu. Zkontrolovat /api/v1/health a stav systému.
+4. Pro návrat zastavit zkušební Core. Použít předchozí obraz a nedotčenou původní složku dat, případně obnovit zálohu do nové složky. Nepřepisovat běžící SQLite. Novější ruční úpravy z testovací kopie se samy nepřenesou.
+
+### Praktická akceptace · vše čeká na ověření
+- [ ] F01 · Přepnout všech osm sekcí na 1440 a 1920 px, porovnat polohu menu s volbou přehrávače i bez ní. Zkontrolovat úzké okno, popisky a dialogy.
+- [ ] F02 · Rozbalit a sbalit interpreta, žánr a rok. Otevřít album a skladbu. Filtr stromu nesmí měnit tabulku. Přepnout encyklopedii a zpět. Zkontrolovat výběr, řazení, poznámky a více vydání.
+- [ ] F03 · Porovnat zobrazení interpreta, alba a skladby v obou sekcích. Ověřit českou i druhou jazykovou variantu, zdroje, přednost vlastní hodnoty a stav po restartu.
+- [ ] F04 · Ověřit vyhledání při vypnuté službě a výpadku jiné služby, potvrzení ID, zrušení, konflikt dvou oken, žánry a styly. Ověřit vybrané hodnoty po 24 h i bez internetu.
+- [ ] F05 · Vyzkoušet náhled a vrácení tagů, alias žánru, nové jméno, více skladeb, rozdílné délky a pozice na dvou discích. Zkontrolovat přiřazení před zápisem, opakovanou indexaci a nezměněné soubory.
+- [ ] F06 · Kompilace, oblíbené, přímé přidání, další skladba, nahrazení, jiný cíl a playlist. Ověřit obaly a mozaiky, náhodný výběr, synchronizovaný text, seek, pauzu a přesun fronty.
+- [ ] F07 · Změřit první i opakované otevření na NAS. Změnit hodnocení, přehrát skladbu, aktualizovat katalog. Porovnat diagnostiku v Systému. Ověřit denní tip, obnovení, souběh s přehráváním a restart.
+- [ ] F08 · Znovu ověřit obnovu kopie včetně obrázků, front a ručních metadat. Otestovat Osiris, Sokar Touch, Hermiod a Seth. Ke každému výsledku doplnit SHA, zařízení a případné odchylky.
+
+### Vývojové testy / development evidence
+Local alpha.10 run: Python unittest 185 passed, Node 9 passed, tsc and Vite production build successful. Local browser wrapper missing Chromium binary. GitHub Checks runs the browser separately. CI includes additional concurrent Touch splash tests absent from the local baseline. Local synthetic 22,500-track projection build 33.75 ms, 1,000 in-process reads 0.45 ms in one run. Not HTTP latency, a NAS measurement or a performance guarantee. Temporary test databases only. Real provider behavior and hardware have not been tested.

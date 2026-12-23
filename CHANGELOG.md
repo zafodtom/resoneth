@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0-alpha.10 · dev
+- Stabilní navigace, úpravy v inspektoru, strom podle žánru a roku, fronta a playlisty. Tabulkový editor je v Nástrojích.
+- Vlastní výběr katalogových údajů a názvů skladeb, trvalé uložení potvrzených hodnot a hlídání konfliktů. Nové interní tagy a kontrola nových žánrů.
+- Přehled v RAM a SQLite, diagnostika a denní kontrola. Živá předvolba indexace.
+- EN: See [scope](docs/ALPHA10.md) and [verification and upgrade](docs/ACCEPTANCE_0.7-0.9.md). Development candidate only.
+
 ## 0.9.0-alpha.9 · Unified Experience / dev
 - Revize 2 přidává stálý tip, kompaktní katalog a strom, výběr 100 skladeb, úplný text s LRC, český překlad a volitelné mapování, výběr údajů do místní encyklopedie a zálohu fotografií. Přibyl vlastní obal playlistu a nastavení kompatibilních displejů.
 - Revision 2 adds local-only article reads, explicit field selection with provenance, licensed portrait backup, a full lyrics tab, playlist covers and device-specific Touch settings. Owner acceptance remains open.

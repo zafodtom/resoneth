@@ -256,7 +256,7 @@ def router(store,music,manager=None):
             WHERE kind=? AND entity=? ORDER BY 1,2,3""",(kind,entity)*3))
 
     @api.post('/{track}/{kind}/external/select')
-    def select_fields(track:str,kind:Literal['album','release'],body:CacheSelection):
+    def select_fields(track:str,kind:Literal['artist','album','release'],body:CacheSelection):
         with preview_lock:
             preview=previews.pop(body.token,None)
         if not preview or preview[0]<=time.time() or preview[1:3]!=(track,kind):
@@ -266,10 +266,10 @@ def router(store,music,manager=None):
             raise HTTPException(422,'Neplatný výběr polí.')
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
-            current=c.execute('SELECT '+kind+'_id FROM identities WHERE track_id=?',(track,)).fetchone()
+            current=context(track,kind)[0]
             linked=c.execute("""SELECT 1 FROM external_links WHERE kind=? AND entity=? AND provider='Discogs'
                 AND external_id=? AND state IN ('manual','automatic')""",(kind,entity,link)).fetchone()
-            if not current or current[0]!=entity or not linked or version(c,kind,entity)!=stamp or 'Discogs' not in manager.adapters:
+            if current!=entity or not linked or version(c,kind,entity)!=stamp or 'Discogs' not in manager.adapters:
                 raise HTTPException(409,'Údaje se změnily. Obnovte náhled.')
             for track_id in set(body.titles):
                 pair=pairs[track_id]
@@ -332,9 +332,10 @@ def router(store,music,manager=None):
             entry=dict(provider=provider,external_id=external_id,state=result.state,url=url,retry=result.retry)
             if result.state=='ready' and isinstance(result.value,dict):
                 entry['data']={k:v for k,v in result.value.items() if k!='_positions'}
-                if provider=='Discogs' and kind in ('album','release'):
+                if provider=='Discogs':
+                    eligible={'name','realname','members','biography'} if kind=='artist' else CACHEABLE_DISCOGS | {'genres','styles'}
                     facts={k:v[:12000] for k,v in result.value.items()
-                           if k in (CACHEABLE_DISCOGS | {'genres','styles'}) and isinstance(v,str) and v.strip()}
+                           if k in eligible and isinstance(v,str) and v.strip()}
                     pairs={}
                     if kind=='release' and result.value.get('_positions'):
                         from .edition_evidence import compare_titles

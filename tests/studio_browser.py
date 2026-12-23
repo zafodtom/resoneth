@@ -364,6 +364,7 @@ def main(root):
             workspace=page.locator('.ws')
             center=workspace.locator('.ws-center')
             tree=workspace.locator('.ws-tree')
+            tree.get_by_role('button',name='Procházet knihovnu',exact=True).click()
             root=tree.get_by_role('button',name='Interpreti',exact=True)
             root.click()
             assert root.get_attribute('aria-expanded')=='false'
@@ -388,7 +389,7 @@ def main(root):
                     for p in parse_qs(urlsplit(route.request.url).query)['provider']]})
             page.route("**/discovery/candidates/**",candidates)
             page.route("**/discovery/confirm/**",lambda route:route.fulfill(json={"ok":True}))
-            page.route("**/wikidata-search",lambda route:route.fulfill(json=[]))
+            page.route("**/wikidata-search*",lambda route:route.fulfill(json=[]))
             # Existing release links are useful even if the album has no links.
             page.route("**/info/*/release",lambda r:r.fulfill(json={
                 "external_ids":[{"provider":"iTunes","external_id":"123"}],"rows":[]}))
@@ -396,6 +397,7 @@ def main(root):
                 "sources":[{"provider":"iTunes","state":"ready","data":{"name":"Edition fixture"}}]}))
             center.get_by_role("button",name="Získat údaje",exact=True).click()
             modal=center.get_by_role('dialog',name='Získat údaje')
+            modal.get_by_label('Vyhledávací dotaz').wait_for()
             assert modal.get_by_label('Vyhledávací dotaz').input_value()=='Album 98'
             modal.locator('.source-list summary').filter(has_text='Discogs').first.wait_for()
             modal.locator('.source-list summary').filter(has_text='iTunes').first.wait_for()

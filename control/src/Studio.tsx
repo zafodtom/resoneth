@@ -145,7 +145,7 @@ export default function Studio(props:Props){
   };
   const bulkQueue=(operation:string,target:Player)=>enqueue(grouped?(section==="artists"?"catalog_artist":"release"):"selection",grouped?picked[0]:"",grouped?{values:picked}:{track_ids:picked},operation,target);
   const selectAll=async()=>{const epoch=++selectionEpoch.current;const ids:string[]=[];for(let offset=0;;offset+=100){const page=await api<Page<Row>>(url+"&limit=100&offset="+offset);if(epoch!==selectionEpoch.current)return;ids.push(...page.items.filter(r=>!r.since).map(rowKey));if(!page.items.length||offset+page.items.length>=page.total)break;}if(epoch===selectionEpoch.current)setPicked([...new Set(ids)]);};
-  const add=(name:string,fn:(operation:string,target:Player)=>void,disabled=false,saveList?:()=>void)=>(library||section==="home"||props.area==="playlists")&&<QueueMenu saveList={saveList} players={props.players} selected={selected} name={name} onChoose={fn} disabled={busy||disabled||(!saveList&&!props.players.some(p=>p.online))}/>;
+  const add=(name:string,fn:(operation:string,target:Player)=>void,disabled=false,saveList?:()=>void,direct=false)=>(library||section==="home"||props.area==="playlists")&&<QueueMenu direct={direct} saveList={saveList} players={props.players} selected={selected} name={name} onChoose={fn} disabled={busy||disabled||(!saveList&&!props.players.some(p=>p.online))}/>;
   const queueRow=(row:Row)=><>{grouped&&<button className="entity-info" title="Zobrazit informace" aria-label={"Informace · "+row.name} onClick={()=>void run("studio.info",async()=>{
     const kind=section==="artists"?"artist":section==="albums"?"album":"release";
     const epoch=++detailEpoch.current;
@@ -225,7 +225,7 @@ export default function Studio(props:Props){
     queue={l=><>{(["sequential","random"] as const).map(mode=><button key={mode} disabled={busy||!selected?.online||!l.n}
       onClick={async()=>{if(selected&&await confirmAction("Nahradit frontu a spustit na "+selected.name+"?"))enqueue("playlist",l.id,{playlist_revision:l.revision,start:true,mode},"replace",selected);}}>
       <Icon name={mode==="random"?"shuffle":"play"}/>{mode==="random"?"Náhodně":"Přehrát"}</button>)}
-      {add(l.name,(op,target)=>enqueue("playlist",l.id,{playlist_revision:l.revision},op,target),!l.n)}</>}/>;
+      {add(l.name,(op,target)=>enqueue("playlist",l.id,{playlist_revision:l.revision},op,target),!l.n,undefined,true)}</>}/>;
   if(!library&&section==="workspace"&&!entity)return <Workspace entry={props.editor} overview={info} revision={refresh} update={update}
     index={error?"Chyba spojení s Core":recent?"Indexace · "+(states[recent.state]||recent.state):"Bez indexace"}
     leave={dest=>{
@@ -324,7 +324,7 @@ export default function Studio(props:Props){
       </>}
       {section==="genres"&&<Genres library={library} genres={genres} refresh={refresh} busy={busy} save={act}
         open={g=>go(initial("albums",title(g),{genre:g.main,sub:g.sub}),true)}
-        queue={g=>add(title(g),(operation,target)=>enqueue("mapped_genre",g.main,{sub:g.sub},operation,target))}/>}
+        queue={g=>add(title(g),(operation,target)=>enqueue("mapped_genre",g.main,{sub:g.sub},operation,target),false,undefined,true)}/>}
       {playlist&&<div className="s-tools">{listSelect}
         {list&&add(list.name,(operation,target)=>enqueue("playlist",list.id,{playlist_revision:list.revision},operation,target),!list.n)}
       </div>}
@@ -427,7 +427,7 @@ function Modal({title,close,children}:{title:string;close:()=>void;children:Reac
     <div className="s-tools"><h2 style={{flex:1}}>{title}</h2><button onClick={close}>Zavřít</button></div>{children}</dialog>;
 }
 
-function QueueMenu({name,onChoose,disabled,selected,players,saveList}:{saveList?:()=>void;name:string;onChoose:(operation:string,target:Player)=>void;disabled:boolean;selected?:Player;players:Player[]}){
+function QueueMenu({name,onChoose,disabled,selected,players,saveList,direct}:{direct:boolean;saveList?:()=>void;name:string;onChoose:(operation:string,target:Player)=>void;disabled:boolean;selected?:Player;players:Player[]}){
   const [other,choose]=useState("");
   const target=other?players.find(p=>p.id===other):selected;
   useEffect(()=>{setPos(null);},[selected?.id]);
@@ -444,7 +444,7 @@ function QueueMenu({name,onChoose,disabled,selected,players,saveList}:{saveList?
     window.addEventListener("resize",close);window.addEventListener("scroll",close,true);
     return ()=>{document.removeEventListener("pointerdown",outside);document.removeEventListener("keydown",key);window.removeEventListener("resize",close);window.removeEventListener("scroll",close,true);};
   },[pos]);
-  return <>{saveList&&<button className="entity-info playlist-add" title="Přidat na konec fronty" aria-label={"Na konec fronty · "+name}
+  return <>{(saveList||direct)&&<button className="entity-info playlist-add" title="Přidat na konec fronty" aria-label={"Na konec fronty · "+name}
     disabled={disabled||!selected?.online} onClick={()=>selected&&onChoose("append",selected)}><Icon name="plus"/></button>}
     <button ref={trigger} className="s-add" disabled={disabled} aria-label={"Fronta · "+name} title="Operace fronty" aria-expanded={!!pos} onClick={()=>{const r=trigger.current!.getBoundingClientRect();choose("");setPos(pos?null:{left:Math.max(8,Math.min(r.right-240,innerWidth-248)),top:Math.max(8,Math.min(r.bottom+4,innerHeight-255))});}}><Icon name="list"/></button>
     {pos&&!disabled&&createPortal(<div ref={menu} className="s-queue-menu" style={pos} role="group" aria-label="Operace fronty">

@@ -58,7 +58,7 @@ Studio uses a release-scoped catalog summary. The selected album and release ret
 Provider cooldown is independent per service. The discovery worker saves its cursor in SQLite and waits outside transactions. Temporary network or throttling failures retry the same item up to six times with exponential delays starting at 15 seconds, respecting longer provider delays. Pause interrupts the wait. Manual requests report the cooldown. Simplified edition titles only produce suggestions.
 
 
-## 2026-12-23 — Alpha.9 revision 2
+## 2026-12-23 — Alpha.9 revision 2 (historical)
 ### Lokální čtení a ukládání
 Core zachovává SQLite v5. Zdrojové tagy, interní úpravy, identity a fronty se nemění. Články v tabulce `articles` rozlišují entitu, zdroj a jazyk. Při čtení mají přednost ruční hodnoty, potom výslovný výběr a starší články. V rozhraní lze vybrat jazyk. Klíče `provenance:` v settings vážou vybrané pole a jazyk na poskytovatele, ID, licenci, URL a čas. Vazby zůstávají v external_links. Potvrzený text nemá časovou expiraci.
 
@@ -75,3 +75,10 @@ Fotografie vybrané z Commons jsou JPEG v `encyclopedia/` vedle databáze. SQLit
 - Manual contributions must be independently authorized. Do not copy restricted previews into manual fields. A provider outage never authorizes replacing local data with missing values.
 
 EN: Selected fields use the existing v5 articles and links with per-field provenance. Reads are local. Previews are short-lived and explicit saves are revision checked. Snapshot and restore include referenced portraits. Separate opt-in services such as Ambient remain independent.
+
+## 0.9.0-alpha.10 · Active contracts / platné rozhraní
+
+- Core opens schema v5 and installs additive tables and triggers idempotently. No rewrite of audio, original tags, old articles or user IDs. Confirmed Discogs values live in selected_facts with provider, external ID and time. Only explicit selection is durable. Existing external_fields is still transient and purged from backups. This supersedes the earlier selected-data behavior. Retention permission has not been independently established.
+- /api/v1/info/{track}/{kind}/external/select validates a five-minute server preview, identity and revision. An explicit list of title changes is atomic and edition-specific. Numeric disc/track only. Ambiguous positions, sides and indexes are not matched automatically. Edited names survive rescans via edits. Existing artist/album joins remain authoritative.
+- studio/overview uses catalog, history and ratings projections. SQLite triggers advance section revisions in the writer transaction. The worker polls every three seconds, checks age daily and retries after a failure. A consistent WAL read is followed by a short publication transaction. A concurrent change leaves a newer revision pending. Cold first read can wait for initial build. Full scan policy and player state remain live. Daily tip uses UTC. Status: GET /api/v1/studio/overview/status. Invalidate: POST /api/v1/studio/overview/refresh.
+- CZ: Uložené hodnoty a přepsané názvy jsou součástí soukromé zálohy. Změny tagů zůstávají uvnitř Core. Při chybě výpočtu zůstává k dispozici poslední úspěšný přehled. Stav indexace a přehrávačů se neodvozuje ze statistik.

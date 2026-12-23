@@ -1181,6 +1181,10 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(request.call_count,3)
             self.assertEqual(self.store.one('SELECT count(*) n FROM articles')['n'],0)
             self.assertEqual(self.store.one('SELECT count(*) n FROM external_fields')['n'],0)
+            self.assertFalse(c.get(url+'artist').json()['selected_fields'])
+            self.assertEqual(c.post(url+'artist/external/select',json={
+                'token':sources[0]['token'],'fields':['biography']}).status_code,200)
+            self.assertEqual(c.get(url+'artist').json()['selected_fields'][0]['value'],'Provider biography')
             ids=c.get(url+'artist').json()['external_ids']
             self.assertEqual(len(ids),3)
 

@@ -107,15 +107,15 @@ function Page({reading,notesOnly,track,elapsed,edit,kind,onMatched,reload,manual
       <option value="">Preferovat češtinu</option>{variants.map(l=><option key={l}>{l}</option>)}</select>}
     {kind==="artist"&&result&&<img key={credit?.updated||0} src={"/api/v1/info/"+track+"/photo/local?v="+(credit?.updated||0)} style={{maxWidth:"100%",maxHeight:180}} alt="" onError={e=>e.currentTarget.hidden=true}/>}
     {kind==="release"&&credit&&<img src={"/api/v1/tracks/"+track+"/artwork?v="+credit.updated} style={{maxWidth:"100%",maxHeight:180}} alt="Obal vydání"/>}
-    {Object.entries(merged).filter(([k,v])=>v.trim()&&fields[kind].includes(k)&&k!=="dates"&&!["lyrics","translation","line_map","wiki","listing"].includes(k)&&(!reading||!["mbid","external","notes","matched"].includes(k))).map(([k,v])=>
+    {Object.entries(merged).filter(([k,v])=>typeof v==="string"&&v.trim()&&fields[kind].includes(k)&&k!=="dates"&&!["lyrics","translation","line_map","wiki","listing"].includes(k)&&(!reading||!["mbid","external","notes","matched"].includes(k))).map(([k,v])=>
       ["members","discography"].includes(k)?<details key={k}><summary>{labels[k]}</summary><p style={{whiteSpace:"pre-line"}}>{v}</p></details>:
       <section key={k}><b>{labels[k]||k}</b><p style={{whiteSpace:"pre-wrap"}}>{v.slice(0,excerpt(v))}</p>
       {v.length>excerpt(v)&&<details><summary>Číst dál</summary><p style={{whiteSpace:"pre-wrap"}}>{v.slice(excerpt(v))}</p></details>}</section>)}
     {result?.selected_fields?.filter(f=>!merged[f.field]).map(f=><section key={f.field}>
       <b>{labels[f.field]||f.field}</b><p style={{whiteSpace:"pre-wrap"}}>{f.value}</p>
-      <small><a target="_blank" rel="noreferrer" href={"https://www.discogs.com/"+(kind==="album"?"master":"release")+"/"+f.external_id}>Data provided by Discogs</a> · {new Date(f.updated*1000).toLocaleDateString("cs")}</small>
+      <small><a target="_blank" rel="noreferrer" href={"https://www.discogs.com/"+(kind==="artist"?"artist":kind==="album"?"master":"release")+"/"+f.external_id}>Data provided by Discogs</a> · {new Date(f.updated*1000).toLocaleDateString("cs")}</small>
     </section>)}
-    {result?.cached_fields?.filter(f=>!merged[f.field]&&!result.selected_fields?.some(x=>x.field===f.field)&&f.expires>Date.now()/1000).map(f=><section key={f.provider+f.field}><b>{labels[f.field]||f.field}</b><p style={{whiteSpace:"pre-wrap"}}>{f.value}</p><p className="muted">Discogs · {new Date(f.updated*1000).toLocaleString("cs")} · <a href={"https://www.discogs.com/"+(kind==="album"?"master":"release")+"/"+(result.external_ids?.find(x=>x.provider==="Discogs")?.external_id||"")} target="_blank" rel="noreferrer">Data provided by Discogs</a></p></section>)}
+    {result?.cached_fields?.filter(f=>!merged[f.field]&&!result.selected_fields?.some(x=>x.field===f.field)&&f.expires>Date.now()/1000).map(f=><section key={f.provider+f.field}><b>{labels[f.field]||f.field}</b><p style={{whiteSpace:"pre-wrap"}}>{f.value}</p><p className="muted">Discogs · {new Date(f.updated*1000).toLocaleString("cs")} · <a href={"https://www.discogs.com/"+(kind==="artist"?"artist":kind==="album"?"master":"release")+"/"+(result.external_ids?.find(x=>x.provider==="Discogs")?.external_id||"")} target="_blank" rel="noreferrer">Data provided by Discogs</a></p></section>)}
     {!reading&&result&&kind!=="track"&&(!!result.external_ids?.length||(kind==="artist"&&merged.mbid))&&<section>
       <b>Potvrzená externí ID</b>
       <p className="muted">{(result.external_ids||[]).map(x=>x.provider+" · "+x.external_id).join(" · ")}</p>
