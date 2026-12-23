@@ -1,5 +1,5 @@
-import re
 """Integration smoke test against built Control, temporary v1 data and local Core only."""
+import re
 import shutil
 import socket
 import sqlite3
@@ -225,15 +225,33 @@ def check(page):
     page.locator('.pair-code').wait_for()
     tab("Systém")
     page.get_by_text("Stav systému",exact=True).wait_for()
+    page.route("**/api/v1/system/communication",lambda route:route.fulfill(json=[
+        dict(id=1,at=1700000000,service="Discogs",operation="Lookup fixture",status=429,outcome="Limit",ms=50,retry=60),
+        dict(id=2,at=1700000001,service="iTunes",operation="Search fixture",status=200,outcome="OK",ms=20,retry=0)]))
     tab("Diagnostika komunikace")
+    page.get_by_role("cell",name="Lookup fixture",exact=True).wait_for()
     hit("Pozastavit zobrazení")
+    page.get_by_label("Hledat v komunikaci").fill("429")
+    page.get_by_text("1 / 2 událostí · Pozastaveno",exact=True).wait_for()
+    assert page.get_by_role("cell",name="Search fixture",exact=True).count()==0
+    page.get_by_label("Hledat v komunikaci").fill("")
     hit("Živý přehled")
+    page.unroute("**/api/v1/system/communication")
     nav.get_by_role('link',name='Historie',exact=True).click()
     tab("Statistiky poslechu")
     page.get_by_text("Za zvolené období nejsou žádné záznamy.",exact=True).wait_for()
     nav.get_by_role('link',name='Nástroje',exact=True).click()
     tab("Duplicity")
     page.get_by_text("Shodné otisky",exact=True).wait_for()
+    page.route("**/api/v1/manage/quality",lambda route:route.fulfill(json=[
+        dict(id="1",title="Příliš žluťoučký",artist="Test",album="Album",path="1.flac",problems="Žánr"),
+        dict(id="2",title="Other",artist="Test",album="Album",path="2.flac",problems="Žánr")]))
+    tab("Kontrola knihovny")
+    page.get_by_role("button",name="Studio · Příliš žluťoučký",exact=True).wait_for()
+    page.get_by_placeholder("Hledat skladbu, album, interpreta nebo cestu").fill("prilis zlutoucky")
+    page.get_by_text("Odpovídá filtru: 1",exact=True).wait_for()
+    assert page.get_by_role("button",name="Studio · Other",exact=True).count()==0
+    page.unroute("**/api/v1/manage/quality")
 
 
 def main(root):
