@@ -1,6 +1,6 @@
 # Current approved roadmap
 
-**dev · 0.9.0-alpha.8** · [approved scope](docs/PLAN_0.7-0.9.md) · [implementation, CI, open limitations and practical checks](docs/ACCEPTANCE_0.7-0.9.md). Trimenor integrated. Stable baseline on main remains 0.6.0. No merge or deployment. Studio nyní porovnává konkrétní vydání, eviduje odmítnutí a umí prověřit automatické vazby. Parallel provider search, per-provider retry batches and scoped enrichment implemented. Shared transport scheduling, optional source controls, artist discography previews and per-field coverage are implemented. [Provider setup](docs/EXTERNAL_SERVICES.md). Practical communication acceptance closed with reservations; remaining release checks stay open. Keep [previous Windows gaps](docs/ACCEPTANCE_0.6.md) open.
+**dev · 0.9.0-alpha.9** · [approved scope](docs/PLAN_0.7-0.9.md) · [implementation, CI, open limitations and practical checks](docs/ACCEPTANCE_0.7-0.9.md). Trimenor integrated. Stable baseline on main remains 0.6.0. No merge or deployment. Studio nyní porovnává konkrétní vydání, eviduje odmítnutí a umí prověřit automatické vazby. Parallel provider search, per-provider retry batches and scoped enrichment implemented. Shared transport scheduling, optional source controls, artist discography previews and per-field coverage are implemented. [Provider setup](docs/EXTERNAL_SERVICES.md). Practical communication acceptance closed with reservations; remaining release checks stay open. Keep [previous Windows gaps](docs/ACCEPTANCE_0.6.md) open.
 
 ## Future UI concept / budoucí koncepce GUI
 
@@ -73,4 +73,4 @@ Next: audio fidelity, offline recovery, hardware checks and packaging. Core stay
 
 
 ## 2026-12-23 — Alpha.9 Unified Experience
-Owner approved [V01–V11 and E00–E06](docs/UI_ALPHA9_V01-V11.md) as the next web GUI implementation scope. This supersedes conflicting earlier UI stage proposals. Alpha.8 remains the implementation baseline; alpha.9 is not implemented or accepted. Preserve current History/statistics and themes; smart playlists, intelligent/AI selection and infrastructure expansion deferred. No deployment, merge or release authorized. All new AC-V checks pending.
+Owner approved [V01–V11 and E00–E06](docs/UI_ALPHA9_V01-V11.md) as the next web GUI implementation scope. This supersedes conflicting earlier UI stage proposals. Alpha.8 was the implementation baseline; alpha.9 implementation is in progress with green Checks #376. Full scope audit and owner acceptance remain pending. Preserve current History/statistics and themes; smart playlists, intelligent/AI selection and infrastructure expansion deferred. No deployment, merge or release authorized. All new AC-V checks pending.
