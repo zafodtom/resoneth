@@ -51,7 +51,7 @@ export default function Studio(props:Props){
   const initialSection:Section=({overview:"home",library:"albums",studio:"workspace",tools:"tools",playlists:"playlists",history:"history",system:"system"} as const)[props.area];
   const previous=props.area==="studio"?undefined:memory.get(props.area);
   const [entity,inspect]=useState<Context|undefined>();
-  const [toList,openList]=useState(false);
+  const [toList,openList]=useState<{ids:string[];kind:"track"|"artist"|"release"}|null>(null);
   const [editing,bulk]=useState(false);
   const close=()=>{inspect(undefined);if(!library)props.onClose();};
   const [loc,setLoc]=useState(previous?.loc??initial(initialSection));
@@ -150,7 +150,7 @@ export default function Studio(props:Props){
     else if(section==="albums")enqueue("release",row.default_release!,{},operation,target);
     else if(section==="releases")enqueue("release",row.id,{},operation,target);
     else enqueue("selection","",{track_ids:[row.id]},operation,target);
-  },!!row.since)}</>;
+  },!!row.since)}{(library||history)&&<button className="entity-info" title="Přidat do playlistu" aria-label={"Do playlistu · "+row.name} disabled={busy||!!row.since||!rowKey(row)} onClick={()=>openList({ids:[rowKey(row)],kind:section==="artists"?"artist":grouped?"release":"track"})}><Icon name="plus"/></button>}</>;
   const albumId=params.album;
   const [editions,setEditions]=useState<Row[]>([]);
   const [editionError,editionWarn]=useState("");
@@ -189,15 +189,16 @@ export default function Studio(props:Props){
     {running&&<button disabled={busy||recent.state!=="running"} onClick={()=>act("library.cancel",()=>api("/studio/jobs/"+recent.id+"/cancel","POST"),"Zastavuji…")}><Icon name="stop"/> Zastavit</button>}
     {recent&&<><b>{states[recent.state]}</b><ScanProgress job={recent}/></>}</div>;
 
-  const addSelection=(ids:string[])=>{
+  const selectionKind=section==="artists"?"artist":grouped?"release":"track";
+  const addSelection=(ids:string[],kind:"track"|"artist"|"release")=>{
     if(!list||!ids.length)return;
     const dest=list;
     void act("playlist.append",async()=>{
       const tracks:string[]=[];
       const epoch=selectionEpoch.current;
-      if(!grouped)tracks.push(...ids);
+      if(kind==="track")tracks.push(...ids);
       else for(const id of ids){
-        const filter:Record<string,string>=section==="artists"?{artist:id}:{release:id};
+        const filter:Record<string,string>=kind==="artist"?{artist:id}:{release:id};
         for(let offset=0;;offset+=100){
           const args=new URLSearchParams({view:"tracks",status:"available",sort:"disc",...genreContext,...filter,limit:"100",offset:String(offset)});
           const page=await api<Page<Row>>("/studio/catalog?"+args);
@@ -206,7 +207,9 @@ export default function Studio(props:Props){
           if(!page.items.length||offset+page.items.length>=page.total)break;
         }
       }
-      await api("/studio/playlists/"+dest.id+"/batch","PUT",{revision:dest.revision,action:"add",ids:tracks});
+      if(epoch!==selectionEpoch.current)throw Error("Výběr se změnil.");
+      if(!tracks.length)throw Error("Žádné dostupné skladby.");
+      await api("/studio/playlists/"+dest.id+"/batch","PUT",{revision:dest.revision,action:"add",ids:[...new Set(tracks)]});
     },"Přidáno do playlistu "+dest.name);
   };
   if(props.area==="playlists"&&playlist)return <Playlists lists={lists} busy={busy} run={run} refresh={update} error={listError}
@@ -336,9 +339,10 @@ export default function Studio(props:Props){
       {url&&!playlist&&<div className="s-alpha">{["","#",..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map(k=>
         <button key={k} aria-pressed={(params.letter||"")===k} onClick={()=>filter("letter",k)}>{k||"Vše"}</button>)}</div>}
       {url&&!grid&&bulkTracks&&<div className="s-tools"><span>Vybráno: {picked.length}</span>{add("Vybrané skladby",bulkQueue,!picked.length)}<button disabled={busy} onClick={()=>void run("studio.select_all",selectAll)}>Vybrat vše</button><button disabled={!picked.length} onClick={()=>{selectionEpoch.current++;setPicked([]);}}>Zrušit výběr</button>
-        <button disabled={busy||!picked.length} onClick={()=>openList(true)}>Do playlistu</button>
-        {toList&&<Modal title="Přidat výběr do playlistu" close={()=>openList(false)}>{listSelect}<button disabled={busy||!list||!picked.length} onClick={()=>{openList(false);addSelection(picked);}}>Přidat výběr</button></Modal>}
+        <button disabled={busy||!picked.length} onClick={()=>openList({ids:[...picked],kind:selectionKind})}>Do playlistu</button>
+        
         {!library&&section==="tracks"&&<button disabled={!picked.length||busy} onClick={()=>bulk(true)}>Upravit metadata</button>}</div>}
+      {toList&&<Modal title="Přidat výběr do playlistu" close={()=>openList(null)}>{listSelect}<button disabled={busy||!list||!toList.ids.length} onClick={()=>{const selection=toList;openList(null);addSelection(selection.ids,selection.kind);}}>Přidat výběr</button></Modal>}
       {editing&&<Modal title={"Upravit metadata · "+picked.length} close={()=>bulk(false)}><Editor expanded ids={picked} done={()=>{bulk(false);update();}}/></Modal>}
       {entity&&<Modal title={entity.name||"Hudební encyklopedie"} close={close}>
         <Article track={entity.track} initialKind={entity.kind} direct edit={!library}/>
@@ -374,7 +378,7 @@ export default function Studio(props:Props){
             await api("/tracks/"+detail.id+"/preference","PUT",{value:preference});show({...detail,preference});
           });}}><Icon name={value===1?"like":"dislike"}/> {value===1?"Líbí":"Nelíbí"}</button>)}
           {add(detail.title,(operation,target)=>enqueue("selection","",{track_ids:[detail.id]},operation,target),!!detail.since)}
-          {!playlist&&<>{listSelect}<button disabled={busy||!list} onClick={()=>addSelection([detail.id])}>Přidat do playlistu</button></>}
+          {!playlist&&<>{listSelect}<button disabled={busy||!list} onClick={()=>addSelection([detail.id],"track")}>Přidat do playlistu</button></>}
         </div>
         <dl>{Object.entries({
           "Album interpret":detail.album_artist,"Disk / skladba":[detail.disc||"—",detail.track||"—"].join(" / "),
