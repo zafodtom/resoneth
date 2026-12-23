@@ -189,3 +189,7 @@ One album by default, separate stored release identity, direct lookup and explic
 
 ## 2026-12-23 — Alpha.9 Unified Experience
 Owner approved [V01–V11 and E00–E06](docs/UI_ALPHA9_V01-V11.md) as the next web GUI implementation scope. This supersedes conflicting earlier UI stage proposals. Alpha.8 remains the implementation baseline; alpha.9 is not implemented or accepted. Preserve current History/statistics and themes; smart playlists, intelligent/AI selection and infrastructure expansion deferred. No deployment, merge or release authorized. All new AC-V checks pending.
+
+
+## 2026-12-23 — Alpha.9 revision 2
+Owner approved revision 2 E07–E14: persistent selected encyclopedia information, not search dumps; no blanket expiry; explicit save and refresh, provider-specific rights, full lyrics tab and language variants. AI translation/research deferred. See [authoritative scope](docs/UI_ALPHA9_V01-V11.md#revize-2--e07e14-schválený-koncepční-cíl-2026-12-23).
