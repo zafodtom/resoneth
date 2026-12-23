@@ -183,3 +183,20 @@ U každého bodu zapiš OK, CHYBA nebo NEOVĚŘENO, zařízení, verzi a krátk�
 
 ## 2026-12-23 — Alpha.9 Unified Experience
 Owner approved [V01–V11 and E00–E06](UI_ALPHA9_V01-V11.md) as the next web GUI implementation scope. This supersedes conflicting earlier UI stage proposals. Alpha.8 remains the implementation baseline; alpha.9 is not implemented or accepted. Preserve current History/statistics and themes; smart playlists, intelligent/AI selection and infrastructure expansion deferred. No deployment, merge or release authorized. All new AC-V checks pending.
+
+### Alpha.9 implementation evidence — 2026-12-23
+
+Development candidate `f2d0efb6f9d393bc48b84c2c62ab67536b6d368e`: [Checks #375 PASS](https://github.com/zafodtom/resoneth/actions/runs/51348484801). This supersedes the earlier statement that implementation has not started; it does not establish full acceptance.
+
+| Area | Automated evidence / remaining owner check |
+|---|---|
+| V01–V02 | Navigation, overview and target selection implemented; verify actual devices and independent loading. |
+| V03–V04 | Queue transfer and catalog browser scenarios; verify real playback, long queues and all catalog scopes. |
+| V05–V06 | Studio navigation and simulated external lookup scenarios; verify real providers, identity, provenance and field comparison. |
+| V07 | Six tool cards, quality/duplicate filters and stale-response guards; verify full library and multidisc cases. |
+| V08 | Queue save, duplicate-name rejection, reorder and direct track append covered by browser regression; verify artist/album/release/history append and covers. |
+| V09 | Existing history/statistics retained; verify actual totals. |
+| V10 | Device settings persistence and communication UI; verify masked credentials, exported diagnostics and real rate limits. |
+| V11 | Responsive browser checks and existing themes; verify usability on owner desktop and mobile. V11-02 remains deferred. |
+
+All AC-V01–V11 owner checks remain **NEOVĚŘENO**. No NAS deployment, physical playback, live provider verification, merge or release performed in this series. Dedicated regression tests for the latest management and communication filters remain open. Do not treat CI as owner acceptance.
