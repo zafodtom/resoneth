@@ -4,11 +4,11 @@
 
 ## Future UI concept / budoucí koncepce GUI
 
-[Resoneth S01–S09](docs/UI_NEXT_S01-S09.md) – odsouhlasený cílový návrh, makety S01 rev. 2 a S02, koncepční revize. Zahájena základní kostra S01 a S02 ve Studiu včetně metadat a externích služeb. Další rozsah E01–E06 zůstává návrhem. / Studio workspace foundation only. Player and Library retained.
+[Resoneth S01–S09](docs/UI_NEXT_S01-S09.md) – odsouhlasený cílový návrh, makety S01 rev. 2 a S02, koncepční revize. Zahájena základní kostra S01 a S02 ve Studiu včetně metadat a externích služeb. Aktuální schválený rozsah je [alpha.9 V01–V11 / E00–E06](docs/UI_ALPHA9_V01-V11.md); starší mapování etap je historické. / Studio workspace foundation only. Player and Library retained.
 
 ## Next approved direction (2026-12-23)
 
-Alpha.7 communication foundation accepted for transition, not stable release. Alpha.8 Studio preview in progress, GUI-01–13 authorized. See UI_NEXT_S01-S09 and acceptance for limits. Alpha.9: integration and stabilization; rc.1: full practical acceptance; 0.9.0: separate release approval. MusicBrainz is optional and disabled by default; preserve existing IDs and optional CAA dependencies. No required workflow may depend on MB. Keep Player and Library functional while redesigning Studio first. Separate final encyclopedia content from source search, confirmation and diagnostics. See acceptance record and UI concept.
+Alpha.7 communication foundation accepted for transition, not stable release. Alpha.8 Studio preview in progress, GUI-01–13 authorized. See UI_NEXT_S01-S09 and acceptance for limits. Alpha.9: approved Unified Experience web consolidation; rc.1: full practical acceptance; 0.9.0: separate release approval. MusicBrainz is optional and disabled by default; preserve existing IDs and optional CAA dependencies. No required workflow may depend on MB. Keep Player and Library functional while redesigning Studio first. Separate final encyclopedia content from source search, confirmation and diagnostics. See acceptance record and UI concept.
 
 ## Historical roadmap / původní plán
 
@@ -70,3 +70,7 @@ Functional acceptance complete; owner waived remaining ST-08F checks. See [accep
 ## Windows Player · working target 0.6.0
 [WP-00–07](docs/WINDOWS.md) · vývojová verze, bez akceptace na Windows.
 Next: audio fidelity, offline recovery, hardware checks and packaging. Core stays at 0.5.0.
+
+
+## 2026-12-23 — Alpha.9 Unified Experience
+Owner approved [V01–V11 and E00–E06](docs/UI_ALPHA9_V01-V11.md) as the next web GUI implementation scope. This supersedes conflicting earlier UI stage proposals. Alpha.8 remains the implementation baseline; alpha.9 is not implemented or accepted. Preserve current History/statistics and themes; smart playlists, intelligent/AI selection and infrastructure expansion deferred. No deployment, merge or release authorized. All new AC-V checks pending.
