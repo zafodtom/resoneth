@@ -198,6 +198,7 @@ def check(page):
     page.locator('[aria-label="Procházení žánru"]').get_by_role('button',name='Interpreti').click()
     page.get_by_text('Celkem 10',exact=True).wait_for()
     tab('Indexace')
+    page.locator('summary').filter(has_text='Historie indexace').click()
     page.get_by_text('Záznamy katalogu zachovány, žádné soubory nebyly změněny.',exact=True).wait_for()
     page.get_by_text('Indexace přerušena nebo zdroj hudby není dostupný. Stávající katalog zachován.',exact=True).wait_for()
     page.get_by_role('checkbox').check()

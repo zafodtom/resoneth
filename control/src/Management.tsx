@@ -43,25 +43,39 @@ export function Editor({ids,done,edition=false,expanded=false,artworkOnly=false}
     {error&&<p role="alert">{error}</p>}</details>;
 }
 
-type Duplicate={path:string;title:string;artist:string;album:string;year:string;edition:string;codec:string;dr:string;digest:string;since:number|null};
-export function Management({duplicates}:{duplicates:boolean}){
+type Duplicate={id:string;path:string;title:string;artist:string;album:string;year:string;edition:string;codec:string;dr:string;digest:string;since:number|null};
+export function Management({duplicates,edit}:{duplicates:boolean;edit:(id:string)=>void}){
   const [rows,setRows]=useState<Duplicate[]>(),[msg,setMsg]=useState("");
-  const [quality,report]=useState<{path:string;problems:string}[]>();
+  type Issue={id:string;title:string;artist:string;album:string;path:string;problems:string};
+  const [quality,report]=useState<Issue[]>();
+  const [q,find]=useState(""),[group,by]=useState<"problems"|"artist"|"album">("problems");
+  const matches=(r:Pick<Issue,"title"|"artist"|"album"|"path">)=>[r.title,r.artist,r.album,r.path].join(" ").toLowerCase().includes(q.trim().toLowerCase());
+  const groups=new Map<string,Issue[]>();
+  for(const row of quality?.filter(matches)||[]){
+    for(const key of group==="problems"?row.problems.split(", "):[row[group]||"Neuvedeno"]){
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key)!.push(row);
+    }
+  }
   useEffect(()=>{
-    const request=duplicates?api<Duplicate[]>("/manage/duplicates").then(setRows):api<{path:string;problems:string}[]>("/manage/quality").then(report);
+    const request=duplicates?api<Duplicate[]>("/manage/duplicates").then(setRows):api<Issue[]>("/manage/quality").then(report);
     request.catch(e=>setMsg(String(e)));
   },[duplicates]);
   return <section className="panel studio-panel">
     {msg&&<p role="alert">{msg}</p>}
+    <div className="s-tools"><input type="search" placeholder="Hledat skladbu, album, interpreta nebo cestu" value={q} onChange={e=>find(e.target.value)}/>
+      {!duplicates&&<select aria-label="Seskupit podle" value={group} onChange={e=>by(e.target.value as typeof group)}>
+        <option value="problems">Typ problému</option><option value="artist">Interpret</option><option value="album">Album</option></select>}</div>
     {!duplicates?<><h2>Kontrola po ručních úpravách · prvních 100 chyb</h2>
       {quality?.length===0&&<p>Bez zjištěných chyb.</p>}
-      {quality?.map(r=><p key={r.path}>{r.path} · <b>{r.problems}</b></p>)}
+      {Array.from(groups,([key,items])=><details key={key} open={groups.size<5}><summary>{key} ({items.length})</summary>
+        {items.map(r=><p key={r.id}><button onClick={()=>edit(r.id)}>Studio · {r.title||r.path}</button> {r.artist} · {r.album} · {r.problems}<small>{r.path}</small></p>)}</details>)}
     </>:<>
     <h2>Shodné otisky</h2><p>Prvních 100 skupin, nejvýše 500 položek. Soubory zůstávají beze změny.</p>
     {rows?.length===0&&<p>Žádné shody v indexovaných souborech.</p>}
     <div className="data-wrap"><table className="data-grid"><thead><tr>{["Skladba","Interpret","Album","Vydání","Formát","DR"].map(h=><th key={h}>{h}</th>)}</tr></thead>
-    <tbody>{rows?.map((r,i)=><tr className={rows[i-1]?.digest!==r.digest?"new-group":""} key={r.path}>
-      <td><details><summary>{r.title}</summary>{r.path}</details>{r.since&&"Nedostupné"}</td><td>{r.artist}</td><td>{r.album}</td>
+    <tbody>{rows?.filter(matches).map((r,i,visible)=><tr className={visible[i-1]?.digest!==r.digest?"new-group":""} key={r.path}>
+      <td><details><summary>{r.title}</summary>{r.path}<button onClick={()=>edit(r.id)}>Studio</button></details>{r.since&&"Nedostupné"}</td><td>{r.artist}</td><td>{r.album}</td>
       <td>{[r.year,r.edition].filter(Boolean).join(" · ")||"—"}</td><td>{r.codec}</td><td>{r.dr||"—"}</td></tr>)}</tbody></table></div>
     </>}
   </section>;

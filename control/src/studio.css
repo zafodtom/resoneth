@@ -182,3 +182,20 @@ progress{accent-color:var(--gold)}
 @media(max-width:620px){.provider-setting{grid-template-columns:1fr auto}.provider-setting span:nth-of-type(1){grid-column:1}.provider-setting span:nth-of-type(2){grid-column:1}.provider-setting button{grid-column:2;grid-row:1/4}}
 
 .provider-completeness{grid-column:1/-1;color:var(--muted);font-variant-numeric:tabular-nums}
+
+.studio-main .playlist-shell{grid-template-columns:clamp(210px,22vw,340px) minmax(0,1fr)}
+.playlist-shell aside button{display:flex;gap:10px;align-items:center;overflow-wrap:anywhere}
+.list-cover{width:42px;height:42px;display:grid;grid-template-columns:1fr 1fr;flex:none;background:var(--panel);border-radius:5px;overflow:hidden}
+.list-cover>*{width:21px;height:21px;object-fit:cover}
+.list-cover>:only-child{width:42px;height:42px}
+.list-form{display:grid;gap:14px}
+.list-form input{display:block;width:100%;margin-top:5px}
+.playlist-rows button{padding:4px}
+.playlist-rows tr[draggable=true]{cursor:grab}
+.s-content .playlist-rows{flex:1;overflow:auto;min-height:180px}
+.playlist-rows th{position:sticky;top:0;background:var(--panel)}
+.task-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));gap:12px}
+.task-grid button{text-align:left;padding:20px;background:var(--panel)}
+.task-grid .icon{display:block;color:var(--gold);margin-bottom:14px}
+.studio .s-tools :is(button,input:not([type=checkbox]),select),.studio aside>button:not(:has(.list-cover)){min-height:33px;padding:6px 9px}
+@media(max-width:850px){.studio-main .playlist-shell{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.playlist-shell aside{flex-direction:row;align-items:center;overflow:auto}.playlist-shell aside>*{flex:none}}

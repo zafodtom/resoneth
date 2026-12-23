@@ -64,8 +64,8 @@ export function Playback({player,players,run,busy,onTransferred}:{player:Player;
   const [tab,setTab]=useState<Tab>(()=>{const s=localStorage.getItem("resoneth.player.tab") as Tab;return tabs.includes(s)?s:"track";});
   const [saveList,setSaveList]=useState<{revision:number;total:number;name:string}|null>(null);
   const [choices,setChoices]=useState<{name:string;id:string;revision:number}[]>([]);
-  const [destination,setDestination]=useState(""),[duplicates,keepDuplicates]=useState(false);
-  const existing=choices.find(l=>l.id===destination);
+  const [listDestination,setDestination]=useState(""),[duplicates,keepDuplicates]=useState(false);
+  const existing=choices.find(l=>l.id===listDestination);
   useEffect(()=>{
     if(!saveList)return;
     let live=true;
@@ -328,7 +328,7 @@ export function Playback({player,players,run,busy,onTransferred}:{player:Player;
     {saveList&&<div className="overlay"><form className="dialog" role="dialog" aria-modal="true" aria-label="Uložit frontu jako playlist" onSubmit={e=>{e.preventDefault();const snapshot=saveList;setSaveError("");void run("queue.save_playlist",async()=>{try{if(existing)await api("/studio/playlists/"+existing.id+"/batch","PUT",{action:"queue",revision:existing.revision,device_id:player.id,queue_revision:snapshot.revision,duplicates});
         else await api("/studio/playlists/from-queue","POST",{device_id:player.id,revision:snapshot.revision,name:snapshot.name,duplicates});setSaveList(null);setSavedList("Playlist uložen · "+(existing?.name||snapshot.name.trim()));}catch(e){setSaveError(e instanceof Error?e.message:String(e));}});}}>
       <h2>Uložit frontu jako playlist</h2>
-      <label>Cíl<select disabled={busy} value={destination} onChange={e=>{setDestination(e.target.value);setSaveError("");}}>
+      <label>Cíl<select disabled={busy} value={listDestination} onChange={e=>{setDestination(e.target.value);setSaveError("");}}>
         <option value="">Nový playlist</option>{choices.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
       {!existing&&<label>Název playlistu<input autoFocus required maxLength={100} value={saveList.name} aria-invalid={!!saveError} aria-describedby={saveError?"queue-save-error":undefined} onChange={e=>{setSaveError("");setSaveList({...saveList,name:e.target.value});}}/></label>}
       {saveError&&<p id="queue-save-error" className="queue-save-error" role="alert">{saveError}</p>}
