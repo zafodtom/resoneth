@@ -1,3 +1,4 @@
+import re
 """Integration smoke test against built Control, temporary v1 data and local Core only."""
 import shutil
 import socket
@@ -417,6 +418,18 @@ def main(root):
             assert items.nth(1).locator('td').nth(1).inner_text()==first
             with page.expect_response(lambda r:r.url.endswith('/batch') and r.status==200):
                 page.get_by_role('button',name='Uložit pořadí').click()
+            # Direct playlist action from the listening catalog, independent of player availability.
+            page.get_by_role('link',name='Knihovna',exact=True).click()
+            page.locator('aside').get_by_text('Skladby',exact=True).click()
+            direct=page.get_by_role('button',name=re.compile(r'^Do playlistu · '))
+            direct.first.wait_for()
+            direct.first.click()
+            picker=page.get_by_role('dialog',name='Přidat výběr do playlistu')
+            picker.get_by_label('Playlist',exact=True).select_option(label='Saved queue (2)')
+            with page.expect_response(lambda r:r.url.endswith('/batch') and r.status==200) as appended:
+                picker.get_by_role('button',name='Přidat výběr').click()
+            payload=appended.value.request.post_data_json
+            assert payload['action']=='add' and len(payload['ids'])==1,payload
             page.get_by_role('link',name='Nástroje',exact=True).click()
             page.locator('.task-grid').wait_for()
             assert page.locator('.task-grid button').count()==6
