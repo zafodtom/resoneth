@@ -2,6 +2,12 @@
 
 Core pracuje s originální hudbou pouze pro čtení. Dávku spouští uživatel. Pro prvotní zkoušku použijte malou oddělenou knihovnu a nechte automatické propojení vypnuté. Vyhledání předává zapnutým zdrojům jméno interpreta a název alba. Text skladby se hledá jen na vyžádání.
 
+## Získat údaje / Quick lookup
+
+Studio → album → Získat údaje vyhledá kandidáty pro chybějící vazby a načte dostupné náhledy již propojeného alba i jeho preferované edice. Wikidata nabídne volbu článku, u potvrzené vazby získá článek přímo. Pro hledání nové vazby specifické pro vydání použijte Vyhledat konkrétní edici. Potvrzení ID nemění ruční tagy. Krátké čekání na detail může klient jednou zopakovat. Diagnostika je v Systému.
+
+The album action reads existing release links as well. Temporary provider previews expire and do not overwrite local edits. New links require confirmation.
+
 ## Nastavení Core
 
 | Služba | Konfigurace | Omezení v Resonethu |

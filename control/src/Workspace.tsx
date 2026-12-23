@@ -173,11 +173,11 @@ export function Workspace({overview,index,revision,update,leave}:Props){
   const tracks=view==="tracks";
   const sort=here.sort||(tracks&&current?"disc":"name");
   const params=new URLSearchParams({view,sort,desc:String(here.desc),q:here.q,letter,offset:String(offset),limit:String(limit)});
-  if(root==="compilations")params.set("compilation","true");
+  if(root==="compilations"&&!tracks)params.set("compilation","true");
   for(const entry of path){
-    if(entry.kind==="genre"){params.set("genre",entry.name);params.set("sub",entry.sub||"");}
+    if(entry.kind==="genre"&&!tracks){params.set("genre",entry.name);params.set("sub",entry.sub||"");}
     else if(entry.kind==="album"&&kind==="album")params.set("release",entry.default_release!);
-    else if(entry.kind!=="artist"||kind==="artist")params.set(entry.kind,entry.id);
+    else if(entry.kind!=="genre"&&(entry.kind!=="artist"||kind==="artist"))params.set(entry.kind,entry.id);
   }
   if(tab==="editions"){params.set("view","releases");params.delete("release");params.set("album",current?.id||"");params.set("sort","name");}
   const page=useRead<Page>(view==="genres"?"":"/studio/catalog?"+params,revision);
@@ -234,7 +234,7 @@ export function Workspace({overview,index,revision,update,leave}:Props){
     const type:Kind=tab==="editions"||view==="releases"?"release":view==="artists"?"artist":view==="genres"?"genre":"album";
     move(start(root,[...path,{...row,kind:type}]));
   }
-  function saved(){renew(n=>n+1);pick([]);say("Uloženo v Core");update();}
+  function saved(){fetchData(0);renew(n=>n+1);pick([]);say("Uloženo v Core");update();}
   const display=(r:Row)=>tab==="editions"||view==="releases"?title(r):r.sub?r.name+" / "+r.sub:r.name;
   const changeSort=(field:string,label:string)=>view==="genres"||tab==="editions"?label:<button onClick={()=>filter({sort:field,desc:sort===field&&!here.desc})}>{label} {sort===field?(here.desc?"↓":"↑"):""}</button>;
   const error=page.error||detail.error||genres.error||resolved.error||artist.error;
@@ -287,9 +287,9 @@ export function Workspace({overview,index,revision,update,leave}:Props){
           <span>{[header?.n+" skladeb",header?.duration?clock(header.duration):"",header?.codec,header?.bits&&header.bits+" bit",header?.sample_rate&&header.sample_rate/1000+" kHz",header?.album_dr&&"DR "+header.album_dr].filter(Boolean).join(" · ")}</span>
           {header&&<p>{[header.medium,header.label,header.catalog_number,header.edition].filter(Boolean).join(" · ")}</p>}
           {kind!=="genre"&&<div className="ws-bar ws-actions">
-            <button className="ws-primary" disabled={!track} onClick={()=>getData()} title="Vyhledá názvy u dostupných zdrojů a načte propojené údaje"><Icon name="refresh"/>Získat údaje</button>
+            <button className="ws-primary" disabled={!track||(kind==="album"&&!!releaseId&&!activeRelease)} onClick={()=>getData()} title="Vyhledá názvy u dostupných zdrojů a načte propojené údaje"><Icon name="refresh"/>Získat údaje</button>
             {kind==="album"&&current.editions===1&&header?.n&&header.n<=200&&<button onClick={editAlbum}><Icon name="edit"/>Upravit album</button>}
-            {kind==="album"&&activeRelease&&<button onClick={()=>getData(true)}>Údaje o edici</button>}
+
           </div>}
         </div></div>}
       <div className="ws-bar ws-tabs">
@@ -307,6 +307,7 @@ export function Workspace({overview,index,revision,update,leave}:Props){
       {error&&<p role="alert">{error}</p>}
       {listing?<>{data&&<div className="ws-bar ws-count">
         <span>Celkem {count(data.total)}</span>
+        {tableTracks&&rows.length>0&&<button onClick={()=>{if(!allow())return;rename(false);set({...here,focus:""});pick(rows.map(r=>r.id));}}>Vybrat stránku</button>}
         {tableTracks&&<button disabled={!picked.length} onClick={()=>pick([])}>Zrušit výběr ({picked.length})</button>}
         <button aria-label="Předchozí stránka" disabled={!offset} onClick={()=>filter({offset:offset-limit})}>‹</button>
         <button aria-label="Další stránka" disabled={offset+limit>=data.total} onClick={()=>filter({offset:offset+limit})}>›</button>
@@ -338,7 +339,7 @@ export function Workspace({overview,index,revision,update,leave}:Props){
       </div>}
       {request>0&&track&&current&&current.kind!=="genre"&&<div className="ws-scroll ws-body" hidden={tab!=="sources"}>
         <SourcePanel key={track+current.kind+explicitRelease} name={current.name} request={request}
-          track={explicitRelease?activeRelease||track:track} kind={explicitRelease?"release":current.kind}
+          editionTrack={kind==="album"?activeRelease:undefined} track={explicitRelease?activeRelease||track:track} kind={explicitRelease?"release":current.kind}
           release={releaseId||resolved.value?.release_id} onArticle={()=>refreshArticle(n=>n+1)}/>
       </div>}
     </div>
@@ -358,6 +359,7 @@ export function Workspace({overview,index,revision,update,leave}:Props){
         {current&&<><div><dt>Skladby</dt><dd>{current.n}</dd></div><div><dt>Délka</dt><dd>{clock(current.duration)}</dd></div></>}</dl>
         <h3>Rychlé operace</h3>
         {current&&kind!=="genre"&&<button onClick={()=>selectTab("article")}>Encyklopedie</button>}
+        {kind==="album"&&activeRelease&&<button onClick={()=>getData(true)}>Vyhledat konkrétní edici</button>}
         {current&&kind!=="genre"&&<button onClick={()=>selectTab("meta")}>Upravit metadata</button>}
 
         <p>{tracks?"Kliknutím na skladbu otevřete její metadata. Zaškrtnutím vyberete skladby pro společnou úpravu.":"Vyberte položku v tabulce nebo ve stromu."}</p></>}

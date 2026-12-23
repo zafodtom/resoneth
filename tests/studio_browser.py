@@ -316,12 +316,20 @@ def main(root):
             page.route("**/discovery/candidates/**",candidates)
             page.route("**/discovery/confirm/**",lambda route:route.fulfill(json={"ok":True}))
             page.route("**/wikidata-search",lambda route:route.fulfill(json=[]))
+            # Existing release links are useful even if the album has no links.
+            page.route("**/info/*/release",lambda r:r.fulfill(json={
+                "external_ids":[{"provider":"iTunes","external_id":"123"}],"rows":[]}))
+            page.route("**/info/*/release/external",lambda r:r.fulfill(json={
+                "sources":[{"provider":"iTunes","state":"ready","data":{"name":"Edition fixture"}}]}))
             center.get_by_role("button",name="Získat údaje",exact=True).click()
             buttons=center.get_by_role("button",name="Potvrdit ID",exact=True)
+            center.get_by_text("Edition fixture",exact=True).wait_for()
             buttons.first.click()
             center.get_by_text("Discogs · Propojeno",exact=True).wait_for()
             assert buttons.count()==1 and len(calls)==1
             center.get_by_role("button",name="Skladby",exact=True).click()
+            center.get_by_role('button',name='Upravit album',exact=True).click()
+            workspace.locator('.ws-inspector').get_by_role('button',name='Zrušit',exact=True).click()
             center.get_by_label('Vybrat Manual title',exact=True).check()
             workspace.locator('.ws-inspector').get_by_text('Výběr · 1',exact=True).wait_for()
             center.get_by_role('button',name='Manual title',exact=True).click()

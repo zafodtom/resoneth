@@ -12,8 +12,8 @@ type Probe={provider:string;state:string;retry:number};
 type EntityKind='artist'|'album'|'release';
 const entityLabels:Record<EntityKind,string>={artist:'Interpret',album:'Album',release:'Vydání'};
 const providerStates:Record<string,string>={ready:"Dostupný",waiting:"Čeká na limit",temporary:"Dočasná chyba",invalid:"Neplatná odpověď",auth:"Chyba přihlášení",disabled:"Vypnuto",missing:"Bez odpovědi"};
-export function ProviderCandidates({release,onConfirmed,subject,request=0,artist=""}:{
-  release:string;onConfirmed:()=>void;subject?:EntityKind;request?:number;artist?:string
+export function ProviderCandidates({release,onConfirmed,subject,request=0,artist="",pending=false}:{
+  release:string;onConfirmed:()=>void;subject?:EntityKind;request?:number;artist?:string;pending?:boolean
 }){
   const [kind,setKind]=useState<string>(subject||"release"),[sources,setSources]=useState<SourceResult[]>([]),
     [busy,setBusy]=useState(false),[error,setError]=useState("");
@@ -25,7 +25,7 @@ export function ProviderCandidates({release,onConfirmed,subject,request=0,artist
     return ()=>window.clearTimeout(timer);
   },[expires]);
   async function search(){
-    setBusy(true);setError("");setSources([]);
+    expire(0);setBusy(true);setError("");setSources([]);
     try{const result=await api<{sources:SourceResult[]}>("/discovery/candidates/"+encodeURIComponent(release)+"/"+kind+(subject?"?missing_only=true&artist="+encodeURIComponent(artist):""));
       setSources(result.sources);expire(Date.now()+300000);}
     catch(e){setError(String(e));}finally{setBusy(false);}
@@ -54,7 +54,7 @@ export function ProviderCandidates({release,onConfirmed,subject,request=0,artist
       }else{setSources(sources.map(x=>x===s?{...x,state:"linked",candidates:[]}:x));setError(s.provider+" · ID "+id+" potvrzeno.");onConfirmed();}
     }catch(e){setError(String(e));}finally{setBusy(false);}
   }
-  if(subject)return <section className="source-list">
+  if(subject)return <fieldset disabled={pending} className="source-list">
     {busy&&<p role="status">Hledám dostupné údaje…</p>}
     {!busy&&!error&&!sources.length&&<p>Žádné další návrhy od aktivních poskytovatelů.</p>}
     {error&&<p role="status">{error}</p>}
@@ -83,7 +83,7 @@ export function ProviderCandidates({release,onConfirmed,subject,request=0,artist
         })}
       </details>;
     })}
-  </section>;
+  </fieldset>;
   return <section><h4>Porovnání externích zdrojů</h4>
     <select value={kind} disabled={busy} onChange={e=>{setKind(e.target.value);setSources([]);}}>
       <option value="release">Vydání</option><option value="album">Album</option><option value="artist">Interpret</option>
