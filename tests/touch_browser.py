@@ -92,7 +92,9 @@ def check_touch(browser, width=800, height=480):
                 assert page.locator("#credit").count() == 0
                 page.touchscreen.tap(268,342)
                 expect(page.locator("#ambient")).to_be_hidden()
+                page.clock.run_for(100)
                 expect(page.locator("main")).to_be_visible()
+                assert not page.locator("body").evaluate("(e) => e.classList.contains('ambient-repaint')")
                 assert page.evaluate("""() => getComputedStyle(document.querySelector('#ambient')).display === 'none' &&
                     [...document.querySelectorAll('#ambient *')].every(e => e.getClientRects().length === 0)""")
                 frozen = page.locator("#clock").text_content()

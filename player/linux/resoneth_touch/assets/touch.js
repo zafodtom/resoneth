@@ -238,7 +238,12 @@ function wake() {
   idleSince = performance.now();
   if (!ambient.hidden) {
     ambient.hidden = true;
-    playerScene.hidden = false;
+    // Present an opaque viewport before rebuilding the player scene.
+    document.body.classList.add("ambient-repaint");
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      playerScene.hidden = false;
+      document.body.classList.remove("ambient-repaint");
+    }));
   }
 }
 document.addEventListener("pointerdown", () => { idleSince = performance.now(); }, true);

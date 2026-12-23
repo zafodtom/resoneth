@@ -61,3 +61,6 @@ footer{min-height:0}
 #ambient[hidden],main[hidden],#photo[hidden]{display:none!important}
 main{position:relative;isolation:isolate;background:#141619}
 #ambient{isolation:isolate;z-index:2}
+
+/* ST-24: opaque intermediate frame, no accelerated transform. */
+body.ambient-repaint::after{content:"";position:fixed;inset:0;background:#141619;z-index:10;pointer-events:none}
