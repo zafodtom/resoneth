@@ -124,7 +124,7 @@ export default function Studio(props:Props){
   const url=playlist?(list?"/studio/playlists/"+list.id+"?view=items":""):
     grouped||history||section==="tracks"?"/studio/catalog?"+new URLSearchParams({...params,view:section,sort,desc}):"";
   const selectionEpoch=useRef(0);
-  useLayoutEffect(()=>{selectionEpoch.current++;setPicked([]);return ()=>{selectionEpoch.current++;detailEpoch.current++;};},[url]);
+  useLayoutEffect(()=>{selectionEpoch.current++;setPicked([]);openList(null);return ()=>{selectionEpoch.current++;detailEpoch.current++;};},[url]);
   const error=infoError||jobError||genreError||listError;
   const enqueue=(scope:string,value:string,extra:Record<string,unknown>={},operation:string,target:Player)=>{
     if(!target.online)return;
