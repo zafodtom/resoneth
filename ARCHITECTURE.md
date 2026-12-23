@@ -56,3 +56,7 @@ Systém → Diagnostika komunikace používá /api/v1/system/communication. Core
 Studio uses a release-scoped catalog summary. The selected album and release retain separate identities. Missing-only discovery excludes linked providers. MusicBrainz is opt-in via the persistent provider switch, including upgrades. Existing MBIDs remain available offline.
 
 Provider cooldown is independent per service. The discovery worker saves its cursor in SQLite and waits outside transactions. Temporary network or throttling failures retry the same item up to six times with exponential delays starting at 15 seconds, respecting longer provider delays. Pause interrupts the wait. Manual requests report the cooldown. Simplified edition titles only produce suggestions.
+
+
+## 2026-12-23 — Alpha.9 revision 2
+Revision 2 target (not implemented): reuse entity identities, internal metadata, articles and external links; persistent selected permitted content with provenance and language variants, local media references, explicit refresh and save, no blanket expiry or external calls during playback. Preserve provider-specific restrictions, original audio and protocol. See [requirements](docs/UI_ALPHA9_V01-V11.md). AI deferred.
