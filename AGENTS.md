@@ -14,3 +14,6 @@ Owner approved [V01–V11 and E00–E06](docs/UI_ALPHA9_V01-V11.md) as the next 
 
 ## 2026-12-23 — Alpha.9 revision 2
 The current dev candidate covers E07–E14. Start with [acceptance evidence](docs/ACCEPTANCE_0.7-0.9.md) and [revision 2](docs/UI_ALPHA9_V01-V11.md). Validate the exact head and CI. Owner acceptance remains open. E11/E12 share the existing article store and explicit selection workflow. Keep ordinary reads offline, provider restrictions scoped, AI deferred, and audio and identities intact. No deployment, merge or release authorized.
+
+## 2026-12-23 · Alpha.10
+Aktuální plán / active scope [F00–F08](docs/ALPHA10.md) supersedes conflicting alpha.9 UI and selected catalog retention decisions. Preserve Touch. Implementation authorized on dev only.
