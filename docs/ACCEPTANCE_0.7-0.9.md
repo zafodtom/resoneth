@@ -206,3 +206,7 @@ All AC-V01–V11 owner checks remain **NEOVĚŘENO**. No NAS deployment, physica
 Source candidate `652ec02b6ecd45c52b48c908a0c267544ffe1054`, [Checks #382 PASS](https://github.com/zafodtom/resoneth/actions/runs/51353561853). VERSION and Control package both report 0.9.0-alpha.9. Checks #381 covered accent-insensitive quality filtering and frozen communication search. The final source change closes the playlist picker on catalog context changes. Quality SQL partitions duplicate track numbers by release, disc and track; actual multidisc acceptance remains pending.
 
 For isolated NAS testing use the exact source candidate, preserve the private configuration and persistent data, back up before rebuilding Core, and verify health/version and catalog counts. No player update is required by the web-only scope. Run AC-V01–V11 in UI_ALPHA9_V01-V11.md; all owner checks remain pending. Full per-requirement conformity, live provider behavior, NAS performance and Windows workflow on this exact candidate have not been established. No release promotion authorized.
+
+
+## 2026-12-23 — Alpha.9 revision 2
+Owner review identified overview loading/empty space, missing random-100 icon, transfer layout, verbose player info, external wizard/save and full lyrics issues. See [revision 2 acceptance AC-E07–E14](UI_ALPHA9_V01-V11.md). All new tests NEPROVEDENO; prior CI is not evidence for revision 2.
