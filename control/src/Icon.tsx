@@ -1,5 +1,9 @@
 import React from "react";
 const paths={
+  edit:<path d="M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4"/>,
+  tools:<path d="M14 3a6 6 0 0 0-5 8L2 18l4 4 7-7a6 6 0 0 0 8-7l-4 4-5-5 4-4z"/>,
+  history:<path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-5v6l4 2"/>,
+  system:<path d="M2 6h5m4 0h11M2 18h11m4 0h5M7 3h4v6H7zM13 15h4v6h-4z"/> ,
   grid:<path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/>,
   rows:<path d="M3 5h18M3 12h18M3 19h18"/>,
   refresh:<path d="M20 5v6h-6M4 19v-6h6M5 8a8 8 0 0 1 15 3M4 13a8 8 0 0 0 15 3"/>,

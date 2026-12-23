@@ -22,8 +22,8 @@ def check(page):
 
     page.locator('.s-stats').wait_for()
     nav=page.get_by_role('navigation',name='Hlavní navigace')
-    assert nav.get_by_role('link',name='Studio',exact=True).get_attribute('aria-current')=='page'
-    assert nav.locator('svg').count()==3
+    assert nav.get_by_role('link',name='Přehled',exact=True).get_attribute('aria-current')=='page'
+    assert nav.locator('svg').count()==8
     assert page.locator('.top .brand .mark svg').count()==1
     original=page.viewport_size
     for width in (320,600,1024,1440):
@@ -74,7 +74,7 @@ def check(page):
     assert page.locator('.s-stream').evaluate('el => el.scrollTop > 0')
     page.evaluate('window.studioNavigationProbe = 1')
     page.get_by_role('link',name='Přehrávač',exact=True).click()
-    page.get_by_role('link',name='Studio',exact=True).click()
+    page.get_by_role('link',name='Přehled',exact=True).click()
     assert page.evaluate('window.studioNavigationProbe') == 1
     page.get_by_text('Album 99',exact=True).wait_for()
     assert page.locator('.s-stream').evaluate('el => el.scrollTop > 0')
@@ -154,7 +154,7 @@ def check(page):
         assert not requests[-1].get('start',False)
     page.unroute('**/api/v1/players/fixture/queue*')
     page.unroute('**/api/v1/players')
-    nav.get_by_role('link',name='Studio',exact=True).click()
+    nav.get_by_role('link',name='Přehled',exact=True).click()
     tips=[]
     def tip_fixture(route):
         tips.append(1)
@@ -171,7 +171,7 @@ def check(page):
     assert len(tips)==1
     page.get_by_role('link',name='Přehrávač',exact=True).click()
     with page.expect_response('**/api/v1/studio/album-tip'):
-        page.get_by_role('link',name='Studio',exact=True).click()
+        page.get_by_role('link',name='Přehled',exact=True).click()
     assert len(tips)==2
     page.unroute('**/api/v1/studio/album-tip')
     tab('Žánry')
@@ -210,7 +210,7 @@ def check(page):
     page.locator('.pair-code').wait_for()
     tab("Systém")
     page.get_by_text("Stav systému",exact=True).wait_for()
-    tab("Komunikace")
+    tab("Diagnostika komunikace")
     hit("Pozastavit zobrazení")
     hit("Živý přehled")
     tab("Statistiky poslechu")
@@ -232,6 +232,7 @@ def main(root):
     c.commit()
     c.close()
     app = create_app(path,root,Path.cwd()/'control/dist')
+    app.state.metadata_manager.set_enabled(app.state.store,"MusicBrainz",True)
     server = uvicorn.Server(uvicorn.Config(app,log_level='warning'))
     with socket.socket() as sock, sync_playwright() as pw:
         sock.bind(('127.0.0.1',0))
@@ -248,7 +249,7 @@ def main(root):
             errors = []
             page.on('pageerror',lambda error:errors.append(str(error)))
             page.set_default_timeout(10000)
-            page.goto(f'http://127.0.0.1:{sock.getsockname()[1]}/studio')
+            page.goto(f'http://127.0.0.1:{sock.getsockname()[1]}/overview')
             check(page)
             # Exercise new Studio controls on a synthetic indexed row.
             from core.management import project,FIELDS
@@ -295,16 +296,32 @@ def main(root):
                     row=dict(source)
                     db.execute("INSERT OR IGNORE INTO sources VALUES(?,NULL,?)",(row['id'],json.dumps({k:row[k] for k in FIELDS})))
                     project(db,row)
-            page.locator("aside").get_by_text("Editor knihovny",exact=True).click()
+            page.get_by_role("link",name="Studio",exact=True).click()
             workspace=page.locator('.ws')
             center=workspace.locator('.ws-center')
             center.get_by_role('button',name='Artist 9',exact=True).click()
-            center.get_by_role('button',name='Metadata a poznámky',exact=True).click()
+            center.get_by_role('button',name='Poznámky',exact=True).click()
             center.get_by_label('Osobní poznámky').fill('Artist fixture')
             center.get_by_role('button',name='Uložit ruční údaje').click()
             workspace.get_by_text('Uloženo v Core',exact=True).wait_for()
             center.get_by_role('button',name='Diskografie',exact=True).click()
             center.get_by_role('button',name='Album 98',exact=True).click()
+            assert center.get_by_role('button',name='Vydání (1)').count()==0
+            calls=[]
+            def candidates(route):
+                calls.append(route.request.url)
+                route.fulfill(json={"sources":[{"provider":p,"state":"review","retry":0,
+                    "candidates":[{"name":"Album 98","external_id":"123","confidence":"strong"}]}
+                    for p in ("Discogs","iTunes")]})
+            page.route("**/discovery/candidates/**",candidates)
+            page.route("**/discovery/confirm/**",lambda route:route.fulfill(json={"ok":True}))
+            page.route("**/wikidata-search",lambda route:route.fulfill(json=[]))
+            center.get_by_role("button",name="Získat údaje",exact=True).click()
+            buttons=center.get_by_role("button",name="Potvrdit ID",exact=True)
+            buttons.first.click()
+            center.get_by_text("Discogs · Propojeno",exact=True).wait_for()
+            assert buttons.count()==1 and len(calls)==1
+            center.get_by_role("button",name="Skladby",exact=True).click()
             center.get_by_label('Vybrat Manual title',exact=True).check()
             workspace.locator('.ws-inspector').get_by_text('Výběr · 1',exact=True).wait_for()
             center.get_by_role('button',name='Manual title',exact=True).click()
@@ -331,7 +348,7 @@ def main(root):
             app.state.store.execute("INSERT INTO queue_entries VALUES('save-a','save-fixture',0,'2')")
             app.state.store.execute("INSERT INTO queue_entries VALUES('save-b','save-fixture',1,'1')")
             app.state.store.execute("INSERT INTO queue_entries VALUES('save-c','save-fixture',2,'2')")
-            page.goto(f'http://127.0.0.1:{sock.getsockname()[1]}/studio?player=save-fixture')
+            page.goto(f'http://127.0.0.1:{sock.getsockname()[1]}/overview?player=save-fixture')
             page.locator('aside').get_by_text('Zařízení',exact=True).click()
             page.get_by_label('Nečinnost (sekundy)').fill('90')
             page.get_by_role('button',name='Uložit pro Save fixture').click()
@@ -356,7 +373,7 @@ def main(root):
             dialog.get_by_role('button',name='Uložit playlist').click()
             dialog.get_by_role('alert').get_by_text('Název již existuje',exact=True).wait_for()
             dialog.get_by_role('button',name='Zrušit').click()
-            page.get_by_role('link',name='Studio',exact=True).click()
+            page.get_by_role('link',name='Přehled',exact=True).click()
             page.locator('select[aria-label="Playlist"] option').filter(has_text='Saved queue (3)').wait_for(state='attached')
             # No real player: verify direct handoff to an active target and automatic selection.
             source = {"id":"save-fixture","slug":"save-fixture","name":"Source","online":True}

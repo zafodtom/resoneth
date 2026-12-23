@@ -50,8 +50,9 @@ Budoucí zápis tagů / Future write-back (design only). Require separate NAS wr
 
 ## 0.9.0-alpha.6 · Control / external calls
 
-Web routes /, /library and /studio share a single application. The selected player slug is kept in the URL and local storage. A one-off queue request reads the target revision before posting. Statistics group timestamps in the requested IANA time zone without changing stored history.
+Web routes /, /library, /studio, /overview, /tools, /playlists, /history and /system share a single application. The selected player slug is kept in the URL and local storage. A one-off queue request reads the target revision before posting. Statistics group timestamps in the requested IANA time zone without changing stored history.
 
-Studio → Komunikace čte GET /api/v1/system/communication po 3 s. DELETE s běžnou ochranou zápisu vyčistí společný kruhový protokol. V paměti procesu je nejvýše 250 událostí. Záznam obsahuje pevné označení operace a služby, čas, odezvu, HTTP stav, kategorii výsledku a čekání. Dotazy, URL, hlavičky, výjimky a těla odpovědí se do něj neukládají. Restart ho zahodí. Export obsahuje pouze právě zobrazený výběr.
+Systém → Diagnostika komunikace používá /api/v1/system/communication. Core ukládá nejvýše 1000 záznamů do SQLite a vrací posledních 250. Povolená metadata zahrnují číselné limity, Retry-After a značku klienta bez kontaktu. Restart na NAS ještě vyžaduje zkoušku.
+Studio uses a release-scoped catalog summary. The selected album and release retain separate identities. Missing-only discovery excludes linked providers. MusicBrainz is opt-in via the persistent provider switch, including upgrades. Existing MBIDs remain available offline.
 
 Provider cooldown is independent per service. The discovery worker saves its cursor in SQLite and waits outside transactions. Temporary network or throttling failures retry the same item up to six times with exponential delays starting at 15 seconds, respecting longer provider delays. Pause interrupts the wait. Manual requests report the cooldown. Simplified edition titles only produce suggestions.

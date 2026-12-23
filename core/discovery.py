@@ -95,7 +95,8 @@ def enrichment_entities(mode,providers,scope='all'):
     wiki_due=due.replace("f.provider=l.provider AND f.field='detail'","f.provider='Wikipedia' AND f.field='independent_article'")
     if mode!='refresh':
         due+=" AND NOT EXISTS(SELECT 1 FROM settings s WHERE s.key='external-exhausted:'||l.kind||':'||l.entity||':'||l.provider||':'||l.external_id)"
-    sql = primary_entities(mode)+" UNION "+alternatives+" AND ("+due+") UNION "+wiki+" AND ("+wiki_due+")"
+    primary = primary_entities(mode) if 'MusicBrainz' in providers else "SELECT kind,entity FROM articles WHERE 0"
+    sql = primary+" UNION "+alternatives+" AND ("+due+") UNION "+wiki+" AND ("+wiki_due+")"
 
     if scope=='all':
         return sql
@@ -409,6 +410,9 @@ def identify(store,release,automatic,manager=None,order=None):
             if any(result.state=='review' for _,result in outcomes):
                 store.execute('INSERT OR IGNORE INTO settings VALUES(?,?)',(REVIEW+release,'[]'))
                 return 'review'
+            # No enabled source needs a retry. A missing MB adapter is not a failure.
+            if not any(r.state in ('waiting','temporary') for name,r in outcomes if name!='MusicBrainz' or len(outcomes)==1):
+                return 'skipped'
             raise Temporary('Metadata Manager','Čekání na zdroj',
                             max(1,min((r.retry for _,r in outcomes if r.retry>0),default=60)))
         hits = mb.value if mb.state=='review' else []
@@ -528,7 +532,7 @@ def batch_router(store,manager=None):
         return {'ok':True}
 
     @api.get('/candidates/{release}/{kind}')
-    def candidates(release: str, kind: str):
+    def candidates(release: str, kind: str, missing_only:bool=False, artist:str=""):
         from fastapi.responses import JSONResponse
         if kind not in ('artist','album','release'):
             raise HTTPException(422,'Neplatný typ entity.')
@@ -541,6 +545,11 @@ def batch_router(store,manager=None):
         rejected={(r['provider'],r['external_id']) for r in store.all(
             "SELECT provider,external_id FROM external_links WHERE kind=? AND entity=? AND state='rejected'",
             (kind,rows[0][kind+'_id']))}
+        if kind=='artist' and artist and rows[0]['artist']!=artist:
+            raise HTTPException(409,'Pro identifikaci vyberte vlastní album interpreta.')
+        if missing_only:
+            linked={x['provider'] for x in store.all("SELECT provider FROM external_links WHERE kind=? AND entity=? AND state IN ('manual','automatic')",(kind,rows[0][kind+'_id']))}
+            order=[name for name in order if name not in linked]
         outcomes = manager.search(order,kind,local)
         with lock:
             now = time.monotonic()
@@ -646,7 +655,7 @@ def batch_router(store,manager=None):
 
     @api.put('/providers/{provider}/enabled')
     def set_enabled(provider:str,body:dict):
-        if provider not in ('Discogs','TheAudioDB','iTunes') or set(body)!={'enabled'} or type(body['enabled']) is not bool:
+        if provider not in ('MusicBrainz','Discogs','TheAudioDB','iTunes') or set(body)!={'enabled'} or type(body['enabled']) is not bool:
             raise HTTPException(422,'Neplatná služba nebo hodnota.')
         with lock:
             if provider not in manager.configured:
@@ -793,7 +802,7 @@ def batch_router(store,manager=None):
                                 status=external(enrich_wikidata,store,row['kind'],row['entity'],mode,True) or 'skipped'
                             except HTTPException:
                                 status='skipped'
-                        elif store.one(primary_entities(mode)+" AND a.kind=? AND a.entity=?",(row['kind'],row['entity'])):
+                        elif 'MusicBrainz' in manager.adapters and store.one(primary_entities(mode)+" AND a.kind=? AND a.entity=?",(row['kind'],row['entity'])):
                             try:
                                 status=external(enrich,store,row['kind'],row['entity'],True,mode)
                             except HTTPException:
@@ -878,6 +887,9 @@ def batch_router(store,manager=None):
                 return {'ok':True}
             if running:
                 raise HTTPException(409,'Úloha ještě běží.')
+            if 'MusicBrainz' not in manager.adapters and (action in ('start','recheck') or
+                    (action=='resume' and (job.get('automatic') or job.get('recheck')))):
+                raise HTTPException(409,'Pro automatickou identifikaci zapněte MusicBrainz nebo spusťte ruční výběr.')
             if action in ('start','suggest','enrich','recheck'):
                 if mode not in ('missing','incremental','retry','expired','refresh'):
                     raise HTTPException(422,'Neplatný režim aktualizace.')

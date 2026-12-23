@@ -1,4 +1,4 @@
-# Resoneth alpha.7 · externí služby / external services
+# Resoneth alpha.8 · externí služby / external services
 
 Core pracuje s originální hudbou pouze pro čtení. Dávku spouští uživatel. Pro prvotní zkoušku použijte malou oddělenou knihovnu a nechte automatické propojení vypnuté. Vyhledání předává zapnutým zdrojům jméno interpreta a název alba. Text skladby se hledá jen na vyžádání.
 
@@ -6,7 +6,7 @@ Core pracuje s originální hudbou pouze pro čtení. Dávku spouští uživatel
 
 | Služba | Konfigurace | Omezení v Resonethu |
 |---|---|---|
-| MusicBrainz | Vestavěný zdroj | Nejvýše 30 požadavků/min. Jediný zdroj automatické shody vydání. |
+| MusicBrainz | Volitelný, výchozí stav vypnuto i při přechodu z alpha.7 | Nejvýše 30 požadavků/min. Jediný zdroj automatické shody vydání. |
 | Discogs | RESONETH_DISCOGS_TOKEN_FILE nebo RESONETH_DISCOGS_TOKEN | Nejvýše 30 požadavků/min. V aplikaci nejsou potřeba údaje účtu. |
 | TheAudioDB | RESONETH_AUDIODB_ENABLED=1 | Vývojový režim, nejvýše 30 požadavků/min. |
 | iTunes | Vestavěný volitelný zdroj | Nejvýše 20 požadavků/min. Digitální vydání, bez ukázek a obrázků. |
@@ -16,7 +16,7 @@ Core pracuje s originální hudbou pouze pro čtení. Dávku spouští uživatel
 
 Pro Discogs připojte do Core samostatný soubor s tokenem pouze ke čtení, například do /run/secrets/discogs_token. V konfiguraci Core nastavte RESONETH_DISCOGS_TOKEN_FILE na tuto cestu. Soubor ponechte mimo repozitář, hudební knihovnu, zálohovanou konfiguraci a sdílený webový adresář. Core jej načte při spuštění. Chybějící nebo vadný soubor službu vypne i v přítomnosti druhé proměnné. Po změně tokenu spusťte Core s novou konfigurací.
 
-V části Studio → Identifikace vydání → Nastavení poskytovatelů lze vypnout a zapnout nakonfigurované volitelné zdroje, otestovat spojení a upravit pořadí vyhledávání. Nastavení se uchová při restartu. Vypnutí zachová potvrzené vazby. Po chybě přihlášení lze zopakovat test. Při probíhajícím požadavku vyčkejte, aktivní dávku před přepnutím pozastavte. Přehled úplnosti počítá výsledky již evidované pro dané pole. Nevypovídá o počtu dosud nezpracovaných alb.
+V části Systém → Externí zdroje → Nastavení poskytovatelů lze vypnout a zapnout nakonfigurované volitelné zdroje, otestovat spojení a upravit pořadí vyhledávání. Nastavení se uchová při restartu. Vypnutí zachová potvrzené vazby. Po chybě přihlášení lze zopakovat test. Při probíhajícím požadavku vyčkejte, aktivní dávku před přepnutím pozastavte. Přehled úplnosti počítá výsledky již evidované pro dané pole. Nevypovídá o počtu dosud nezpracovaných alb.
 
 V detailu interpreta můžete načíst externí diskografii. Zdroje se zkoušejí v pořadí Discogs, MusicBrainz a TheAudioDB, vždy pouze s dostupným potvrzeným ID. Zobrazuje se nejvýše 100 položek prvního úspěšného zdroje. Výsledky mohou být neúplné a liší se podle katalogu. Nevytvářejí lokální alba. V databázi zůstává stav kontroly, čas a platnost, nikoli výpis diskografie z tohoto náhledu.
 

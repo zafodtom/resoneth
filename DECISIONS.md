@@ -178,3 +178,10 @@ EN: Approved future UI concept and two visual references recorded; proposed impl
 Zahájit základní pracovní plochu podle schválených maket, zachovat původní přehled, Player a Knihovnu. Editor používá stávající API katalogu, encyklopedie a správy metadat. U jednotlivých skladeb ukazuje rozdíl přímo ve formuláři a při uložení kontroluje serverový náhled a potvrzovací token. Hromadné změny mají samostatný krok potvrzení.
 
 Scope limited to the Studio foundation. No deployment, identity merges, media writes or wider E01–E06 approval.
+
+
+## 2026-12-23 · GUI-01–13 / Studio Preview
+
+Schválená implementace první funkční verze podle revize [S01–S09](docs/UI_NEXT_S01-S09.md). Vlastník má zpravidla jednu edici, proto se naviguje přes album. Získání údajů má vyžadovat jednu akci a diagnostika má vlastní stránku. Původní omezení na kostru S01/S02 je historické.
+
+One album by default, separate stored release identity, direct lookup and explicit confirmation. No deployment or merge approval.

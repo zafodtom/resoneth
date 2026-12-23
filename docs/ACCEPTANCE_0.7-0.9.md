@@ -1,5 +1,17 @@
 # Resoneth 0.7–0.9 · souhrnná akceptace / combined acceptance
 
+## Alpha.8 · Studio Preview · prakticky NEOVĚŘENO
+
+Testovat po záloze na zvoleném buildu dev. Zapsat SHA, zařízení, OK / CHYBA / NEOVĚŘENO a poznámku. Zachovat otevřené body alpha.7.
+
+1. GUI-01–05. Otevřít /studio bez hráče, rozbalit dva interprety, přejít z diskografie na album a zpět. Zkontrolovat filtr a pozici.
+2. GUI-06–08. Ověřit přímý seznam skladeb, DR a souhrn, změnu žánru Enter, zrušení Esc, editaci v inspektoru a výběr pro dávku. Porovnat Knihovnu a původní soubor.
+3. GUI-09–10. Získat údaje na albu bez ID. Potvrdit postupně dva zdroje bez nového hledání. Ověřit náhled, Wikidata, český článek a oddělenou edici. Opakovat s existujícími ID a po vypršení platnosti.
+4. GUI-11. Před prvním hledáním ověřit vypnutý MB. Zkontrolovat diagnostiku, uložené vazby, zapnutí a vypnutí, restart, dávku bez MB.
+5. GUI-12–13. Ověřit návrat do Studia, více disků, kompilaci, velkou knihovnu, přehrávání na NAS a všechna tři ovládání fronty.
+
+Preview limits: page-local selection and 50-row paging, no global Undo, no persistent import of transient previews. The original administration remains accessible. Full S05–S09 acceptance and physical playback are pending.
+
 ## Alpha.7 · praktická akceptace a uzavření etapy (2026-12-23)
 
 Vlastník schválil přechod k nové generaci GUI na základě praktických zkušeností. Funkční základ komunikace je dostatečný; nejde o bezvýhradnou akceptaci EXT-01–09 ani stabilní release.

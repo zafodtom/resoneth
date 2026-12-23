@@ -7,7 +7,12 @@ const Studio=React.lazy(()=>import("./Studio"));
 import {Icon} from "./Icon";
 import "./style.css";
 function App(){
-  const route=()=>location.pathname==="/studio"?"studio":location.pathname==="/library"?"library":"player";
+  const pages=[
+    ["overview","Přehled","grid"],["player","Přehrávač","play"],["library","Knihovna","list"],
+    ["studio","Studio","edit"],["tools","Nástroje","tools"],["playlists","Playlisty","rows"],
+    ["history","Historie","history"],["system","Systém","system"]
+  ] as const;
+  const route=()=>pages.find(([id])=>location.pathname==="/"+id)?.[0]??"player";
   const [view,setView]=useState(route);
   const studio=view==="studio", library=view==="library";
   const readSlug=()=>new URLSearchParams(location.search).get("player")||localStorage.getItem("resoneth.player.slug")||"";
@@ -35,11 +40,13 @@ function App(){
 </span>
 </a>
 <nav aria-label="Hlavní navigace">
-<a className={view==="player"?"active":""} aria-current={view==="player"?"page":undefined} href={"/"+suffix} onClick={e=>navigate(e,"/")}><Icon name="play"/>Přehrávač</a>
-<a className={library?"active":""} aria-current={library?"page":undefined} href={"/library"+suffix} onClick={e=>navigate(e,"/library")}><Icon name="list"/>Knihovna</a>
-<a className={studio?"active":""} aria-current={studio?"page":undefined} href={"/studio"+suffix} onClick={e=>navigate(e,"/studio")}><Icon name="grid"/>Studio</a>
+{pages.map(([id,label,icon])=>{
+  const path=id==="player"?"/":"/"+id;
+  return <a key={id} href={path+suffix} onClick={e=>{if(id==="studio")edit(undefined);navigate(e,path);}}
+    className={view===id?"active":""} aria-current={view===id?"page":undefined}><Icon name={icon}/>{label}</a>;
+})}
 </nav>
-{!studio&&<label className="zone">
+{(library||view==="player"||view==="overview"||view==="playlists")&&<label className="zone">
 <span className={"dot "+(selected?.online&&!connectionError?"online":"")} role="img" aria-label={connectionError?"Core nedostupný":selected?.online?"Online":selected?"Offline":"Žádné zařízení"}/>
 <span className="zone-field"><small aria-hidden="true">Přehrávač</small>
 <select aria-label="Přehrávač" value={selected?.slug??""} onChange={e=>{setSlug(e.target.value);history.replaceState(null,"","?player="+encodeURIComponent(e.target.value));record("player.select",studio?"studio":"playback",players.find(p=>p.slug===e.target.value)?.id);}}>
@@ -55,12 +62,12 @@ function App(){
 </span>
 <button aria-label="Zavřít" onClick={()=>setNotice("")}><Icon name="close"/></button>
 </div>}
-  {view!=="player"&&<React.Suspense fallback="Načítám…"><Studio key={view} visible library={library} selected={selected} run={run} busy={busy} players={players}
+  {view!=="player"&&<React.Suspense fallback="Načítám…"><Studio key={view} area={view} visible library={library} selected={selected} run={run} busy={busy} players={players}
     editor={studio?editor:undefined} onEdit={(track,kind)=>{edit({track,kind});move("/studio");}} onClose={()=>edit(undefined)}/></React.Suspense>}
   {view==="player"&&(selected?<Playback key={selected.id} player={selected} players={players} run={run} busy={busy} onTransferred={(target,warning)=>{setSlug(target.slug);history.replaceState(null,"",location.pathname+"?player="+encodeURIComponent(target.slug));if(warning)setNotice(warning);}}/>:<section className="empty">
 <h1>Žádný přehrávač</h1>
-<p>Nejprve připojte Player Agent pomocí párovacího kódu ve Studiu.</p>
-<a className="primary" href="/studio" onClick={e=>navigate(e,"/studio")}>Otevřít Studio</a>
+<p>Nejprve připojte Player Agent pomocí párovacího kódu v části Systém → Zařízení.</p>
+<a className="primary" href="/system" onClick={e=>navigate(e,"/system")}>Otevřít Systém</a>
 </section>)}
 </main>
 </>;

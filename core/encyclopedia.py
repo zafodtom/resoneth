@@ -101,15 +101,19 @@ def router(store,music,manager=None):
     api=APIRouter(prefix='/api/v1/info')
     manager=manager or configured_manager(store)
 
+    def require_mb():
+        if 'MusicBrainz' not in manager.adapters:
+            raise HTTPException(409,'MusicBrainz je vypnutý.')
+
     @api.get('/resolve')
     def resolve(kind:Literal['artist','album','release'],value:str):
         if kind=='artist':
-            row=store.one("""SELECT CASE WHEN t.artist=? THEN id ELSE 'credit-'||id END track
+            row=store.one("""SELECT CASE WHEN t.artist=? THEN id ELSE 'credit-'||id END track,i.release_id
                 FROM tracks t JOIN identities i ON i.track_id=t.id
                 WHERE t.artist=? OR t.album_artist=? ORDER BY t.artist=? DESC,t.id LIMIT 1""",(value,)*4)
         else:
             field='album_id' if kind=='album' else 'release_id'
-            row=store.one(f"SELECT track_id track FROM identities WHERE {field}=? ORDER BY track_id LIMIT 1",(value,))
+            row=store.one(f"SELECT track_id track,release_id FROM identities WHERE {field}=? ORDER BY track_id LIMIT 1",(value,))
         if not row:
             raise HTTPException(409,'Pro tento záznam je potřeba dokončit indexaci.')
         return row
@@ -136,6 +140,7 @@ def router(store,music,manager=None):
 
     @api.post('/{track}/{kind}/search')
     def find(track:str,kind:Kind):
+        require_mb()
         context(track,kind)
         row=store.one('SELECT title,artist,album,album_artist FROM tracks WHERE id=?',(track.removeprefix('credit-'),))
         if track.startswith('credit-'):
@@ -172,6 +177,8 @@ def router(store,music,manager=None):
     @api.post('/{track}/{kind}/enrich')
     def download(track:str,kind:Literal['artist','album','release']):
         entity,_=context(track,kind)
+        if kind!='release' and not store.one("SELECT 1 FROM external_links WHERE kind=? AND entity=? AND provider='Wikidata' AND state='manual'",(kind,entity)):
+            require_mb()
         return {'message':enrich(store,kind,entity)}
 
     @api.post('/{track}/artist/discography')
@@ -219,11 +226,16 @@ def router(store,music,manager=None):
         return JSONResponse({'sources':sources},headers={'Cache-Control':'no-store'})
 
     @api.post('/{track}/{kind}/external')
-    def external_details(track:str,kind:Literal['artist','album','release']):
+    def external_details(track:str,kind:Literal['artist','album','release'],body:dict|None=None):
         entity,_=context(track,kind)
         links=store.all("""SELECT provider,external_id FROM external_links
             WHERE kind=? AND entity=? AND state IN ('manual','automatic')
             AND provider IN ('Discogs','TheAudioDB','iTunes') ORDER BY provider""",(kind,entity))
+        if body and 'providers' in body:
+            names=body['providers']
+            if not isinstance(names,list) or any(x not in ('Discogs','TheAudioDB','iTunes') for x in names):
+                raise HTTPException(422,'Neplatný výběr zdrojů.')
+            links=[link for link in links if link['provider'] in names]
         sources=[]
         endpoints={
             ('Discogs','artist'):'artist',('Discogs','album'):'master',('Discogs','release'):'release',
@@ -278,6 +290,8 @@ def router(store,music,manager=None):
         return f'info-refresh:{kind}:{entity}'
 
     def refresh(kind,entity,mbid,stamp):
+        if 'MusicBrainz' not in manager.adapters:
+            return
         try:
             data=lookup(kind,mbid)
         except HTTPException:
@@ -291,6 +305,7 @@ def router(store,music,manager=None):
         entity,_=context(track,kind)
         key=auto_key(kind,entity)
         if body.enabled:
+            require_mb()
             store.execute("INSERT OR REPLACE INTO settings VALUES(?,'1')",(key,))
         else:
             store.execute('DELETE FROM settings WHERE key=?',(key,))
@@ -304,7 +319,7 @@ def router(store,music,manager=None):
         enabled=bool(store.one('SELECT 1 FROM settings WHERE key=?',(auto_key(kind,entity),)))
         for r in rows:
             r['data']=json.loads(r['data'])
-            if enabled and r['source']=='MusicBrainz' and time.time()-r['updated']>30*86400:
+            if enabled and 'MusicBrainz' in manager.adapters and r['source']=='MusicBrainz' and time.time()-r['updated']>30*86400:
                 background.add_task(refresh,kind,entity,r['data']['mbid'],r['updated'])
         credit=store.one('SELECT value FROM settings WHERE key=?',(image_key(kind,entity)+':credit',))
         candidates=store.one('SELECT value FROM settings WHERE key=?',(REVIEW+entity,)) if kind=='release' else None
@@ -316,7 +331,7 @@ def router(store,music,manager=None):
             ORDER BY provider""",(kind,entity)) if kind!='track' else []
         purge_expired_external_values(store)
         cached_fields=store.all("SELECT provider,field,value,updated,expires FROM external_fields WHERE kind=? AND entity=? AND provider='Discogs' AND state='ready' AND value IS NOT NULL AND expires>? ORDER BY field",(kind,entity,time.time()))
-        return dict(cached_fields=cached_fields,rows=rows,local=local,candidates=allowed(kind,entity,json.loads(candidates['value'])) if candidates else [],automatic=enabled,credit=json.loads(credit['value']) if credit else None,
+        return dict(musicbrainz='MusicBrainz' in manager.adapters,cached_fields=cached_fields,rows=rows,local=local,candidates=allowed(kind,entity,json.loads(candidates['value'])) if candidates else [],automatic=enabled,credit=json.loads(credit['value']) if credit else None,
                     external_ids=external_ids,lyrics=local_lyrics(music,path) if kind=='track' else None)
 
     @api.put('/{track}/{kind}')
@@ -343,6 +358,7 @@ def router(store,music,manager=None):
 
     @api.post('/{track}/{kind}/match')
     def match(track:str,kind:Kind,body:Match):
+        require_mb()
         entity,_=context(track,kind)
         mbid=str(body.mbid)
         if not body.confirm:

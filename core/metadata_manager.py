@@ -39,10 +39,12 @@ class MetadataManager:
         with self.lock:
             if name in self.active:
                 return False
-            if name not in self.configured or name not in ('Discogs','TheAudioDB','iTunes'):
+            if name not in self.configured or name not in ('MusicBrainz','Discogs','TheAudioDB','iTunes'):
                 raise ValueError('Unknown optional provider')
             key='provider-disabled:'+name
-            if enabled:
+            if enabled and name=='MusicBrainz':
+                store.execute("INSERT OR REPLACE INTO settings VALUES(?,'0')",(key,))
+            elif enabled:
                 store.execute("DELETE FROM settings WHERE key=?",(key,))
             else:
                 store.execute("INSERT OR REPLACE INTO settings VALUES(?,'1')",(key,))

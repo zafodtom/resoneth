@@ -16,7 +16,7 @@ import {createPortal} from "react-dom";
 import "./studio.css";
 
 const sections = {home:"Přehled",workspace:"Editor knihovny",artists:"Interpreti",albums:"Alba",releases:"Vydání",tracks:"Skladby",
-  genres:"Žánry",selection:"Výběr hudby",history:"Historie",playlists:"Playlisty",jobs:"Indexace",devices:"Zařízení",discovery:"Encyklopedie",manage:"Kontrola knihovny",duplicates:"Duplicity",system:"Systém",communication:"Komunikace",statistics:"Statistiky poslechu"};
+  genres:"Žánry",selection:"Výběr hudby",history:"Historie",playlists:"Playlisty",jobs:"Indexace",devices:"Zařízení",discovery:"Externí zdroje",manage:"Kontrola knihovny",duplicates:"Duplicity",system:"Systém",communication:"Diagnostika komunikace",statistics:"Statistiky poslechu"};
 type Section=keyof typeof sections;
 type Overview={tracks:number;artists:number;albums:number;releases:number;seconds:number;dr:number;problems:number;
   missing:number;events:number;listened:number;favorites:number;full:boolean;listening:{name:string;reason:string;n:number;seconds:number}[];formats:{codec:string;n:number}[]};
@@ -29,7 +29,7 @@ type Detail=Track&{path:string;size:number;year:string;edition:string;raw_tags:R
   issues:string;events:number;last:number;listened:number;since:number};
 type Kind="artist"|"album"|"release"|"track";
 type Context={track:string;kind:Kind;name?:string};
-type Props={library:boolean;editor?:Context;onEdit:(track:string,kind:Kind)=>void;onClose:()=>void;visible:boolean;selected?:Player;players:Player[];run:Action;busy:boolean};
+type Props={area:"overview"|"library"|"studio"|"tools"|"playlists"|"history"|"system";library:boolean;editor?:Context;onEdit:(track:string,kind:Kind)=>void;onClose:()=>void;visible:boolean;selected?:Player;players:Player[];run:Action;busy:boolean};
 type Location={section:Section;mark:Bookmark;label?:string;params:Record<string,string>};
 const initial=(section:Section,label?:string,params:Record<string,string>={}):Location=>({section,label,mark:bookmark(),params});
 
@@ -43,14 +43,15 @@ function cover(id:string){
   return <span className="s-cover"><Icon name="wave"/><img loading="lazy" alt="" src={"/api/v1/tracks/"+id+"/artwork"} onError={e=>e.currentTarget.hidden=true}/></span>;
 }
 
-const memory=new Map<boolean,{loc:Location;stack:Location[];listId:string}>();
+const memory=new Map<string,{loc:Location;stack:Location[];listId:string}>();
 export default function Studio(props:Props){
   const {selected,run,busy,library}=props;
-  const previous=memory.get(library);
+  const initialSection:Section=({overview:"home",library:"albums",studio:"workspace",tools:"manage",playlists:"playlists",history:"history",system:"system"} as const)[props.area];
+  const previous=props.area==="studio"?undefined:memory.get(props.area);
   const [entity,inspect]=useState<Context|undefined>(props.editor);
   const [editing,bulk]=useState(false);
   const close=()=>{inspect(undefined);if(!library)props.onClose();};
-  const [loc,setLoc]=useState(previous?.loc??initial(library?"albums":"home"));
+  const [loc,setLoc]=useState(previous?.loc??initial(initialSection));
   const [stack,setStack]=useState<Location[]>(previous?.stack??[]);
   const {section,params,label}=loc;
   const [tip,setTip]=useState<Row|null>(null);
@@ -68,7 +69,7 @@ export default function Studio(props:Props){
   const [newName,nameList]=useState("");
 
   const [query,search]=useState(loc.params.q||"");
-  useLayoutEffect(()=>{memory.set(library,{loc,stack,listId});},[library,loc,stack,listId]);
+  useLayoutEffect(()=>{memory.set(props.area,{loc,stack,listId});},[library,loc,stack,listId]);
   const go=(next:Location,child=false)=>{
     record("studio."+next.section,"studio",selected?.id);
     setStack(child?[...stack,loc]:[]);setLoc(next);close();show(null);say("");search(next.params.q||"");
@@ -181,7 +182,7 @@ export default function Studio(props:Props){
     leave={dest=>go(initial(dest))}/>;
   return <div className="studio s-shell">
     <aside aria-label={library?"Sekce Knihovny":"Sekce Studia"}>{(Object.keys(sections) as Section[]).filter(k=>library?
-      ["artists","albums","releases","tracks","genres","selection","playlists","statistics"].includes(k):k!=="selection").map(k=><React.Fragment key={k}>
+      ["artists","albums","releases","tracks","genres","selection","playlists","statistics"].includes(k):props.area==="system"?["system","devices","discovery","communication"].includes(k):props.area==="tools"?["manage","jobs","duplicates","genres","discovery"].includes(k):props.area==="history"?["history","statistics"].includes(k):props.area==="playlists"?k==="playlists":k!=="selection").map(k=><React.Fragment key={k}>
       {k==="artists"&&<small>{library?"Katalog":"Správa katalogu"}</small>}{k==="selection"&&<small>Poslech</small>}{k==="jobs"&&<small>Správa</small>}{k==="tracks"&&library&&<>
         <button aria-pressed={params.compilation==="true"} onClick={()=>go(initial("albums","Kompilace",{compilation:"true"}))}>Kompilace</button>
         <button aria-pressed={params.status==="liked"} onClick={()=>go(initial("tracks","Oblíbené",{status:"liked"}))}>Oblíbené</button></>}

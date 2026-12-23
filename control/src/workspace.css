@@ -85,3 +85,25 @@
   .ws-inspector{padding:15px}
   .ws-letters{grid-template-columns:repeat(9,1fr)}
 }
+
+.ws .ws-branch{max-height:none;overflow:visible}
+.branch-node>div{display:flex;align-items:center}
+.ws .branch-node>div>button:first-child{width:24px;flex:none;text-align:center;padding:3px}
+.ws .branch-node>section{margin-left:10px;padding-left:4px;border-left:1px solid #333841}
+.ws .ws-hero{padding:12px;background:linear-gradient(115deg,#191d23,#101216);border:1px solid var(--line);border-radius:8px}
+.ws .ws-hero small{font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.ws-actions{margin-top:10px}
+.ws .ws-hero .ws-art{width:clamp(100px,11vw,190px)}
+.ws table .genre-edit{width:96px;font-size:12px;padding:3px 6px}
+.ws table .genre-edit:focus{outline:2px solid var(--gold)}
+.ws .ws-body[hidden]{display:none}
+.ws-body .article{max-width:76ch;font-size:15px;line-height:1.55}
+.ws-body .article>img{display:none}
+.sources a{color:#ffd27f;text-decoration:underline}
+.sources details{padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#191c22}
+.sources .candidate{background:#101216}
+.sources summary{font-weight:600;line-height:1.5}
+.sources .wiki-hit{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
+.wiki-hit button{flex:none}
+.ws .warning{color:#ffb6a1}
+@media(max-width:850px){.ws .ws-hero{gap:8px;padding:8px}.ws .ws-hero .ws-art{width:76px}.sources .wiki-hit{flex-wrap:wrap}}

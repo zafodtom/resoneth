@@ -68,11 +68,13 @@ class StudioTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             Store(self.path)
 
-    def app(self):
+    def app(self, *, musicbrainz=True):
         app = create_app(self.path,self.music)
         self.store = app.state.store
         client = TestClient(app,headers=HEADERS)
         self.addCleanup(client.close)
+        if musicbrainz:
+            self.assertEqual(client.put('/api/v1/discovery/providers/MusicBrainz/enabled',json={'enabled':True}).status_code,200)
         return client
 
     def index(self,read=None,full=False,state='running'):
@@ -823,7 +825,7 @@ class StudioTests(unittest.TestCase):
         route=root+'providers/iTunes/enabled'
         self.assertEqual(client.put(route,json={'enabled':'false'}).status_code,422)
         self.assertEqual(client.put(route,json={'enabled':True,'token':'sample'}).status_code,422)
-        self.assertEqual(client.put(root+'providers/MusicBrainz/enabled',json={'enabled':False}).status_code,422)
+        self.assertEqual(client.put(root+'providers/MusicBrainz/enabled',json={'enabled':False}).status_code,200)
         self.assertEqual(client.put(route,json={'enabled':False}).status_code,200)
         with patch('core.metadata_adapters.request_json') as send:
             self.assertEqual(client.post(root+'providers/iTunes/test',json={}).json()['state'],'disabled')
@@ -1157,3 +1159,30 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(c.post(confirm+'456',json={}).status_code,409)
         links = self.store.all('SELECT external_id,state FROM external_links')
         self.assertEqual([dict(x) for x in links],[dict(external_id='123',state='manual')])
+
+
+    def test_optional_musicbrainz_starts_disabled_and_preserves_links(self):
+        from core.metadata_adapters import configured_manager
+        client=self.app(musicbrainz=False)
+        endpoint='/api/v1/discovery/providers/MusicBrainz'
+        self.assertNotIn('MusicBrainz',configured_manager(self.store).adapters)
+        self.store.execute("INSERT INTO external_links VALUES('album','local','MusicBrainz','123','manual',1)")
+        with patch('core.metadata_adapters.request_json') as send:
+            self.assertEqual(client.post(endpoint+'/test',json={}).json()['state'],'disabled')
+            self.assertEqual(client.post('/api/v1/info/t/album/search',json={}).status_code,409)
+            self.assertEqual(client.post('/api/v1/discovery/recheck',json={}).status_code,409)
+            send.assert_not_called()
+        for enabled in (True,False):
+            self.assertEqual(client.put(endpoint+'/enabled',json={'enabled':enabled}).status_code,200)
+            self.assertEqual('MusicBrainz' in configured_manager(self.store).adapters,enabled)
+        self.assertTrue(self.store.one("SELECT 1 FROM external_links WHERE provider='MusicBrainz'"))
+
+    def test_suggest_without_mb_does_not_wait_on_no_matches(self):
+        from core.discovery import identify
+        from core.metadata_manager import MetadataManager,Result
+        client,_,_=self.discovery_fixture()
+        release=self.store.one('SELECT id FROM releases')['id']
+        manager=MetadataManager({'iTunes':lambda *_:Result('missing')},{'iTunes':20})
+        with patch('core.providers.search') as mb:
+            self.assertEqual(identify(self.store,release,False,manager),'skipped')
+            mb.assert_not_called()

@@ -1,5 +1,11 @@
 # Resoneth – koncepce nové generace rozhraní S01–S09
 
+## Aktuální revize 2026-12-23 · alpha.8
+
+Schválená první implementace GUI-01 až GUI-13 má přednost před staršími pokyny k čekání na návrh níže. Hlavním objektem je album. Strom vede z interpreta přímo přes album na skladby, samostatná větev vydání odpadá. Volbu edice ukázat jen u více verzí. ID alba a vydání zůstávají oddělená. Běžnou práci soustředit do Studia, provozní výpisy do Systému. Získat údaje má v jednom kroku načíst známé vazby a hledat chybějící. Potvrzení identity vyžaduje výběr uživatele. Nepřebírat automaticky cizí údaje do ručních hodnot.
+
+Approved Studio preview supersedes the earlier design hold. Album-first navigation, one-action lookup and separate diagnostics. E01–E06 beyond this preview remain proposals. See the acceptance record for actual scope.
+
 **Datum rozhodnutí:** 2026-12-22 · **Stav:** schválený směr návrhu. Dne 2026-12-23 schválena základní kostra S01 a S02.  
 **Rozsah:** webové rozhraní Core, zejména Studio. Žádná rezervovaná verze ani termín.  
 **Zdroj:** projektová diskuse vlastníka o novém Studiu, schválené makety S01 rev. 2 a S02; navazuje na rozhodnutí o Player/Library/Studio a realizovanou první vlnu alpha.6.  

@@ -203,7 +203,11 @@ def studio_router(store):
                 FROM ranked WHERE artist<>'' GROUP BY artist"""
         elif view in ('albums','releases'):
             group = 'a.id' if view=='albums' else 'r.id'
-            extra = '' if view=='albums' else """,r.folder,
+            extra = """,CASE WHEN count(DISTINCT nullif(c.year,''))=1 THEN max(c.year) END year""" if view=='albums' else """,r.folder,
+                CASE WHEN count(DISTINCT t.codec)=1 THEN max(t.codec) END codec,
+                CASE WHEN count(DISTINCT t.bits)=1 THEN max(t.bits) END bits,
+                CASE WHEN count(DISTINCT t.sample_rate)=1 THEN max(t.sample_rate) END sample_rate,
+                CASE WHEN count(DISTINCT nullif(t.genre,''))=1 THEN max(t.genre) END genre,
                 CASE WHEN count(DISTINCT nullif(c.year,''))=1 THEN max(c.year) END year,
                 CASE WHEN count(DISTINCT nullif(c.edition,''))=1 THEN max(c.edition) END edition,
                 count(DISTINCT nullif(c.year,''))>1 OR count(DISTINCT nullif(c.edition,''))>1 tag_conflict,

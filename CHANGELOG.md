@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.0-alpha.8 · Studio Preview / dev
+- Osm sekcí, samostatné Studio, strom interpreta, detail alba s preferovaným vydáním, editace žánru přímo v tabulce, oddělené poznámky, encyklopedie a získávání údajů.
+- One-action lookup for confirmed and missing links, independent candidate confirmation and opt-in MusicBrainz. Preserves stored identities, read-only media, protocol 1 and schema 5. NAS acceptance pending.
+
 ## 0.9.0-alpha.7 · development
 - Studio → Editor knihovny přidává pracovní plochu S01/S02, prohlížení po větvích, diskografii interpreta, základní editaci skladeb a přístup k externím údajům.
 - The new Studio workspace uses existing catalog and revision-checked editing APIs. The original dashboard, Library, Player and media files are unchanged.

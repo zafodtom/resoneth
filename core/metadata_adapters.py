@@ -353,6 +353,9 @@ def configured_manager(store=None):
     rates={name:30 for name in adapters}
     rates['iTunes']=20
     manager=MetadataManager(adapters,rates,parallel_search=True)
+    # Absence of an explicit preference means opt-out, including upgraded stores.
+    if store is None or not store.one("SELECT 1 FROM settings WHERE key='provider-disabled:MusicBrainz' AND value='0'"):
+        manager.adapters.pop('MusicBrainz',None)
     if store is not None:
         for name in ('Discogs','TheAudioDB','iTunes'):
             if store.one("SELECT 1 FROM settings WHERE key=? AND value='1'",('provider-disabled:'+name,)):
