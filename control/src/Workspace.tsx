@@ -16,7 +16,7 @@ type Item=Row&{kind:Kind};
 type Place={root:Root;path:Item[];q:string;letter:string;offset:number;sort:string;desc:boolean;focus:string};
 type Page={items:Row[];total:number};
 type Props={entry?:Context;overview:{artists:number;albums:number;releases:number;tracks:number}|null;index:string;revision:number;update:()=>void;
-  leave:(to:"home"|"jobs"|"discovery"|"manage"|"genres"|"history"|"playlists"|"system")=>void};
+  leave:(to:"home"|"manage"|"genres"|"tracks")=>void};
 const start=(root:Root,path:Item[]=[]):Place=>({root,path,q:"",letter:"",offset:0,sort:"",desc:false,focus:""});
 const limit=50;
 const count=(n:number)=>n.toLocaleString("cs-CZ");
@@ -262,6 +262,7 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
     <div className="ws-bar ws-mainbar">
       <button onClick={()=>navigate("home")}><Icon name="left"/>Přehled</button>
       <strong>Studio <span> / Editor knihovny</span></strong>
+      <button onClick={()=>navigate("tracks")}>Tabulkový editor</button>
       <button onClick={()=>navigate("manage")}>Kontrola knihovny</button>
     </div>
     <aside className="ws-tree" aria-label="Strom knihovny">

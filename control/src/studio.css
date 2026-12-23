@@ -199,3 +199,4 @@ progress{accent-color:var(--gold)}
 .task-grid .icon{display:block;color:var(--gold);margin-bottom:14px}
 .studio .s-tools :is(button,input:not([type=checkbox]),select),.studio aside>button:not(:has(.list-cover)){min-height:33px;padding:6px 9px}
 @media(max-width:850px){.studio-main .playlist-shell{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.playlist-shell aside{flex-direction:row;align-items:center;overflow:auto}.playlist-shell aside>*{flex:none}}
+.studio-main .area-overview{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
