@@ -1,3 +1,4 @@
+import {confirmAction} from "./confirm";
 import {useEffect,useState} from "react";
 import {api} from "./api";
 import {Article} from "./Article";
@@ -39,7 +40,7 @@ export function ProviderCandidates({release,onConfirmed,subject,request=0,artist
   async function act(action:"compare"|"reject"|"confirm",s:SourceResult,c:Candidate){
     const id=c.external_id||c.mbid;
     if(!id)return;
-    if(action==="confirm"&&c.confidence==="conflict"&&!window.confirm("Kandidát obsahuje zásadní rozpory. Přesto potvrdit ID?"))return;
+    if(action==="confirm"&&c.confidence==="conflict"&&!await confirmAction("Kandidát "+c.name+" ("+s.provider+" · "+id+") obsahuje zásadní rozpory. "+(c.detail||"")+" Přesto potvrdit ID?"))return;
     setBusy(true);setError("");
     try{
       const path=action==="compare"?[release,s.provider,id]:[release,kind,s.provider,id];
@@ -257,7 +258,7 @@ export function Discovery({mode:area="both"}:{mode?:"settings"|"batch"|"both"}){
           <select aria-label="Režim obohacování" value={mode} onChange={e=>setMode(e.target.value)}>
             <option value="incremental">Inkrementální</option><option value="missing">Pouze chybějící</option><option value="retry">Opakovat chyby a nenalezené</option><option value="expired">Obnovit po platnosti</option><option value="refresh">Úplná obnova externích údajů</option>
           </select>
-          <button disabled={busy} onClick={()=>{if(mode!=="refresh"||window.confirm("Obnovit všechny externí články a obrázky?"))void change("enrich?mode="+mode+"&scope="+scope);}}>Spustit obohacování</button>
+          <button disabled={busy} onClick={async()=>{if(mode!=="refresh"||await confirmAction("Obnovit všechny externí články a obrázky?"))void change("enrich?mode="+mode+"&scope="+scope);}}>Spustit obohacování</button>
           {job.state==="paused"&&<button disabled={busy} onClick={()=>change("resume")}>Pokračovat v původním režimu</button>}</>}
         <button onClick={()=>refresh(x=>x+1)}>Obnovit seznam</button>
       </div>

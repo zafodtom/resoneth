@@ -1,3 +1,4 @@
+import time
 import sqlite3
 import tempfile
 import unittest
@@ -1002,10 +1003,10 @@ class StudioTests(unittest.TestCase):
             endpoint=url+'album/external'
             def preview():
                 with patch('core.metadata_manager.MetadataManager.independent',return_value=[
-                        ('Discogs',Result('ready',dict(date='2004',name='Record',biography='Private')))]):
+                        ('Discogs',Result('ready',dict(date='2004',name='Record',genres='Rock',styles='Folk',biography='Private')))]):
                     return client.post(endpoint,json={}).json()['sources'][0]
             a,b=preview(),preview()
-            self.assertEqual(a['eligible'],['date','name'])
+            self.assertEqual(a['eligible'],['date','genres','name','styles'])
             self.assertFalse(client.get(url+'album').json()['cached_fields'])
             def select(row,field):
                 return client.post(endpoint+'/select',json={'token':row['token'],'fields':[field]}).status_code
@@ -1013,9 +1014,13 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(select(a,'date'),200)
             self.assertEqual(select(a,'date'),409)
             self.assertEqual(select(b,'name'),409)
-            rows=client.get(url+'album').json()['cached_fields']
+            rows=client.get(url+'album').json()['selected_fields']
             self.assertEqual([(r['field'],r['value']) for r in rows],[('date','2004')])
-            self.assertLessEqual(rows[0]['expires']-rows[0]['updated'],21600)
+            self.assertEqual(rows[0]['external_id'],'123')
+            self.assertEqual(select(preview(),'genres'),200)
+            self.assertEqual(select(preview(),'styles'),200)
+            with patch('time.time',return_value=time.time()+86400):
+                self.assertEqual([x['value'] for x in client.get(url+'album').json()['selected_fields']],['2004','Rock','Folk'])
             stale=preview()
             self.store.execute("DELETE FROM external_links WHERE provider='Discogs'")
             self.assertEqual(select(stale,'date'),409)

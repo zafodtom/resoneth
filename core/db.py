@@ -81,6 +81,11 @@ class Store:
             if version > 5:
                 raise RuntimeError("Database is newer than this Core")
             migrate(c, self.path, SCHEMA, version)
+            # Additive extension to v5. Never promote unconfirmed cache entries.
+            c.execute("""CREATE TABLE IF NOT EXISTS selected_facts(
+                kind TEXT NOT NULL, entity TEXT NOT NULL, provider TEXT NOT NULL,
+                external_id TEXT NOT NULL, field TEXT NOT NULL, value TEXT NOT NULL,
+                updated REAL NOT NULL, PRIMARY KEY(kind,entity,provider,field))""")
             c.execute("DELETE FROM articles WHERE source='pending'")
             c.execute("UPDATE jobs SET state='interrupted',ended=? WHERE state IN ('running','cancelling')", (time.time(),))
 

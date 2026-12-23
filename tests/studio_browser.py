@@ -336,7 +336,6 @@ def main(root):
             detail.get_by_text("Propojit s MusicBrainz",exact=True).click()
             detail.get_by_role("button",name="Vyhledat podle knihovny").click()
             detail.get_by_role("button",name="Fixture recording").wait_for()
-            detail.get_by_text("Ruční údaje a poznámky",exact=True).click()
             detail.get_by_label("Osobní poznámky").fill("Offline fixture")
             detail.get_by_role("button",name="Uložit ruční údaje").click()
             detail.get_by_text("Uloženo",exact=True).first.wait_for()
@@ -382,19 +381,17 @@ def main(root):
             assert modal.get_by_label('Vyhledávací dotaz').input_value()=='Album 98'
             modal.get_by_role('button',name='Ruční zápis').click()
             modal.get_by_label("Historie",exact=True).fill("Private fixture")
-            modal.get_by_role("button",name="Zkontrolovat výběr (1)").click()
             modal.get_by_role("button",name="Uložit 1 změn").wait_for()
             modal.get_by_role("button",name="Zavřít").click()
             assert not app.state.store.one("SELECT 1 FROM articles WHERE data LIKE '%Private fixture%'")
             center.get_by_role("button",name="Získat údaje",exact=True).click()
-            modal.get_by_role("button",name="Další zdroje").click()
             buttons=center.get_by_role("button",name="Potvrdit ID",exact=True)
             center.get_by_text("Edition fixture",exact=True).wait_for()
             modal.locator(".source-list summary").filter(has_text="Discogs").first.click()
             buttons.first.click()
             center.get_by_text("Discogs · Propojeno",exact=True).wait_for()
             modal.locator(".source-list summary").filter(has_text="iTunes").first.click()
-            assert buttons.count()==1 and len(calls)==1
+            assert buttons.count()==1 and len(calls)==2
             assert modal.locator('.candidate').count()==2
             page.keyboard.press('Escape')
             modal.wait_for(state='detached')

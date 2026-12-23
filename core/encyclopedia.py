@@ -250,7 +250,9 @@ def router(store,music,manager=None):
     def version(c,kind,entity):
         return tuple(tuple(r) for r in c.execute("""SELECT source,language,updated FROM articles
             WHERE kind=? AND entity=? UNION ALL SELECT provider,field,updated FROM external_fields
-            WHERE kind=? AND entity=? AND provider='Discogs' ORDER BY 1,2,3""",(kind,entity,kind,entity)))
+            WHERE kind=? AND entity=? AND provider='Discogs'
+            UNION ALL SELECT provider,field,updated FROM selected_facts
+            WHERE kind=? AND entity=? ORDER BY 1,2,3""",(kind,entity)*3))
 
     @api.post('/{track}/{kind}/external/select')
     def select_fields(track:str,kind:Literal['album','release'],body:CacheSelection):
@@ -269,10 +271,10 @@ def router(store,music,manager=None):
             if not current or current[0]!=entity or not linked or version(c,kind,entity)!=stamp or 'Discogs' not in manager.adapters:
                 raise HTTPException(409,'Údaje se změnily. Obnovte náhled.')
             for field in set(body.fields):
-                record_field(c,kind,entity,'Discogs',field,'ready')
-                c.execute("""UPDATE external_fields SET value=?,expires=? WHERE kind=? AND entity=?
-                    AND provider='Discogs' AND field=? AND language='und'""",
-                    (facts[field],expires-300+21600,kind,entity,field))
+                c.execute("""INSERT INTO selected_facts VALUES(?,?,'Discogs',?,?,?,?)
+                    ON CONFLICT(kind,entity,provider,field) DO UPDATE SET
+                    external_id=excluded.external_id,value=excluded.value,updated=excluded.updated""",
+                    (kind,entity,link,field,facts[field],time.time()))
         return {'ok':True}
 
     @api.post('/{track}/{kind}/external')
@@ -318,7 +320,7 @@ def router(store,music,manager=None):
                 entry['data']=result.value
                 if provider=='Discogs' and kind in ('album','release'):
                     facts={k:v[:12000] for k,v in result.value.items()
-                           if k in CACHEABLE_DISCOGS and isinstance(v,str) and v.strip()}
+                           if k in (CACHEABLE_DISCOGS | {'genres','styles'}) and isinstance(v,str) and v.strip()}
                     if facts:
                         now=time.time()
                         token=secrets.token_urlsafe(24)
@@ -389,9 +391,11 @@ def router(store,music,manager=None):
         external_ids=store.all("""SELECT provider,external_id,state FROM external_links
             WHERE kind=? AND entity=? AND state IN ('manual','automatic') AND provider IN ('Discogs','TheAudioDB','iTunes','Wikidata','MusicBrainz')
             ORDER BY provider""",(kind,entity))
+        selected=store.all("""SELECT provider,external_id,field,value,updated FROM selected_facts
+            WHERE kind=? AND entity=? ORDER BY field""",(kind,entity))
         cached_fields=store.all("SELECT provider,field,value,updated,expires FROM external_fields WHERE kind=? AND entity=? AND provider='Discogs' AND state='ready' AND value IS NOT NULL AND expires>? ORDER BY field",(kind,entity,time.time()))
         identity_row=store.one('SELECT release_id FROM identities WHERE track_id=?',(track.removeprefix('credit-'),))
-        return dict(release_id=identity_row['release_id'] if identity_row else None,musicbrainz='MusicBrainz' in manager.adapters,cached_fields=cached_fields,rows=rows,local=local,candidates=allowed(kind,entity,json.loads(candidates['value'])) if candidates else [],automatic=False,provenance=provenance,credit=json.loads(credit['value']) if credit else None,
+        return dict(release_id=identity_row['release_id'] if identity_row else None,musicbrainz='MusicBrainz' in manager.adapters,selected_fields=selected,cached_fields=cached_fields,rows=rows,local=local,candidates=allowed(kind,entity,json.loads(candidates['value'])) if candidates else [],automatic=False,provenance=provenance,credit=json.loads(credit['value']) if credit else None,
                     external_ids=external_ids,lyrics=local_lyrics(music,path) if kind=='track' else None)
 
     @api.put('/{track}/{kind}')
