@@ -149,3 +149,7 @@ Vývoj na dev po 313115e. Odhad implementace před CI podle jednotlivých oblast
 #### EXT-01–09 · provozní nastavení a vyhodnocení / service controls and evidence
 
 [Service setup](EXTERNAL_SERVICES.md) records provider-specific limits, source references and retention boundaries. [Acceptance](ACCEPTANCE_0.7-0.9.md) maps the 14 practical checks to existing evidence and open tests. Optional service settings persist in SQLite. Credentials remain server-side. The coverage API separates link counts from per-field states. Confirmed-ID text requests run concurrently. Artist discography previews use a bounded, ordered fallback and discard results after identity changes. The UI concept remains a separate approved direction. Live credentials, physical playback and NAS-scale verification remain open.
+
+
+## 2026-12-23 — Alpha.9 Unified Experience
+Owner approved [V01–V11 and E00–E06](UI_ALPHA9_V01-V11.md) as the next web GUI implementation scope. This supersedes conflicting earlier UI stage proposals. Alpha.8 remains the implementation baseline; alpha.9 is not implemented or accepted. Preserve current History/statistics and themes; smart playlists, intelligent/AI selection and infrastructure expansion deferred. No deployment, merge or release authorized. All new AC-V checks pending.
