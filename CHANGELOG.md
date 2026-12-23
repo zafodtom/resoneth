@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0-alpha.9 · Unified Experience / dev
+- Unified web navigation, overview player cards, target selection, library and Studio workspace.
+- Playlist management, queue saving, direct catalog/history append and revision-checked ordering.
+- Separate library tools, system settings and communication diagnostics; improved filtering and request-state handling.
+- Czech UI; existing themes and history retained. Checks #375 and #376 passed; owner acceptance and remaining targeted regressions pending. No deployment or release.
+
 ## 0.9.0-alpha.8 · Studio Preview / dev
 - Osm sekcí, samostatné Studio, strom interpreta, detail alba s preferovaným vydáním, bezpečná úprava celého alba s jedinou edicí (do 200 skladeb), editace žánru přímo v tabulce, oddělené poznámky, encyklopedie a získávání údajů.
 - One-action lookup for confirmed and missing links, independent candidate confirmation and opt-in MusicBrainz. Preserves stored identities, read-only media, protocol 1 and schema 5. NAS acceptance pending.
