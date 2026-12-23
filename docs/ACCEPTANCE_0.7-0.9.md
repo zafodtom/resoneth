@@ -179,3 +179,7 @@ U každého bodu zapiš OK, CHYBA nebo NEOVĚŘENO, zařízení, verzi a krátk�
 - SYS-01 až SYS-04 pokrývají ruční kontrolu vydání, souhrn, místní zálohu a statistiky. Verze Control odpovídá balíčku Core. Ověř po obnovení prohlížeče. Statistiky používají aktuální metadata a UTC, nejvýše 100 skupin. Záloha není vzdálené administrační rozhraní. Neprovádí instalace ani obnovu přes běžící databázi.
 
 **Release gate.** Keep dev. Resolve acceptance failures and explicitly review limitations and deferred tests with the owner. Reconcile component versions, update CHANGELOG, verify both workflows on the exact candidate and obtain release approval before main, stable tags or publication. Earlier 0.6 acceptance does not verify this build.
+
+
+## 2026-12-23 — Alpha.9 Unified Experience
+Owner approved [V01–V11 and E00–E06](UI_ALPHA9_V01-V11.md) as the next web GUI implementation scope. This supersedes conflicting earlier UI stage proposals. Alpha.8 remains the implementation baseline; alpha.9 is not implemented or accepted. Preserve current History/statistics and themes; smart playlists, intelligent/AI selection and infrastructure expansion deferred. No deployment, merge or release authorized. All new AC-V checks pending.
