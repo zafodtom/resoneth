@@ -35,7 +35,7 @@ export function Playlists({lists,run,busy,refresh,error,queue,favorites}:Props){
       <button onClick={favorites}><Icon name="like"/> Oblíbené</button>
       {lists.filter(l=>fold(l.name).includes(fold(q))).map(l=><button key={l.id} aria-current={list?.id===l.id?"page":undefined} onClick={()=>{warn("");select(l.id);}}>
         <span className="list-cover">{l.covers?l.covers.split(",").map((t,i)=><img key={i} loading="lazy" src={"/api/v1/tracks/"+t+"/artwork"} alt="" onError={e=>e.currentTarget.hidden=true}/>):<Icon name="rows"/>}</span>
-        <span>{l.name}<small>{l.n} skladeb</small></span></button>)}
+        <span><span>{l.name}</span><small>{l.n} skladeb</small></span></button>)}
     </aside>
     <div className="s-content">
       {(error||failure)&&!edit&&<p role="alert">{error||failure}</p>}
