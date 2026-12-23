@@ -185,3 +185,7 @@ Scope limited to the Studio foundation. No deployment, identity merges, media wr
 Schválená implementace první funkční verze podle revize [S01–S09](docs/UI_NEXT_S01-S09.md). Vlastník má zpravidla jednu edici, proto se naviguje přes album. Získání údajů má vyžadovat jednu akci a diagnostika má vlastní stránku. Původní omezení na kostru S01/S02 je historické.
 
 One album by default, separate stored release identity, direct lookup and explicit confirmation. No deployment or merge approval.
+
+
+## 2026-12-23 — Alpha.9 Unified Experience
+Owner approved [V01–V11 and E00–E06](docs/UI_ALPHA9_V01-V11.md) as the next web GUI implementation scope. This supersedes conflicting earlier UI stage proposals. Alpha.8 remains the implementation baseline; alpha.9 is not implemented or accepted. Preserve current History/statistics and themes; smart playlists, intelligent/AI selection and infrastructure expansion deferred. No deployment, merge or release authorized. All new AC-V checks pending.
