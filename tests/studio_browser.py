@@ -33,7 +33,7 @@ def check(page):
         assert nav.evaluate('el => el.getBoundingClientRect().right <= innerWidth')
     page.set_viewport_size(original)
     assert page.locator('.s-dashboard-summary').count()==2
-    assert page.locator('.s-stats button').count()==8
+    assert page.locator('.s-stats button').count()==6
     assert page.locator('.s-dashboard-summary .s-tools').first.evaluate('el => parseFloat(getComputedStyle(el).gap)>0')
     assert page.locator('.area-overview aside').count()==0
     nav.get_by_role('link',name='Playlisty',exact=True).click()
@@ -170,15 +170,19 @@ def check(page):
     expect(page.get_by_role('heading',name='Tip na album')).to_be_visible()
     page.locator('.s-album-tip .s-cover').wait_for()
     assert page.locator('.s-album-tip .s-cover').evaluate('el => el.getBoundingClientRect().width <= 77')
-    page.wait_for_function("document.querySelectorAll('.s-stats button').length===8")
+    page.wait_for_function("document.querySelectorAll('.s-stats button').length===6")
     # Wait for an actual 30-second overview polling response, not a short sleep.
     with page.expect_response('**/api/v1/studio/overview',timeout=40000):
         page.wait_for_timeout(31000)
-    assert len(tips)==1
+    assert len(tips)==0
+    previous_tip=page.locator('.s-tip-title').inner_text()
     page.get_by_role('link',name='Přehrávač',exact=True).click()
+    page.get_by_role('link',name='Přehled',exact=True).click()
+    assert page.locator('.s-tip-title').inner_text()==previous_tip
+    assert not tips
     with page.expect_response('**/api/v1/studio/album-tip'):
-        page.get_by_role('link',name='Přehled',exact=True).click()
-    assert len(tips)==2
+        hit('Další tip')
+    assert len(tips)==1
     page.unroute('**/api/v1/studio/album-tip')
     nav.get_by_role('link',name='Nástroje',exact=True).click()
     tab('Žánry')
@@ -219,8 +223,9 @@ def check(page):
     page.get_by_text('Zdroj hudby není dostupný.',exact=True).wait_for()
     page.locator('input[type=checkbox]:checked').wait_for()
     nav.get_by_role('link',name='Systém',exact=True).click()
-    tab('Zařízení')
     page.get_by_text('SQLite v5',exact=False).wait_for()
+    tab('Zařízení')
+    assert not page.locator('.ambient-options').count()
     hit('Vytvořit párovací kód')
     page.locator('.pair-code').wait_for()
     tab("Systém")
@@ -266,6 +271,8 @@ def main(root):
     c.executemany("INSERT INTO jobs(id,state,message,started,ended) VALUES(?,?,?,?,?)", [('legacy2','completed','Catalog entries retained; no files modified',-3,-2),('legacy3','failed','Scan interrupted or music root unavailable; existing catalog retained',-5,-4)])
     c.commit()
     c.close()
+    import os
+    os.environ['RESONETH_TOUCH_PLAYERS']='save-fixture'
     app = create_app(path,root,Path.cwd()/'control/dist')
     app.state.metadata_manager.set_enabled(app.state.store,"MusicBrainz",True)
     server = uvicorn.Server(uvicorn.Config(app,log_level='warning'))
@@ -360,10 +367,20 @@ def main(root):
             center.get_by_role("button",name="Získat údaje",exact=True).click()
             modal=center.get_by_role('dialog',name='Získat údaje')
             assert modal.get_by_label('Vyhledávací dotaz').input_value()=='Album 98'
+            modal.get_by_role('button',name='Ruční zápis').click()
+            modal.get_by_label("Historie",exact=True).fill("Private fixture")
+            modal.get_by_role("button",name="Zkontrolovat výběr (1)").click()
+            modal.get_by_role("button",name="Uložit 1 změn").wait_for()
+            modal.get_by_role("button",name="Zavřít").click()
+            assert not app.state.store.one("SELECT 1 FROM articles WHERE data LIKE '%Private fixture%'")
+            center.get_by_role("button",name="Získat údaje",exact=True).click()
+            modal.get_by_role("button",name="Další zdroje").click()
             buttons=center.get_by_role("button",name="Potvrdit ID",exact=True)
             center.get_by_text("Edition fixture",exact=True).wait_for()
+            modal.locator(".source-list summary").filter(has_text="Discogs").first.click()
             buttons.first.click()
             center.get_by_text("Discogs · Propojeno",exact=True).wait_for()
+            modal.locator(".source-list summary").filter(has_text="iTunes").first.click()
             assert buttons.count()==1 and len(calls)==1
             assert modal.locator('.candidate').count()==2
             page.keyboard.press('Escape')
@@ -469,6 +486,23 @@ def main(root):
             page.goto(f'http://127.0.0.1:{sock.getsockname()[1]}/?player=save-fixture')
             page.get_by_label("Cílový přehrávač",exact=True).select_option("target")
             move=page.get_by_role("button",name="Přesunout",exact=True)
+            seeks=[]
+            page.route("**/info/*/track",lambda r:r.fulfill(json={"rows":[
+                {"language":"cs","data":{"translation":"Volný překlad"}},
+                {"language":"en","data":{"lyrics":"[00:00]First line\n[00:04]Second line\n[00:10]Third line\n[01:10]Final line"}}]}))
+            def seek(route):
+                seeks.append(route.request.post_data_json)
+                route.fulfill(json={"ok":True})
+            page.route("**/players/save-fixture/transport",seek)
+            page.get_by_role("button",name="Text",exact=True).click()
+            page.get_by_text("Final line",exact=True).wait_for()
+            page.get_by_label("Zobrazení textu").select_option("both")
+            assert page.get_by_text("Volný překlad").get_attribute("aria-current") is None
+            page.get_by_role("button",name="Pozastavit sledování").click()
+            page.get_by_role("button",name="Zpět na aktuální řádek").click()
+            page.get_by_text("Second line",exact=True).click()
+            page.wait_for_timeout(150)
+            assert seeks==[{"action":"seek","position":4}],seeks
             questions=[]
             def unexpected(dialog):
                 questions.append(dialog.message)

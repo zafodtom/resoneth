@@ -30,7 +30,7 @@ export function Communication(){
   const {value,error,accept}=usePolling(useCallback(()=>api<Entry[]>("/system/communication"),[]),3000,[],revision);
   const rows=frozen??value;
   const services=Array.from(new Set(["MusicBrainz","Discogs","TheAudioDB","iTunes","Wikidata","Wikipedia","Commons","Cover Art Archive","LRCLIB","GitHub","Core",...rows.map(e=>e.service)]));
-  const failed=(e:Entry)=>!["OK","Přesměrování"].includes(e.outcome);
+  const failed=(e:Entry)=>e.status!==404&&!["OK","Přesměrování"].includes(e.outcome);
   const visible=rows.filter(e=>(!service||e.service===service)&&(!errors||failed(e))&&[e.service,e.operation,e.status,e.outcome].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   return <>
     <p className="muted">Posledních 250 událostí; Core uchovává nejvýše 1 000 záznamů i po restartu. Obnova po 3 s. Bez názvů skladeb, adres a obsahu odpovědí. Kontrola sama neposílá žádné dotazy poskytovatelům.</p>
@@ -41,8 +41,8 @@ export function Communication(){
       return <button key={s} aria-pressed={service===s} onClick={()=>choose(service===s?"":s)}><b>{s}</b>
         <small>{group.length} událostí · {group.filter(failed).length} potíží</small>
         {remaining>0&&<small>Další pokus nejdříve za {remaining} s</small>}
-        <small>{last?last.outcome:"Bez záznamů"}</small>
-        {ok&&<small>Úspěch · {time(ok.at)}</small>}{bad&&<small className="warning">{time(bad.at)} · {bad.status} {bad.outcome}</small>}</button>;
+        <small>{last?"Poslední odpověď · "+(last.status===404?"Obsah nenalezen":last.status===503?"Služba nedostupná":last.outcome):"Bez záznamů"}</small>
+        {ok&&<small>Úspěch · {time(ok.at)}</small>}{bad&&<small className={bad===last?"warning":"muted"}>{bad===last?"Chyba":"Dřívější chyba"} · {time(bad.at)} · {bad.status} {bad.outcome}</small>}</button>;
     })}</div>
     <div className="s-tools"><select value={service} aria-label="Služba" onChange={e=>choose(e.target.value)}><option value="">Všechny služby</option>{services.map(s=><option key={s}>{s}</option>)}</select>
       <label><input type="checkbox" checked={errors} onChange={e=>filter(e.target.checked)}/> Jen potíže</label>

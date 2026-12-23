@@ -115,26 +115,46 @@ function AlbumForm({album,summary,close,dirty,saved}:{album:Row;summary:Row;clos
 let lastPlace:Place|undefined;
 const positions=new Map<string,number>();
 
+function TreePages({url,revision,render,selected}:{url:string;revision:number;render:(row:Row,index:number)=>React.ReactNode;selected?:Row}){
+  const [offset,next]=useState(0);
+  const [items,set]=useState<Row[]>([]);
+  const marker=useRef<HTMLSpanElement>(null);
+  const page=useRead<Page>(url+"&limit="+limit+"&offset="+offset,revision);
+  useEffect(()=>{next(0);},[revision]);
+  useEffect(()=>{
+    if(!page.value)return;
+    const batch=page.value;
+    set(old=>[...old.slice(0,offset),...batch.items,...old.slice(offset+limit,batch.total)]);
+    if(!marker.current||!batch.items.length||offset+batch.items.length>=batch.total)return;
+    const observer=new IntersectionObserver(entries=>{
+      if(entries.some(e=>e.isIntersecting))next(offset+batch.items.length);
+    },{rootMargin:"120px"});
+    observer.observe(marker.current);
+    return ()=>observer.disconnect();
+  },[page.value,offset]);
+  return <>{selected&&!items.some(r=>r.id===selected.id)&&render(selected,0)}
+    {items.map(render)}
+    {page.error&&<p role="alert">{page.error}</p>}
+    <span ref={marker} style={{display:"block",height:1}}/></>;
+}
+
 function Branch({artist,album,root,path,revision,move}:{
   artist:Row;album?:Row;root:Root;path:Item[];revision:number;move:(place:Place)=>void
 }){
   const entry=album||artist;
-  const [expanded,toggle]=useState(false);
-  const [offset,page]=useState(0);
+  const [expanded,toggle]=useState(()=>path.some(r=>r.id===entry.id));
+  useEffect(()=>{if(path.some(r=>r.id===entry.id))toggle(true);},[path]);
   const params=new URLSearchParams(album?{view:"tracks",release:album.default_release||"",sort:"disc"}:{view:"albums",artist:artist.id,sort:"name"});
-  params.set("offset",String(offset));params.set("limit",String(limit));
-  const result=useRead<Page>(expanded?"/studio/catalog?"+params:"",revision);
   const target:Item[]=[{...artist,kind:"artist"}];
   if(album)target.push({...album,kind:"album"});
   return <div className="branch-node">
     <div><button aria-expanded={expanded} aria-label={"Rozbalit "+entry.name} onClick={()=>toggle(!expanded)}>{expanded?"⌄":"›"}</button>
       <button aria-current={path.at(-1)?.id===entry.id} onClick={()=>{toggle(true);move(start(root,target));}}>{entry.name}</button></div>
     {expanded&&<section>
-      {result.error&&<p role="alert">{result.error}</p>}
-      {offset>0&&<button onClick={()=>page(offset-limit)}>‹ Předchozí</button>}
-      {result.value?.items.map(r=>album?<button key={r.id} onClick={()=>move({...start(root,target),offset,focus:r.id})}>♪ {r.track} {r.name}</button>
-        :<Branch key={r.id} artist={artist} album={r} root={root} path={path} revision={revision} move={move}/>)}
-      {(result.value?.total||0)>offset+limit&&<button onClick={()=>page(offset+limit)}>Další ›</button>}
+      <TreePages url={"/studio/catalog?"+params} revision={revision}
+        selected={!album&&path[0]?.id===artist.id?path[1]:undefined}
+        render={(r,i)=>album?<button key={r.id} onClick={()=>move({...start(root,target),offset:Math.floor(i/limit)*limit,focus:r.id})}>♪ {r.track} {r.name}</button>
+        :<Branch key={r.id} artist={artist} album={r} root={root} path={path} revision={revision} move={move}/>}/>
     </section>}
   </div>;
 }
@@ -153,7 +173,7 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
   const [query,search]=useState(here.q),[narrow,panel]=useState(false);
   const [renaming,rename]=useState(false);
   const [request,fetchData]=useState(0),[articleVersion,refreshArticle]=useState(0);
-  const [treePage,setTreePage]=useState(0);
+
   const [treeSearch,setTreeSearch]=useState({q:"",letter:""});
   const [explicitRelease,chooseRelease]=useState("");
   const dirty=useRef(false);
@@ -172,8 +192,7 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
   const {root,path,offset,focus,letter}=here;
   const current=path.at(-1),kind=current?.kind;
   const treeFilter=path.length?treeSearch:{q:here.q,letter};
-  const treeURL=new URLSearchParams({view:"artists",...treeFilter,offset:String(treePage),limit:String(limit)});
-  const tree=useRead<Page>(root==="artists"?"/studio/catalog?"+treeURL:"",revision);
+  const treeURL="/studio/catalog?"+new URLSearchParams({view:"artists",...treeFilter});
   const releaseId=kind==="release"?current?.id:current?.default_release;
   const edition=useRead<Page>(releaseId&&kind==="album"?"/studio/catalog?view=releases&release="+encodeURIComponent(releaseId):"",revision).value?.items[0];
   const header=edition||current;
@@ -208,12 +227,12 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
     if(!allow())return;
     renew(n=>n+1);back(mode==="back"?past.slice(0,-1):[...past.slice(-49),here]);
     forward(mode==="back"?[...future,here]:mode==="forward"?future.slice(0,-1):[]);
-    if(!path.length&&root==="artists"){setTreeSearch({q:here.q,letter});setTreePage(offset);}
+    if(!path.length&&root==="artists"){setTreeSearch({q:here.q,letter});}
     rename(false);fetchData(0);chooseRelease("");set(next);search(next.q);pick([]);show("list");say("");panel(false);
   }
   function filter(change:Partial<Place>){
     if(!allow()){search(here.q);return;}
-    rename(false);if(!path.length)setTreePage(change.offset||0);set({...here,offset:0,focus:"",...change});pick([]);say("");
+    rename(false);set({...here,offset:0,focus:"",...change});pick([]);say("");
   }
   useEffect(()=>{
     if(query===here.q)return;
@@ -273,9 +292,8 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
         {(Object.keys(roots) as Root[]).filter(k=>k!=="releases").map(k=><div key={k}>
           <button className="ws-node" aria-expanded={root===k} onClick={()=>move(start(k))}><Icon name={root===k?"down":"right"}/>{roots[k]}<small>{overview&&k!=="genres"&&k!=="compilations"?count(overview[k]):""}</small></button>
           {root===k&&k==="artists"&&<div className="ws-branch">
-            {treePage>0&&<button onClick={()=>setTreePage(treePage-limit)}>‹ Předchozí</button>}
-            {tree.value?.items.map(r=><Branch key={r.id} artist={r} root={root} path={path} revision={revision} move={move}/>)}
-            {(tree.value?.total||0)>treePage+limit&&<button onClick={()=>setTreePage(treePage+limit)}>Další ›</button>}
+            <TreePages key={treeURL} url={treeURL} revision={revision} selected={path[0]} render={r=>
+              <Branch key={r.id} artist={r} root={root} path={path} revision={revision} move={move}/>}/>
           </div>}
           {root===k&&k!=="artists"&&<div className="ws-branch">{path.map((r,i)=><button key={r.kind+r.id} onClick={()=>move(start(root,path.slice(0,i+1)))}>⌄ {r.kind==="release"?title(r):r.name}</button>)}
             {listing&&rows.map(r=><button key={"item"+r.id} aria-current={focus===r.id?"true":undefined} onClick={()=>open(r)}>{tableTracks?"♪ ":"› "}{display(r)}</button>)}
@@ -366,6 +384,10 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
         {detail.value&&<TrackForm key={focus+":"+detailVersion} row={detail.value} dirty={v=>dirty.current=v} done={saved}/>}
         <Article track={focus} key={focus} reload={articleVersion} edit/>
       </>:<>{!current&&<><h2>{roots[root]}</h2><p>{data?.total??"—"} položek</p></>}
+        {current&&<><h2>{current.name}</h2><p>{[header?.artist,header?.year,header?.label,header?.catalog_number,header?.genre].filter(Boolean).join(" · ")}</p>
+          {kind==="artist"&&<p>{[bio.origin,bio.activity,bio.genres,bio.members].filter(Boolean).join(" · ")}</p>}
+          <p>{kind==="artist"?"Alba":"Skladby"} · {data?.total??"—"} {current.editions?" · Vydání "+current.editions:""}</p>
+          {kind!=="genre"&&<button disabled={!track} onClick={()=>getData()}>Získat údaje</button>}</>}
         <h3>Rychlé operace</h3>
         {current&&kind!=="genre"&&<button onClick={()=>selectTab("article")}>Encyklopedie</button>}
         {kind==="album"&&activeRelease&&<button onClick={()=>getData(true)}>Vyhledat konkrétní edici</button>}

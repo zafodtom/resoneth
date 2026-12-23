@@ -12,6 +12,15 @@ API = '/api/v1/studio/'
 HEADERS = {'X-Resoneth':'1'}
 
 class StudioTests(unittest.TestCase):
+    def test_structured_facts_keep_date_precision(self):
+        from core.selection import structured_facts
+        def claim(value):
+            return {'mainsnak':{'datavalue':{'value':value}}}
+        item={'claims':{'P569':[claim(dict(time='+1961-00-00T00:00:00Z',precision=9))],
+                        'P856':[claim('https://example.org')], 'P570':[dict(claim('unknown'),rank='deprecated')]}}
+        self.assertEqual(structured_facts(item,'artist'),dict(dates='1961',website='https://example.org'))
+        self.assertEqual(structured_facts(item,'album'),{})
+
     def test_selected_article_media_conflict_and_restore(self):
         from core.backup import snapshot,restore
         from core.selection import references
@@ -223,6 +232,24 @@ class StudioTests(unittest.TestCase):
         edit(6,'delete')
         self.assertEqual(c.get(url).status_code,404)
         self.assertEqual(self.store.queue('dev')['revision'],42)
+
+    def test_playlist_cover_copy_reset_and_conflict(self):
+        import base64,io
+        from PIL import Image
+        client=self.app()
+        buf=io.BytesIO()
+        Image.new('RGB',(16,16)).save(buf,'PNG')
+        base=API+'playlists'
+        url=base+'/'+client.post(base,json={'name':'Test','cover':base64.b64encode(buf.getvalue()).decode()}).json()['id']
+        raw=client.get(url+'/cover').content
+        self.assertTrue(raw.startswith(b'\xff\xd8'))
+        copy=client.put(url+'/batch',json=dict(action='copy',revision=0,name='Copy')).json()['id']
+        self.assertEqual(client.get(base+'/'+copy+'/cover').content,raw)
+        data=dict(action='details',revision=0,name='Test',cover='')
+        self.assertEqual(client.put(url+'/batch',json=data).status_code,200)
+        self.assertEqual(client.put(url+'/batch',json=data).status_code,409)
+        self.assertEqual(client.get(url+'/cover').status_code,404)
+        self.assertEqual(client.get(base+'/'+copy+'/cover').content,raw)
 
     def test_batch_playlist_and_multidisc(self):
         c=self.app()
@@ -1263,10 +1290,15 @@ class StudioTests(unittest.TestCase):
         with patch('core.encyclopedia.request',return_value=remote):
             first,second=[c.post(url+'release/match',json={'mbid':remote['id']}).json() for _ in range(2)]
         self.assertIn('Song 2',second['data']['listing'])
-        for preview,expected in [(first,1),(second,0)]:
+        for preview in (first,second):
             data=dict(mbid=remote['id'],confirm=preview['confirm'])
             self.assertEqual(c.request('DELETE',url+'release/match',json=data).status_code,200)
-            self.assertEqual(self.store.one("SELECT count(*) n FROM articles WHERE source='pending'")['n'],expected)
+            self.assertEqual(self.store.one("SELECT count(*) n FROM articles WHERE source='pending'")['n'],0)
+            self.assertEqual(c.post(url+'release/match',json=data).status_code,409)
+        with patch('core.encyclopedia.request',return_value=remote):
+            third=c.post(url+'release/match',json={'mbid':remote['id']}).json()
+        c.request('DELETE',url+'release/match',json=data)
+        self.assertEqual(c.post(url+'release/match',json=dict(mbid=remote['id'],confirm=third['confirm'])).status_code,200)
 
     def test_partial_article_survives_temporary_image_failure(self):
         from core.communication import Temporary

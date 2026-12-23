@@ -4,7 +4,8 @@ import json
 import re
 import sqlite3
 from typing import Literal
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Response
+from .management import normalize
 from pydantic import Field
 from .db import uid
 from .catalog import key
@@ -33,6 +34,7 @@ class Name(Model):
 
 class PlaylistDetails(Name):
     description: str = Field(default='',max_length=500)
+    cover: str | None = Field(default=None,max_length=5600000)
 
 class PlaylistBatch(Model):
     revision: int = Field(ge=0)
@@ -40,6 +42,7 @@ class PlaylistBatch(Model):
     ids: list[str] = Field(default_factory=list,max_length=100000)
     name: str = Field(default='',max_length=100)
     description: str = Field(default='',max_length=500)
+    cover: str | None = Field(default=None,max_length=5600000)
     device_id: str = ''
     queue_revision: int | None = Field(default=None,ge=0)
     duplicates: bool = False
@@ -279,25 +282,43 @@ def studio_router(store):
     @router.get('/playlists')
     def playlists():
         return store.all("""SELECT p.*,count(i.id) n,coalesce(s.value,'') description,
-            (SELECT group_concat(track_id) FROM (SELECT track_id FROM playlist_items
-             WHERE playlist_id=p.id ORDER BY position LIMIT 4)) covers
+            EXISTS(SELECT 1 FROM settings WHERE key='playlist-cover:'||p.id) custom_cover,
+            (SELECT group_concat(track_id) FROM (SELECT x.track_id FROM playlist_items x
+             JOIN catalog g ON g.track_id=x.track_id WHERE x.playlist_id=p.id
+             GROUP BY g.release_id ORDER BY min(x.position) LIMIT 4)) covers
             FROM playlists p LEFT JOIN settings s ON s.key='playlist-description:'||p.id LEFT JOIN playlist_items i
             ON p.id=i.playlist_id GROUP BY p.id ORDER BY sort_text(p.name),p.id""")
 
+    @router.get('/playlists/{id}/cover')
+    def cover(id:str):
+        row=store.one('SELECT value FROM settings WHERE key=?',('playlist-cover:'+id,))
+        if not row:
+            raise HTTPException(404,'Chybí vlastní obal.')
+        return Response(row['value'],media_type='image/jpeg',headers={'Cache-Control':'private, no-cache'})
+
+    def set_cover(c,id,image):
+        if image is not None:
+            c.execute('DELETE FROM settings WHERE key=?',('playlist-cover:'+id,))
+            if image:
+                c.execute('INSERT INTO settings VALUES(?,?)',('playlist-cover:'+id,image))
+
     @router.post('/playlists',status_code=201)
     def create(body:PlaylistDetails):
+        image=normalize(body.cover) if body.cover else None
         id = uid()
         if not body.name.strip():
             raise HTTPException(422,'Vyplňte název')
         with store.connect() as c:
             if not c.execute('INSERT OR IGNORE INTO playlists(id,name) VALUES(?,?)',(id,body.name.strip())).rowcount:
                 raise HTTPException(409,'Název již existuje')
+            set_cover(c,id,image)
             if body.description:
                 c.execute('INSERT INTO settings VALUES(?,?)',('playlist-description:'+id,body.description))
         return {'id':id}
 
     @router.put('/playlists/{id}/batch')
     def playlist_batch(id:str,body:PlaylistBatch):
+        image=normalize(body.cover) if body.cover else body.cover
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
             row=c.execute('SELECT revision FROM playlists WHERE id=?',(id,)).fetchone()
@@ -315,9 +336,11 @@ def studio_router(store):
                         raise HTTPException(409,'Název již existuje')
                     c.executemany('INSERT INTO playlist_items VALUES(?,?,?,?)',
                                   ((uid(),new,t,i) for i,t in enumerate(items.values())))
+                    c.execute("INSERT INTO settings SELECT ?,value FROM settings WHERE key=?",('playlist-cover:'+new,'playlist-cover:'+id))
                     id=new
                 elif not c.execute('UPDATE OR IGNORE playlists SET name=? WHERE id=?',(name,id)).rowcount:
                     raise HTTPException(409,'Název již existuje')
+                set_cover(c,id,image)
                 c.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',('playlist-description:'+id,body.description))
             elif body.action in ('remove','order'):
                 chosen=set(ids)
@@ -395,7 +418,7 @@ def studio_router(store):
                 raise HTTPException(409,'Playlist byl změněn. Obnovte seznam.')
             if action=='delete':
                 c.execute('DELETE FROM playlists WHERE id=?',(id,))
-                c.execute('DELETE FROM settings WHERE key=?',('playlist-description:'+id,))
+                c.execute('DELETE FROM settings WHERE key IN (?,?)',('playlist-description:'+id,'playlist-cover:'+id))
             elif action=='rename':
                 if not value.strip() or not c.execute('UPDATE OR IGNORE playlists SET name=? WHERE id=?',(value.strip(),id)).rowcount:
                     raise HTTPException(409,'Ověřte název playlistu')

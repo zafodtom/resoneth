@@ -3,10 +3,11 @@ import base64
 import hashlib
 import json
 import secrets
-import threading
+import re
 import sqlite3
-from contextlib import closing
+import threading
 import time
+from contextlib import closing
 from typing import Literal
 from uuid import UUID
 
@@ -28,7 +29,7 @@ class Preview(Model):
 
 class Selection(Model):
     token: str
-    fields: list[str]
+    fields: list[str] = Field(min_length=1,max_length=32)
 
 
 def references(db):
@@ -39,13 +40,40 @@ def references(db):
 
 
 def media_file(db, name):
-    import re
     if not re.fullmatch('[a-f0-9]{64}\\.jpg',name):
         raise ValueError('Invalid media reference')
     path=db.parent/'encyclopedia'/name
     if path.parent.is_symlink() or path.is_symlink():
         raise ValueError('Invalid media path')
     return path
+
+
+def structured_facts(item,kind):
+    """Use literal facts only. Never infer relationships from matching names."""
+    properties={'artist':{'P856':'website','P569':'dates','P570':'dates','P571':'activity','P576':'activity'},
+                'album':{'P577':'date'},'track':{'P577':'date'}}
+    result={}
+    for prop,field in properties.get(kind,{}).items():
+        for claim in item.get('claims',{}).get(prop,[]):
+            if claim.get('rank')=='deprecated':
+                continue
+            raw=claim.get('mainsnak',{}).get('datavalue',{}).get('value')
+            if prop=='P856':
+                if not isinstance(raw,str) or not raw.startswith(('https://','http://')) or len(raw)>1024:
+                    continue
+                value=raw
+            elif isinstance(raw,dict) and raw.get('precision') in (9,10,11):
+                date=raw.get('time','')
+                if not re.fullmatch(r'\+[0-9]{4}-[0-9]{2}-[0-9]{2}T00:00:00Z',date):
+                    continue
+                value=date[1:{9:5,10:8,11:11}[raw['precision']]]
+                if prop in ('P570','P576') and field not in result:
+                    value='– '+value
+            else:
+                continue
+            result[field]=result[field]+' – '+value if field in result else value
+            break
+    return result
 
 
 def register(api,store,context,lookup,kinds,manager):
@@ -93,6 +121,9 @@ def register(api,store,context,lookup,kinds,manager):
                    'track':{'Q7366','Q134556','Q2188189'},'release':set()}
             if not types & valid[kind]:
                 raise HTTPException(422,'Nelze doložit typ položky Wikidata.')
+            for field,value in structured_facts(item,kind).items():
+                values[field]=dict(value=value,language='und',source='Wikidata',
+                    url='https://www.wikidata.org/wiki/'+key,license='CC0')
             try:
                 article=external(providers.biography,item)
                 if article:
@@ -133,6 +164,8 @@ def register(api,store,context,lookup,kinds,manager):
             raise HTTPException(422,'Neplatný výběr.')
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
+            if provider=='MusicBrainz' and provider not in manager.adapters:
+                raise HTTPException(409,'MusicBrainz je vypnutý.')
             if context(track,kind)[0]!=entity or version(c,kind,entity)!=stamp:
                 raise HTTPException(409,'Záznam se změnil. Obnovte náhled.')
             now=time.time()

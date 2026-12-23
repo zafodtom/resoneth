@@ -168,7 +168,7 @@ DETAIL_FIELDS = {
 
 
 def purge_expired_external_values(store):
-    store.execute("UPDATE external_fields SET value=NULL WHERE value IS NOT NULL AND (expires IS NULL OR expires<=? OR NOT EXISTS(SELECT 1 FROM external_links l WHERE l.kind=external_fields.kind AND l.entity=external_fields.entity AND l.provider=external_fields.provider AND l.state IN ('manual','automatic')))",(time.time(),))
+    store.execute("UPDATE external_fields SET value=NULL WHERE provider='Discogs' AND value IS NOT NULL AND (expires IS NULL OR expires<=? OR NOT EXISTS(SELECT 1 FROM external_links l WHERE l.kind=external_fields.kind AND l.entity=external_fields.entity AND l.provider=external_fields.provider AND l.state IN ('manual','automatic')))",(time.time(),))
 
 
 def inspect_alternative_fields(store,manager,kind,entity,mode='incremental',only_provider=None):

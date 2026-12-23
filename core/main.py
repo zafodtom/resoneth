@@ -77,7 +77,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
     app.include_router(management_router(store))
     from .encyclopedia import router as info_router
     app.include_router(info_router(store,music,metadata_manager))
-    from .discovery import batch_router, purge_expired_external_values, retry_deferred_details
+    from .discovery import batch_router, purge_expired_external_values
     purge_expired_external_values(store)
 
     async def expire_external_cache():
@@ -85,7 +85,6 @@ def create_app(db_path=None,music_root=None,web_root=None):
             await asyncio.sleep(60)
             try:
                 await asyncio.to_thread(purge_expired_external_values,store)
-                await asyncio.to_thread(retry_deferred_details,store,metadata_manager)
             except sqlite3.Error:
                 continue
 
@@ -275,7 +274,8 @@ def create_app(db_path=None,music_root=None,web_root=None):
 
     @app.get("/api/v1/players")
     def list_players():
-        return [{**d,**players.status(d["id"])} for d in store.all("SELECT id,slug,name,created FROM devices ORDER BY name")]
+        touch_profiles={s.strip().casefold() for s in os.getenv("RESONETH_TOUCH_PLAYERS","sokar").split(",") if s.strip()}
+        return [{**d,**players.status(d["id"]),"touch":d["slug"].casefold() in touch_profiles} for d in store.all("SELECT id,slug,name,created FROM devices ORDER BY name")]
 
     @app.post("/api/v1/players/pairing-code")
     async def code():

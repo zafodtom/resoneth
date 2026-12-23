@@ -1,3 +1,4 @@
+import {LyricsPanel} from "./LyricsPanel";
 import {Article} from "./Article";
 import React,{useEffect,useLayoutEffect,useState,useCallback,useMemo,useRef} from "react";
 import {api,endpoint,clock,record,type Track,type Player,type Queue,type Now} from "./api";
@@ -6,17 +7,18 @@ import {Icon} from "./Icon";
 import {sourceFormat,outputFormat,progressAt} from "./audio";
 import {followTarget,followIndex,type FollowSample} from "./queueFollow";
 
+const SourceDialog=React.lazy(()=>import("./SourcePanel").then(m=>({default:m.SourceDialog})));
 const blankNow:Now={online:false,track:null,cursor:0,total:0,mode:"sequential"};
-const tabs=["artist","album","track","search"] as const;
+const tabs=["artist","album","track","lyrics","search"] as const;
 type Tab=typeof tabs[number];
 type Scope="all"|"artist"|"album"|"genre"|"selection";
 type Quick={scope:Scope;value:string;artist?:string;track?:Track;addOnly?:boolean};
 type Page<T>={items:T[];total:number};
 const emptyPage={items:[],total:0};
-const labels={artist:"Interpret",album:"Album",track:"Skladba",search:"Hledat"};
+const labels={artist:"Interpret",album:"Album",track:"Skladba",lyrics:"Text",search:"Hledat"};
 const size=30;
 
-export function Playback({player,players,run,busy,onTransferred}:{player:Player;players:Player[];run:Action;busy:boolean;onTransferred:(player:Player,warning?:string|null)=>void}){
+export function Playback({studio,player,players,run,busy,onTransferred}:{studio:(id:string)=>void;player:Player;players:Player[];run:Action;busy:boolean;onTransferred:(player:Player,warning?:string|null)=>void}){
   const base=endpoint(player.id);
   const [stateRefresh,setStateRefresh]=useState(0);
   const {value:now,error,receivedAt,accept}=usePolling(useCallback(()=>api<Now>(base+"/now-playing"),[base]),500,blankNow,stateRefresh);
@@ -250,7 +252,18 @@ export function Playback({player,players,run,busy,onTransferred}:{player:Player;
   const visible=queue.items.slice(firstVisible,lastVisible);
   const pinned=dragId?queue.items.find(t=>t.entry_id===dragId):undefined;
   if(pinned&&!visible.some(t=>t.entry_id===dragId))visible.push(pinned);
+  const [acquire,openSources]=useState(false),[revision,reloadArticle]=useState(0);
+  useEffect(()=>openSources(false),[entry,tab]);
+  const actions=track&&<div className="lyrics-controls">
+    <button onClick={()=>openSources(true)}>Získat údaje</button>
+    <button onClick={()=>studio(track.id)}>Otevřít ve Studiu</button>
+  </div>;
   return <div className="playback">
+    {acquire&&track&&tab!=="search"&&tab!=="lyrics"&&<React.Suspense fallback="Načítám…">
+      <SourceDialog key={track.id+tab} track={track.id} kind={tab} request={1}
+        name={tab==="artist"?artist:tab==="album"?album:track.title}
+        onArticle={()=>reloadArticle(n=>n+1)} close={()=>openSources(false)}/>
+    </React.Suspense>}
     <section className={"hero"+(transition?" transitioning":"")} aria-busy={transition}>
       <Artwork track={track}/>
       <div className="now">
@@ -268,6 +281,8 @@ export function Playback({player,players,run,busy,onTransferred}:{player:Player;
           <button className="play" title={playing?"Pauza":"Přehrát"} aria-label={playing?"Pauza":"Přehrát"} disabled={disabled||!track} onClick={()=>send(playing?"pause":"play")}><Icon name={playing?"pause":"play"}/></button>
           <button title="Další skladba" aria-label="Další skladba" disabled={disabled||now.cursor+1>=now.total} onClick={()=>send("next")}><Icon name="next"/></button>
           <button title="Zastavit" aria-label="Zastavit" disabled={disabled||!track} onClick={()=>send("stop")}><Icon name="stop"/></button>
+          <button className="sample" title="100 náhodných skladeb" aria-label="100 náhodných skladeb" disabled={queueDisabled}
+            onClick={()=>{if(!queue.total||confirm("Nahradit frontu až 100 náhodnými skladbami bez spuštění?"))void run("queue.sample",()=>update({operation:"replace",scope:"random_sample",start:false}));}}>100</button>
           <button title="Náhodné přehrávání fronty" aria-label="Náhodné přehrávání fronty" aria-pressed={queue.mode==="random"} className={queue.mode==="random"?"chosen":""} disabled={queueDisabled||!queue.total} onClick={()=>run("queue.mode",()=>update({operation:"mode",mode:queue.mode==="random"?"sequential":"random"}))}><Icon name="shuffle"/></button>
           <button title="Uložit frontu jako playlist" aria-label="Uložit frontu jako playlist" disabled={busy||moving||queueLoading||!queue.total} className="queue-save-button" onClick={()=>{setSavedList("");setSaveError("");setDestination("");keepDuplicates(false);setChoices([]);setSaveList({revision:queue.revision,total:queue.total,name:""});}}><Icon name="save"/></button>
           <div className="spacer"/>{track&&<>
@@ -311,12 +326,13 @@ export function Playback({player,players,run,busy,onTransferred}:{player:Player;
         {tab==="search"?<>
           <div className="search-head"><div className="search-input"><Icon name="search"/><input placeholder="Interpret, album, skladba…" aria-label="Hledání v knihovně" value={query} onChange={e=>{setQuery(e.target.value.slice(0,200));setSearchPage(0);}} onBlur={()=>record("library.search","playback",player.id)}/>{query&&<button title="Vymazat hledání" aria-label="Vymazat hledání" onClick={()=>{setQuery("");setSearchPage(0);}}><Icon name="close"/></button>}</div>{hasSearch&&resultKey===searchKey&&!searchLoading&&!searchError&&<Pager page={searchPage} total={library.total} size={size} onChange={p=>{record("library.page","playback",player.id);setSearchPage(p);}}/>}</div>
           <div className="rows">{!hasSearch?<p className="placeholder muted">Zadejte název skladby, interpreta nebo alba.</p>:searchLoading||resultKey!==searchKey?<p className="placeholder muted">Vyhledávání…</p>:searchError?<p className="warning">{searchError}</p>:library.items.length?library.items.map(searchRow):<p className="placeholder muted">Žádné odpovídající skladby.</p>}</div>
-        </>:!track?<p className="placeholder muted">Vyberte skladbu z knihovny.</p>:tab==="track"?<div className="rows info-content">
+        </>:!track?<p className="placeholder muted">Vyberte skladbu z knihovny.</p>:tab==="lyrics"?<LyricsPanel key={entry} track={track.id} elapsed={now.elapsed??0} received={receivedAt} duration={duration}
+          playing={playing&&online&&!degraded&&!transition} seek={!disabled&&duration&&(playing||now.state==="pause")?position=>send("seek",{position}):undefined}/>:tab==="track"?<div className="rows info-content">
           <h2>{track.title}</h2><p className="muted">{track.artist} · {track.album}</p>
-          <Article direct key={track.id} track={track.id} elapsed={now.elapsed}/>
+          {actions}<Article reload={revision} direct reading key={track.id} track={track.id}/>
           <details><summary>Technické údaje</summary><dl><dt>Formát souboru</dt><dd>{sourceFormat(track)}</dd><dt>Délka</dt><dd>{clock(track.duration)}</dd><dt>Žánr</dt><dd>{track.genre||"—"}</dd><dt>Disk / skladba</dt><dd>{track.disc||"—"} / {track.track||"—"}</dd><dt>Dynamický rozsah</dt><dd>{track.dr||"—"}</dd><dt>Výstup ALSA</dt><dd>{format||"—"}</dd></dl></details>
         </div>:<div className="rows info-content">
-          <h2>{tab==="artist"?artist:album}</h2><Article track={track.id} direct initialKind={tab}/>
+          <h2>{tab==="artist"?artist:album}</h2>{actions}<Article reload={revision} reading key={track.id+tab} track={track.id} direct initialKind={tab}/>
           {tab==="album"&&<details><summary>Vydání</summary><Article track={track.id} direct initialKind="release"/></details>}
           <details><summary>{tab==="artist"?"Alba v knihovně":"Skladby alba"}</summary>
           <div className="panel-head info-head"><div><h2>{tab==="artist"?artist:album}</h2><small>{tab==="artist"?"Alba v knihovně":albumArtist}</small></div><Pager page={infoPage} total={tab==="artist"?albums.total:albumTracks.total} size={size} onChange={setInfoPage}/></div>

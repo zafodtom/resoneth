@@ -61,7 +61,7 @@ export function ProviderCandidates({release,onConfirmed,subject,request=0,artist
     {sources.map(s=>{
       const hits=ranked.filter(x=>x.s===s);
       const ambiguous=hits.filter(x=>x.c.confidence==="strong").length>1;
-      return <details key={s.provider} open={s.state!=="linked"&&!!hits.length}>
+      return <details key={s.provider} >
         <summary>{s.provider} · {s.state==="linked"?"Propojeno":hits.length?hits.length+" návrhů":s.state==="review"||s.state==="missing"?"Bez shody":providerStates[s.state]||"Nedostupné"}</summary>
         {ambiguous&&<p>Více silných shod u tohoto zdroje. Vyberte odpovídající záznam.</p>}
         {hits.map(({c},i)=>{
@@ -222,13 +222,13 @@ export function Discovery({mode:area="both"}:{mode?:"settings"|"batch"|"both"}){
       {providers.map(provider=><div className="provider-setting" key={provider.name}>
         <strong>{provider.name}</strong><span>{!provider.configured?"Chybí konfigurace Core":provider.enabled?"Zapnuto":"Vypnuto"}</span>
         {provider.configured&&<button disabled={busy||job?.active||!!testing} onClick={()=>void toggleProvider(provider)}>{provider.enabled?"Vypnout":"Zapnout"} {provider.name}</button>}
-        <span>{probes[provider.name]?providerStates[probes[provider.name].state]||probes[provider.name].state:"Netestováno"}</span>
+        <span>{!provider.enabled?"Vypnuto":probes[provider.name]?providerStates[probes[provider.name].state]||probes[provider.name].state:"Netestováno"}</span>
         <button disabled={!provider.enabled||testing!==""} onClick={()=>void probe(provider.name)}>{testing===provider.name?"Pracuji…":"Otestovat"}</button>
         {completeness.find(item=>item.provider===provider.name)&&<small className="provider-completeness">
           Evidence · {completeness.find(item=>item.provider===provider.name)?.ready||0} úplných · {completeness.find(item=>item.provider===provider.name)?.missing||0} chybí · {completeness.find(item=>item.provider===provider.name)?.failed||0} chyb
         </small>}
       </div>)}
-      <div className="data-wrap"><table className="data-grid"><thead><tr><th>Poskytovatel</th><th>Aktuální stav</th><th>Selhání</th><th>Čekání</th></tr></thead><tbody>{liveProviders.map(p=><tr key={p.provider}><td>{p.provider}</td><td>{p.disabled?"Chyba autentizace":p.active?"Pracuje":p.retry>0?"Čeká":"Připraven"}</td><td>{p.failures}</td><td>{Math.ceil(p.retry)} s</td></tr>)}</tbody></table></div>
+      <div className="data-wrap"><table className="data-grid"><thead><tr><th>Poskytovatel</th><th>Aktuální stav</th><th>Selhání</th><th>Čekání</th></tr></thead><tbody>{liveProviders.map(p=><tr key={p.provider}><td>{p.provider}</td><td>{!providers.find(item=>item.name===p.provider)?.enabled?"Vypnuto":p.disabled?"Chyba autentizace":p.active?"Pracuje":p.retry>0?"Čeká":"Připraven"}</td><td>{p.failures}</td><td>{Math.ceil(p.retry)} s</td></tr>)}</tbody></table></div>
       {deferred&&<p>Odložené: {deferred.pending} · chyby: {deferred.failed} · vyčerpané pokusy: {deferred.exhausted} <button disabled={job?.active||busy} onClick={async()=>{try{await api('/discovery/deferred-reset','POST');refresh(x=>x+1);}catch(e){say(String(e));}}}>Obnovit pokusy</button></p>}
       <CoverageReport revision={revision+(job?.active?1:0)}/>
       <div className="provider-order">

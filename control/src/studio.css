@@ -200,3 +200,14 @@ progress{accent-color:var(--gold)}
 .studio .s-tools :is(button,input:not([type=checkbox]),select),.studio aside>button:not(:has(.list-cover)){min-height:33px;padding:6px 9px}
 @media(max-width:850px){.studio-main .playlist-shell{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.playlist-shell aside{flex-direction:row;align-items:center;overflow:auto}.playlist-shell aside>*{flex:none}}
 .studio-main .area-overview{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.s-content,.s-stats,.s-tiles,.area-overview .player-cards{gap:8px}
+.area-overview .studio-panel,.studio .studio-panel{padding:12px 14px}
+.area-overview .studio-panel h2{font-size:16px;margin:0 0 6px}
+.area-overview .loading-panel{min-height:60px;padding:12px}
+.area-overview .s-stats button{min-height:58px;padding:8px 12px}
+.area-library .s-stream .s-table td{height:38px;padding:2px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.area-library .s-stream .s-table button{height:32px;min-height:0;padding:4px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.area-library .s-stream .s-table .icon{width:17px;height:17px}
+.area-library .s-stream .s-table tr:hover,.area-library .s-stream tr:has(input:checked){background:color-mix(in srgb,var(--gold) 9%,transparent)}
+.s-tiles :is(b,small){overflow-wrap:normal;word-break:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+.provider-setting{gap:6px;padding:6px 8px}

@@ -81,6 +81,7 @@ class Store:
             if version > 5:
                 raise RuntimeError("Database is newer than this Core")
             migrate(c, self.path, SCHEMA, version)
+            c.execute("DELETE FROM articles WHERE source='pending'")
             c.execute("UPDATE jobs SET state='interrupted',ended=? WHERE state IN ('running','cancelling')", (time.time(),))
 
     @contextlib.contextmanager

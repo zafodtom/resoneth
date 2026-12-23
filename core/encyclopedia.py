@@ -1,5 +1,6 @@
 """Private articles, local lyrics and opt-in MusicBrainz core data."""
 import json
+import re
 import secrets
 import threading
 from .discovery import CACHEABLE_DISCOGS
@@ -12,7 +13,7 @@ from fastapi import APIRouter, HTTPException, Response
 from fastapi.responses import JSONResponse
 from protocol.messages import media_path
 from .providers import request, search, lyrics
-from .discovery import record_field, external, image_key, clear_extra, enrich, enrich_wikidata, REVIEW, purge_expired_external_values
+from .discovery import record_field, external, image_key, clear_extra, enrich, enrich_wikidata, REVIEW
 from .metadata_adapters import configured_manager
 from .models import Model
 from . import selection
@@ -25,7 +26,7 @@ FIELDS={
     'artist':('biography','origin','members','activity','discography','dates','genres','relationships','website','facts'),
     'album':('history','date','credits','description','genres','producer','label','awards'),
     'release':('history','date','label','producer','credits','country','catalogue','barcode','edition','remaster','mastering'),
-    'track':('authors','performers','versions','lyrics','translation','history','meaning','date','genres','credits')
+    'track':('authors','performers','versions','lyrics','translation','line_map','history','meaning','date','genres','credits')
 }
 
 
@@ -51,6 +52,9 @@ def lookup(kind,mbid):
         if kind=='artist':
             data['members']=names([r for r in relations if r.get('direction')=='backward'],{'member of band'})
         if kind=='release':
+            data['barcode']=row.get('barcode')
+            data['country']=row.get('country')
+            data['catalogue']=', '.join(x['catalog-number'] for x in row.get('label-info',[]) if x.get('catalog-number'))
             data['listing']='\n'.join(str(m.get('position',1))+'.'+str(t['position'])+' '+t['title']
                                      for m in row.get('media',[]) for t in m.get('tracks',[]))
             data['producer']=names(relations,{'producer','executive producer'})
@@ -375,13 +379,16 @@ def router(store,music,manager=None):
         for r in rows:
             r['data']=json.loads(r['data'])
         credit=store.one('SELECT value FROM settings WHERE key=?',(image_key(kind,entity)+':credit',))
+        if 'und:photo' in provenance:
+            meta=provenance['und:photo']
+            credit={'value':json.dumps(dict(meta['credit'],updated=meta['fetched']))}
         candidates=store.one('SELECT value FROM settings WHERE key=?',(REVIEW+entity,)) if kind=='release' else None
         local=store.all("""SELECT t.title,t.track,t.disc,t.duration,t.album,t.album_artist,c.year
             FROM tracks t JOIN catalog c ON t.id=c.track_id WHERE c.release_id=?
             ORDER BY t.disc,t.track,t.id""",(entity,)) if kind=='release' else []
         external_ids=store.all("""SELECT provider,external_id,state FROM external_links
             WHERE kind=? AND entity=? AND state IN ('manual','automatic') AND provider IN ('Discogs','TheAudioDB','iTunes','Wikidata','MusicBrainz')
-            ORDER BY provider""",(kind,entity)) 
+            ORDER BY provider""",(kind,entity))
         cached_fields=store.all("SELECT provider,field,value,updated,expires FROM external_fields WHERE kind=? AND entity=? AND provider='Discogs' AND state='ready' AND value IS NOT NULL AND expires>? ORDER BY field",(kind,entity,time.time()))
         return dict(musicbrainz='MusicBrainz' in manager.adapters,cached_fields=cached_fields,rows=rows,local=local,candidates=allowed(kind,entity,json.loads(candidates['value'])) if candidates else [],automatic=False,provenance=provenance,credit=json.loads(credit['value']) if credit else None,
                     external_ids=external_ids,lyrics=local_lyrics(music,path) if kind=='track' else None)
@@ -389,6 +396,14 @@ def router(store,music,manager=None):
     @api.put('/{track}/{kind}')
     def save(track:str,kind:Kind,body:Article):
         entity,_=context(track,kind)
+        if {'translation','line_map'} & body.data.keys() and (kind!='track' or body.language!='cs'):
+            raise HTTPException(422,'Překlad patří do české varianty skladby.')
+        mapping=body.data.get('line_map','').strip()
+        if mapping:
+            numbers=re.split(r'[,\s]+',mapping)
+            if len(numbers)!=len(body.data.get('translation','').split('\n')) or not all(
+                    re.fullmatch('[0-9]{1,5}',n) for n in numbers):
+                raise HTTPException(422,'Zadejte jedno číslo pro každý řádek překladu.')
         if any(k not in (*FIELDS[kind],'notes','external') or len(v)>65536 for k,v in body.data.items()):
             raise HTTPException(422,'Neplatný obsah')
         with store.connect() as c:
@@ -403,11 +418,15 @@ def router(store,music,manager=None):
                       (*args,time.time(),json.dumps({k:v for k,v in body.data.items() if v.strip()})))
         return {'ok':True}
 
+    matches={}
+
     @api.delete('/{track}/{kind}/match')
     def discard(track:str,kind:Kind,body:Match):
         entity,_=context(track,kind)
-        store.execute("""DELETE FROM articles WHERE kind=? AND entity=? AND source='pending'
-                      AND updated=? AND json_extract(data,'$.mbid')=?""",(kind,entity,body.confirm,str(body.mbid)))
+        with preview_lock:
+            old=matches.get((kind,entity))
+            if old and old[:2]==(body.confirm,str(body.mbid)):
+                del matches[kind,entity]
         return {'ok':True}
 
     @api.post('/{track}/{kind}/match')
@@ -416,17 +435,22 @@ def router(store,music,manager=None):
         entity,_=context(track,kind)
         mbid=str(body.mbid)
         if not body.confirm:
+            with store.connect() as c:
+                prior=version(c,kind,entity)
             data=lookup(kind,mbid)
             stamp=time.time()
-            store.execute("INSERT OR REPLACE INTO articles VALUES(?,?,'pending','und',?,?)",
-                          (kind,entity,stamp,json.dumps(data)))
+            with preview_lock:
+                if len(matches)>=64:
+                    matches.pop(next(iter(matches)))
+                matches[kind,entity]=(stamp,mbid,prior,data)
             return dict(data=data,confirm=stamp)
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
-            row=c.execute("SELECT data FROM articles WHERE kind=? AND entity=? AND source='pending' AND updated=?",
-                          (kind,entity,body.confirm)).fetchone()
-            if not row or json.loads(row[0])['mbid']!=mbid:
-                raise HTTPException(409,'Obnovte náhled')
+            with preview_lock:
+                old=matches.get((kind,entity))
+                if not old or old[:2]!=(body.confirm,mbid) or time.time()-old[0]>300 or old[2]!=version(c,kind,entity):
+                    raise HTTPException(409,'Obnovte náhled')
+                del matches[kind,entity]
             if c.execute("SELECT 1 FROM external_links WHERE kind=? AND entity=? AND provider='MusicBrainz' AND external_id=? AND state='rejected'",(kind,entity,mbid)).fetchone():
                 raise HTTPException(409,'Nejprve obnovte odmítnuté kandidáty.')
             c.execute("DELETE FROM external_fields WHERE kind=? AND entity=? AND provider='MusicBrainz' AND field='automatic_check'",(kind,entity))
@@ -440,6 +464,6 @@ def router(store,music,manager=None):
             c.execute("DELETE FROM settings WHERE key=?",(auto_key(kind,entity),))
             c.execute("DELETE FROM articles WHERE kind=? AND entity=? AND source='pending'",(kind,entity))
             c.execute("INSERT OR REPLACE INTO articles VALUES(?,?,'MusicBrainz','und',?,?)",
-                      (kind,entity,body.confirm,row[0]))
+                      (kind,entity,body.confirm,json.dumps(old[3])))
         return {'ok':True}
     return api
