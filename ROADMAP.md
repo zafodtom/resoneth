@@ -77,4 +77,4 @@ Owner approved [V01–V11 and E00–E06](docs/UI_ALPHA9_V01-V11.md) as the next 
 
 
 ## 2026-12-23 — Alpha.9 revision 2
-Current next scope: [alpha.9 revision 2 E07–E14](docs/UI_ALPHA9_V01-V11.md). Concept approved; implementation and practical acceptance pending. AI-ENC deferred; no release promotion.
+Dev candidate for [E07–E14](docs/UI_ALPHA9_V01-V11.md). Next step is owner acceptance on a backed-up test instance, subject to separate deployment approval. See [measurements and remaining checks](docs/ACCEPTANCE_0.7-0.9.md). AI-ENC and V11-02 remain deferred.

@@ -193,3 +193,8 @@ Owner approved [V01–V11 and E00–E06](docs/UI_ALPHA9_V01-V11.md) as the next 
 
 ## 2026-12-23 — Alpha.9 revision 2
 Owner approved revision 2 E07–E14: persistent selected encyclopedia information, not search dumps; no blanket expiry; explicit save and refresh, provider-specific rights, full lyrics tab and language variants. AI translation/research deferred. See [authoritative scope](docs/UI_ALPHA9_V01-V11.md#revize-2--e07e14-schválený-koncepční-cíl-2026-12-23).
+
+### E11/E12 implementation decisions
+Zachováváme schéma v5 a prioritu ručních hodnot. Nevybrané návrhy zůstávají pouze v paměti. Trvalý obsah a krátká mezipaměť poskytovatele mají oddělené ukládání. Automatické opakování na pozadí při poslechu je vypnuté. Touch je určen výslovným profilem, výchozí je Sokar.
+
+EN: Reuse v5, separate selected articles from temporary provider caches and avoid scheduled provider requests. Touch uses an explicit profile. See [storage and provider contracts](ARCHITECTURE.md).

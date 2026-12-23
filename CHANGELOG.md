@@ -1,6 +1,9 @@
 # Changelog
 
 ## 0.9.0-alpha.9 · Unified Experience / dev
+- Revize 2 přidává stálý tip, kompaktní katalog a strom, výběr 100 skladeb, úplný text s LRC, český překlad a volitelné mapování, výběr údajů do místní encyklopedie a zálohu fotografií. Přibyl vlastní obal playlistu a nastavení kompatibilních displejů.
+- Revision 2 adds local-only article reads, explicit field selection with provenance, licensed portrait backup, a full lyrics tab, playlist covers and device-specific Touch settings. Owner acceptance remains open.
+
 - Unified web navigation, overview player cards, target selection, library and Studio workspace.
 - Playlist management, queue saving, direct catalog/history append and revision-checked ordering.
 - Separate library tools, system settings and communication diagnostics; improved filtering and request-state handling.

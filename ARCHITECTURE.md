@@ -59,4 +59,19 @@ Provider cooldown is independent per service. The discovery worker saves its cur
 
 
 ## 2026-12-23 — Alpha.9 revision 2
-Revision 2 target (not implemented): reuse entity identities, internal metadata, articles and external links; persistent selected permitted content with provenance and language variants, local media references, explicit refresh and save, no blanket expiry or external calls during playback. Preserve provider-specific restrictions, original audio and protocol. See [requirements](docs/UI_ALPHA9_V01-V11.md). AI deferred.
+### Lokální čtení a ukládání
+Core zachovává SQLite v5. Zdrojové tagy, interní úpravy, identity a fronty se nemění. Články v tabulce `articles` rozlišují entitu, zdroj a jazyk. Při čtení mají přednost ruční hodnoty, potom výslovný výběr a starší články. V rozhraní lze vybrat jazyk. Klíče `provenance:` v settings vážou vybrané pole a jazyk na poskytovatele, ID, licenci, URL a čas. Vazby zůstávají v external_links. Potvrzený text nemá časovou expiraci.
+
+GET článku čte jen místní data. Starý příznak automatické aktualizace je neaktivní. Časovač Core pouze čistí dočasná data Discogs. Opakování dotazů patří do ručně spuštěných dávek. Samostatně zapnutý Ambient má vlastní životní cyklus.
+
+POST `/api/v1/info/{track}/{kind}/preview` ověří typ a ID a nabídne použitelná pole. Nejvýše 16 náhledů žije v paměti procesu, token platí 300 sekund. POST na stejnou cestu s koncovkou `/select` přijímá pouze token a názvy polí. Po kontrole identity a revizí uloží výběr a vazbu v jedné transakci. Při 409 je nutné načíst nový náhled. Ruční zápis používá PUT článku s revizí příslušného jazyka. Nesynchronizovaný překlad nemá odvozený čas. Volitelná mapa obsahuje pro každý řádek překladu číslo časovaného řádku originálu od 1 nebo 0 bez času.
+
+Fotografie vybrané z Commons jsou JPEG v `encyclopedia/` vedle databáze. SQLite obsahuje odkaz a údaje autora. Soubor vznikne před potvrzením transakce. Záloha kopíruje jen odkazované soubory a kontroluje otisky. Původní obrázky v SQLite zůstávají čitelné. Vlastní obal playlistu používá stávající normalizaci a settings. Volitelná proměnná `RESONETH_TOUCH_PLAYERS` obsahuje čárkou oddělené slugy kompatibilních zařízení, výchozí je `sokar`.
+
+### Provider contracts reviewed 2026-12-23
+- [Discogs terms §5](https://support.discogs.com/hc/en-us/articles/360009334593-API-Terms-of-Use) apply to the existing temporary factual cache. Display is limited to six hours. Snapshot excludes cached values. Restricted previews cannot be selected as permanent articles.
+- [MusicBrainz core data](https://musicbrainz.org/doc/About/Data_License) and [Wikidata structured data](https://www.wikidata.org/wiki/Wikidata:Licensing) supply selected factual values. MusicBrainz starts disabled. A Wikidata result must match an allowed entity class. Unsupported types remain unavailable.
+- Wikipedia extracts retain the revision link, language and CC BY-SA attribution. Commons images require the existing license and author checks. TheAudioDB, [iTunes](https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/iTuneSearchAPI/index.html) and LRCLIB have no permanent import path in this workflow. No paid integration or AI.
+- Manual contributions must be independently authorized. Do not copy restricted previews into manual fields. A provider outage never authorizes replacing local data with missing values.
+
+EN: Selected fields use the existing v5 articles and links with per-field provenance. Reads are local. Previews are short-lived and explicit saves are revision checked. Snapshot and restore include referenced portraits. Separate opt-in services such as Ambient remain independent.

@@ -209,4 +209,40 @@ For isolated NAS testing use the exact source candidate, preserve the private co
 
 
 ## 2026-12-23 — Alpha.9 revision 2
-Owner review identified overview loading/empty space, missing random-100 icon, transfer layout, verbose player info, external wizard/save and full lyrics issues. See [revision 2 acceptance AC-E07–E14](UI_ALPHA9_V01-V11.md). All new tests NEPROVEDENO; prior CI is not evidence for revision 2.
+
+Výchozí větev dev byla ověřena na `5d5a377` ([Checks](https://github.com/zafodtom/resoneth/actions/runs/51369833581) PASS). Po revizi platí [E07–E14](UI_ALPHA9_V01-V11.md). Starší záznamy o alpha.9 jsou historické.
+
+### Evidence
+
+- [6f9d8f4](https://github.com/zafodtom/resoneth/commit/6f9d8f41d25bfd78f87e55b1e420a75cee66b309) — lokální čtení, trvalý výběr, původ a záloha médií. Oba běhy [51372233929](https://github.com/zafodtom/resoneth/actions/runs/51372233929) a [51372234006](https://github.com/zafodtom/resoneth/actions/runs/51372234006) PASS.
+- [62c72fd](https://github.com/zafodtom/resoneth/commit/62c72fdfb71cd5e5c5ca26aadaaffb6a6e8a920f) — integrace Control, profily a testy. [Checks](https://github.com/zafodtom/resoneth/actions/runs/51373891982) a [Windows](https://github.com/zafodtom/resoneth/actions/runs/51373891739) PASS.
+- [ce6734c](https://github.com/zafodtom/resoneth/commit/ce6734c97c0e5e0cfeedaa01fc5cd0d6fa5956a3) — zdrojový kandidát. Dodatečné kontroly geometrie a nezávislého načítání, průběžný strom, potvrzení dočasného výběru. [Checks](https://github.com/zafodtom/resoneth/actions/runs/51374555880) PASS, [Windows Player](https://github.com/zafodtom/resoneth/actions/runs/51374555789) PASS.
+- Lokálně prošlo 180 testů Pythonu, 9 testů Control, sestavení TypeScript/Vite a celý scénář tests/studio_browser.py v Chromiu včetně Touch. Ověřená shoda stromu zdrojů s GitHubem. Žádné nasazení ani povýšení verze.
+
+### Měření
+
+Pět střídavých běhů před a po na stejném lokálním Core, 1 000 syntetických skladeb, nový Chromium v každém běhu, produkční build. Měřeno od navigace nebo kliknutí po viditelný prvek. Časy zahrnují čekání Playwrightu. Rozptyl je velký, výsledky nejsou předpověď výkonu NAS.
+
+| Medián v ms | 5d5a377 | ce6734c | Prvek |
+|---|---:|---:|---|
+| První Přehled | 417 | 472 | Statistiky knihovny |
+| Knihovna | 232 | 229 | První tlačítko alba |
+| Studio | 136 | 159 | Strom |
+| Návrat na Přehled | 84 | 59 | Statistiky knihovny |
+
+Studený Přehled a Studio v této sérii vyšly pomaleji. Přínos se projevil hlavně při návratu. Ve třech samostatných pětisekundových měřeních klidu na Přehledu byly před i po změně vždy dva požadavky. Při simulovaném zdržení Wikidata o 2,5 s s následnou chybou 502 odpověděly souběžné lokální GET článku, Přehledu, katalogu a přehrávačů za 7,3 / 5,2 / 3,1 / 12,0 ms (jeden pokus). Během zadržené odpovědi souhrnu se zobrazil tip a rychlé akce.
+
+### Praktická akceptace vlastníka — otevřená
+
+| Etapa | Automaticky nebo lokálně ověřeno | Ověřit v provozu |
+|---|---|---|
+| E07 | Návrat bez nového dotazu na tip, samostatné tlačítko a pomalý souhrn | První načtení na NAS a výpadky zařízení |
+| E08 | LRC, výběr obou jazyků, pozastavení sledování, seek, přenos mezi simulovanými cíli, operace random_sample | Pauza, nový track, posun a 100 skladeb na živých přehrávačích |
+| E09 | Sloupce a hlavičky, výběr, samostatné akce dlaždic, katalog a fronta | Chybějící obaly a dlouhé názvy ve skutečné sbírce |
+| E10 | Procházení a úpravy s potvrzením, zachování kontextu | Dlouhé větve, multidisk a disk bez čísla po reindexaci |
+| E11 | Offline čtení starého článku, různé jazyky, výběr faktů, záloha a obnova fotografie, nezměněný audio soubor | Záloha reálného objemu médií a aktualizace na NAS |
+| E12 | Identita, náhled, konflikt revize, zrušení, izolace výpadků | Dostupnost poskytovatelů a pokrytí tříd Wikidata. Trvalý výběr probíhá po zdrojích, potvrzení ID alternativního zdroje je samostatný výslovný zápis. |
+| E13 | Playlisty, vlastní obal, kopie a reset, úpravy pořadí, fronta, historie, profil Touch a filtrace komunikace | Nastavení skutečných slugů a kontrola živých služeb |
+| E14 | Při 1440 × 900 řádky alb a skladeb 38 px, hlavička Studia 152 px, režimy prohlížeče cs-CZ/dark a en-US/light. | Web na výchozím commitu i kandidátu deklaruje dark a české ovládání. Samostatný světlý vzhled a plná anglická lokalizace UI nebyly prokázány. V11-02 zůstává odložený. |
+
+EN: Source candidate ce6734c, 180 Python tests and 9 Control tests passed locally, production build and Chromium integration passed. No live NAS, player, language/theme or provider acceptance is implied. Browser timing medians above include automation overhead. AI, deployment, merge and release remain out of scope.

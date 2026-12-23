@@ -13,4 +13,4 @@ Owner approved [V01–V11 and E00–E06](docs/UI_ALPHA9_V01-V11.md) as the next 
 
 
 ## 2026-12-23 — Alpha.9 revision 2
-Current handoff: alpha.9 is partially implemented, not accepted. Read revision 2 E07–E14 in docs/UI_ALPHA9_V01-V11.md before further implementation. E11/E12 together; AI-ENC deferred. Audit actual schema/provider rules, dev head and CI. No deployment, merge or release.
+The current dev candidate covers E07–E14. Start with [acceptance evidence](docs/ACCEPTANCE_0.7-0.9.md) and [revision 2](docs/UI_ALPHA9_V01-V11.md). Validate the exact head and CI. Owner acceptance remains open. E11/E12 share the existing article store and explicit selection workflow. Keep ordinary reads offline, provider restrictions scoped, AI deferred, and audio and identities intact. No deployment, merge or release authorized.
