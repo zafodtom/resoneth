@@ -204,6 +204,9 @@ def studio_router(store):
         elif view in ('albums','releases'):
             group = 'a.id' if view=='albums' else 'r.id'
             extra = """,CASE WHEN count(DISTINCT nullif(c.year,''))=1 THEN max(c.year) END year""" if view=='albums' else """,r.folder,
+                CASE WHEN count(DISTINCT json_extract(c.raw_tags,'$.label'))=1 THEN max(json_extract(c.raw_tags,'$.label')) END label,
+                CASE WHEN count(DISTINCT json_extract(c.raw_tags,'$.catalognumber'))=1 THEN max(json_extract(c.raw_tags,'$.catalognumber')) END catalog_number,
+                CASE WHEN count(DISTINCT json_extract(c.raw_tags,'$.media'))=1 THEN max(json_extract(c.raw_tags,'$.media')) END medium,
                 CASE WHEN count(DISTINCT t.codec)=1 THEN max(t.codec) END codec,
                 CASE WHEN count(DISTINCT t.bits)=1 THEN max(t.bits) END bits,
                 CASE WHEN count(DISTINCT t.sample_rate)=1 THEN max(t.sample_rate) END sample_rate,

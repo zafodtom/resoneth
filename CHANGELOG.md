@@ -1,7 +1,7 @@
 # Changelog
 
 ## 0.9.0-alpha.8 · Studio Preview / dev
-- Osm sekcí, samostatné Studio, strom interpreta, detail alba s preferovaným vydáním, editace žánru přímo v tabulce, oddělené poznámky, encyklopedie a získávání údajů.
+- Osm sekcí, samostatné Studio, strom interpreta, detail alba s preferovaným vydáním, bezpečná úprava celého alba s jedinou edicí (do 200 skladeb), editace žánru přímo v tabulce, oddělené poznámky, encyklopedie a získávání údajů.
 - One-action lookup for confirmed and missing links, independent candidate confirmation and opt-in MusicBrainz. Preserves stored identities, read-only media, protocol 1 and schema 5. NAS acceptance pending.
 
 ## 0.9.0-alpha.7 · development

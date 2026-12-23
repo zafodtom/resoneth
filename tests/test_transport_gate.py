@@ -69,7 +69,7 @@ class DueFieldsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             store=Store(Path(root)/'test.sqlite')
             def due(mode):
-                return store.all(enrichment_entities(mode,{},'artist'))
+                return store.all(enrichment_entities(mode,{'MusicBrainz':True},'artist'))
             with store.connect() as c:
                 c.execute("INSERT INTO articles VALUES('artist','a','MusicBrainz','und',1,'{}')")
                 record_field(c,'artist','a','Wikidata','identity','missing')
@@ -77,6 +77,7 @@ class DueFieldsTests(unittest.TestCase):
             self.assertEqual(due('incremental'),[])
             self.assertEqual(due('retry'),[])
             self.assertEqual(len(due('refresh')),1)
+            self.assertEqual(store.all(enrichment_entities('refresh',{},'artist')),[])
             row=store.one("SELECT expires-updated ttl FROM external_fields WHERE field='identity'")
             self.assertEqual(row['ttl'],7*86400)
             store.execute("UPDATE external_fields SET expires=1 WHERE field='identity'")

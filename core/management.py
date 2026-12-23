@@ -31,6 +31,7 @@ class Patch(BaseModel):
     ids: list[str] = Field(min_length=1,max_length=200)
     changes: dict[str,str|None]
     confirm: str = ''
+    album_scope: str | None = None
 
 
 class Artwork(BaseModel):
@@ -126,6 +127,15 @@ def router(store):
         rows=[]
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE' if body.confirm else 'BEGIN')
+            if body.album_scope is not None:
+                members=c.execute("""SELECT x.track_id,x.release_id,x.compilation FROM catalog x
+                    JOIN releases r ON r.id=x.release_id WHERE r.album_id=?""",(body.album_scope,)).fetchall()
+                if {row[0] for row in members}!=set(body.ids) or len({row[1] for row in members})!=1:
+                    raise HTTPException(409,'Rozsah alba se změnil. Znovu otevřete album.')
+                if set(changes)-{'album','album_artist','genre'} or any(v is None for v in changes.values()):
+                    raise HTTPException(422,'Neplatná úprava alba.')
+                if any(row[2] for row in members) and set(changes)-{'genre'}:
+                    raise HTTPException(409,'Přejmenování kompilace vyžaduje samostatnou kontrolu.')
             if body.confirm:
                 retain_group(c,body.ids,changes)
             for track in body.ids:
@@ -145,7 +155,15 @@ def router(store):
                         else:
                             c.execute('INSERT OR REPLACE INTO edits VALUES(?,?,?,?)',(track,k,json.dumps(v),time.time()))
                     project(c,dict(dict(row),**original,raw_tags=json.loads(row['raw_tags'] or 'null')))
-            token=hashlib.sha256(json.dumps([changes,rows],sort_keys=True).encode()).hexdigest()
+            if body.album_scope is not None and body.confirm:
+                for track,release,_ in members:
+                    current=c.execute("SELECT album_id,release_id FROM identities WHERE track_id=?",(track,)).fetchone()
+                    if not current or tuple(current)!=(body.album_scope,release):
+                        raise HTTPException(409,'Změna by rozdělila nebo sloučila album. Nic nebylo uloženo.')
+            payload=[changes,rows]
+            if body.album_scope is not None:
+                payload.append(body.album_scope)
+            token=hashlib.sha256(json.dumps(payload,sort_keys=True).encode()).hexdigest()
             if body.confirm and body.confirm!=token:
                 raise HTTPException(409,'Změna dat. Obnovte náhled.')
         return dict(rows=rows,token=token)

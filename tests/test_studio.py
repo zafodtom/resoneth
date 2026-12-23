@@ -1186,3 +1186,16 @@ class StudioTests(unittest.TestCase):
         with patch('core.providers.search') as mb:
             self.assertEqual(identify(self.store,release,False,manager),'skipped')
             mb.assert_not_called()
+
+    def test_album_scope_is_complete_and_preserves_identity(self):
+        client,_,_=self.discovery_fixture()
+        original=self.store.all('SELECT * FROM identities ORDER BY track_id')
+        ids=[r['track_id'] for r in original]
+        body=dict(album_scope=original[0]['album_id'],ids=ids,changes={'album':'New record','genre':'Jazz'})
+        endpoint='/api/v1/manage/edit'
+        self.assertEqual(client.post(endpoint,json=dict(body,ids=ids[:1])).status_code,409)
+        token=client.post(endpoint,json=body).json()['token']
+        self.assertEqual(client.post(endpoint,json=dict(body,confirm=token)).status_code,200)
+        self.assertEqual(self.store.all('SELECT * FROM identities ORDER BY track_id'),original)
+        self.assertEqual(self.store.one("SELECT count(*) n FROM tracks WHERE album='New record' AND genre='Jazz'")['n'],2)
+        self.assertEqual(client.post(endpoint,json=dict(body,confirm=token)).status_code,409)

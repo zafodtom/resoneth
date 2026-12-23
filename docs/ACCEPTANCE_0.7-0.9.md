@@ -4,7 +4,7 @@
 
 Testovat po záloze na zvoleném buildu dev. Zapsat SHA, zařízení, OK / CHYBA / NEOVĚŘENO a poznámku. Zachovat otevřené body alpha.7.
 
-1. GUI-01–05. Otevřít /studio bez hráče, rozbalit dva interprety, přejít z diskografie na album a zpět. Zkontrolovat filtr a pozici.
+1. GUI-01–05. Otevřít /studio bez hráče, rozbalit dva interprety, přejít z diskografie na album a zpět. Zkontrolovat filtr a pozici. Ověřit i úpravu celého alba s jedinou edicí do 200 skladeb, zrušení potvrzení a zachování identit.
 2. GUI-06–08. Ověřit přímý seznam skladeb, DR a souhrn, změnu žánru Enter, zrušení Esc, editaci v inspektoru a výběr pro dávku. Porovnat Knihovnu a původní soubor.
 3. GUI-09–10. Získat údaje na albu bez ID. Potvrdit postupně dva zdroje bez nového hledání. Ověřit náhled, Wikidata, český článek a oddělenou edici. Opakovat s existujícími ID a po vypršení platnosti.
 4. GUI-11. Před prvním hledáním ověřit vypnutý MB. Zkontrolovat diagnostiku, uložené vazby, zapnutí a vypnutí, restart, dávku bez MB.
