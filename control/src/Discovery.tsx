@@ -12,8 +12,8 @@ type Probe={provider:string;state:string;retry:number};
 type EntityKind='artist'|'album'|'release';
 const entityLabels:Record<EntityKind,string>={artist:'Interpret',album:'Album',release:'Vydání'};
 const providerStates:Record<string,string>={ready:"Dostupný",waiting:"Čeká na limit",temporary:"Dočasná chyba",invalid:"Neplatná odpověď",auth:"Chyba přihlášení",disabled:"Vypnuto",missing:"Bez odpovědi"};
-export function ProviderCandidates({release,onConfirmed,subject,request=0,artist="",pending=false}:{
-  release:string;onConfirmed:()=>void;subject?:EntityKind;request?:number;artist?:string;pending?:boolean
+export function ProviderCandidates({release,onConfirmed,subject,request=0,artist="",pending=false,query="",provider=""}:{
+  release:string;onConfirmed:()=>void;subject?:EntityKind;request?:number;query?:string;provider?:string;artist?:string;pending?:boolean
 }){
   const [kind,setKind]=useState<string>(subject||"release"),[sources,setSources]=useState<SourceResult[]>([]),
     [busy,setBusy]=useState(false),[error,setError]=useState("");
@@ -26,7 +26,7 @@ export function ProviderCandidates({release,onConfirmed,subject,request=0,artist
   },[expires]);
   async function search(){
     expire(0);setBusy(true);setError("");setSources([]);
-    try{const result=await api<{sources:SourceResult[]}>("/discovery/candidates/"+encodeURIComponent(release)+"/"+kind+(subject?"?missing_only=true&artist="+encodeURIComponent(artist):""));
+    try{const result=await api<{sources:SourceResult[]}>("/discovery/candidates/"+encodeURIComponent(release)+"/"+kind+(subject?"?"+new URLSearchParams({missing_only:"true",artist,q:query,provider}):""));
       setSources(result.sources);expire(Date.now()+300000);}
     catch(e){setError(String(e));}finally{setBusy(false);}
   }
@@ -51,7 +51,7 @@ export function ProviderCandidates({release,onConfirmed,subject,request=0,artist
       }else if(action==="reject"){
         setSources(sources.map(x=>x!==s?x:{...s,candidates:s.candidates.filter(hit=>hit!==c)}));
         onConfirmed();
-      }else{setSources(sources.map(x=>x===s?{...x,state:"linked",candidates:[]}:x));setError(s.provider+" · ID "+id+" potvrzeno.");onConfirmed();}
+      }else{setSources(sources.map(x=>x===s?{...x,state:"linked"}:x));setError(s.provider+" · ID "+id+" potvrzeno.");onConfirmed();}
     }catch(e){setError(String(e));}finally{setBusy(false);}
   }
   if(subject)return <fieldset disabled={pending} className="source-list">
@@ -61,7 +61,7 @@ export function ProviderCandidates({release,onConfirmed,subject,request=0,artist
     {sources.map(s=>{
       const hits=ranked.filter(x=>x.s===s);
       const ambiguous=hits.filter(x=>x.c.confidence==="strong").length>1;
-      return <details key={s.provider} open={!!hits.length}>
+      return <details key={s.provider} open={s.state!=="linked"&&!!hits.length}>
         <summary>{s.provider} · {s.state==="linked"?"Propojeno":hits.length?hits.length+" návrhů":s.state==="review"||s.state==="missing"?"Bez shody":providerStates[s.state]||"Nedostupné"}</summary>
         {ambiguous&&<p>Více silných shod u tohoto zdroje. Vyberte odpovídající záznam.</p>}
         {hits.map(({c},i)=>{
@@ -73,12 +73,12 @@ export function ProviderCandidates({release,onConfirmed,subject,request=0,artist
             {s.provider==="Discogs"&&<a href={"https://www.discogs.com/"+(kind==="album"?"master":kind)+"/"+encodeURIComponent(id||"")} target="_blank" rel="noreferrer">Data provided by Discogs</a>}
             {!!c.conflicts?.length&&<p className="warning">Rozdíly · {c.conflicts.join(", ")}</p>}
             {c.tracks&&<ol>{c.tracks.map((t,j)=><li key={j}>{t}</li>)}</ol>}
-            <div className="ws-bar">
+            {s.state!=="linked"&&<div className="ws-bar">
               {kind==="release"&&<button disabled={busy} onClick={()=>void act("compare",s,c)}>Porovnat skladby</button>}
               {c.external_id&&<button className="ws-primary" disabled={busy} onClick={()=>void act("confirm",s,c)}>Potvrdit ID</button>}
               {c.mbid&&<span>MusicBrainz lze potvrdit v podrobném nastavení níže.</span>}
               <button disabled={busy} onClick={()=>void act("reject",s,c)}>Odmítnout</button>
-            </div>
+            </div>}
           </details>;
         })}
       </details>;
@@ -156,12 +156,12 @@ function CoverageReport({revision}:{revision:number}){
   </details>;
 }
 
-export function Discovery(){
+export function Discovery({mode:area="both"}:{mode?:"settings"|"batch"|"both"}){
   const [job,set]=useState<Job>(),[offset,page]=useState(0),[message,say]=useState(""),
     [revision,refresh]=useState(0),[busy,wait]=useState(false),[automatic,enable]=useState(false);
   const [deferred,setDeferred]=useState<{pending:number;failed:number;exhausted:number}>();
   const [liveProviders,setLiveProviders]=useState<{provider:string;disabled:boolean;active:boolean;failures:number;retry:number}[]>([]);
-  useEffect(()=>{let live=true;async function read(){try{const r=await api<typeof liveProviders>('/discovery/provider-status');if(live)setLiveProviders(r);const q=await api<{pending:number;failed:number;exhausted:number}>('/discovery/deferred-status');if(live)setDeferred(q);}catch{}}void read();const timer=window.setInterval(read,2500);return ()=>{live=false;window.clearInterval(timer);};},[]);
+  useEffect(()=>{if(area==="batch")return;let live=true;let active=false;async function read(){if(active||document.hidden)return;active=true;try{const r=await api<typeof liveProviders>('/discovery/provider-status');if(live)setLiveProviders(r);const q=await api<{pending:number;failed:number;exhausted:number}>('/discovery/deferred-status');if(live)setDeferred(q);}catch{}finally{active=false;}}void read();const timer=window.setInterval(read,2500);return ()=>{live=false;window.clearInterval(timer);};},[]);
   const [providers,setProviders]=useState<Provider[]>([]),[completeness,setCompleteness]=useState<Completeness[]>([]),
     [probes,setProbes]=useState<Record<string,Probe>>({}),[testing,setTesting]=useState("");
   useEffect(()=>{
@@ -214,9 +214,9 @@ export function Discovery(){
   }
   const mb=providers.some(p=>p.name==="MusicBrainz"&&p.enabled);
   return <section className="panel studio-panel">
-    <h2>Identifikace vydání</h2>
-    <p>Core odešle zapnutým zdrojům názvy alb a interpretů u nepropojených vydání. Skladby porovná místně. Pozastavení dokončí rozpracované vydání.</p>
-    <section className="provider-settings">
+    {area!=="settings"&&<><h2>Identifikace vydání</h2>
+    <p>Core odešle zapnutým zdrojům názvy alb a interpretů u nepropojených vydání. Skladby porovná místně. Pozastavení dokončí rozpracované vydání.</p></>}
+    {area!=="batch"&&<section className="provider-settings">
       <h3>Nastavení poskytovatelů</h3>
       <p className="muted">Přístupové údaje zůstávají v konfiguraci Core. Test odešle pouze pevný kontrolní dotaz, ne údaje z knihovny.</p>
       {providers.map(provider=><div className="provider-setting" key={provider.name}>
@@ -241,9 +241,9 @@ export function Discovery(){
         </li>)}</ol>
         <small>Pořadí ovlivňuje hledání kandidátů. Automatické potvrzení zůstává vyhrazené MusicBrainz.</small>
       </div>
-      <p className="muted">Požadavky a čekání podle limitu sledujte v Studio → Komunikace.</p>
-    </section>
-    {job&&<>
+      <p className="muted">Požadavky a čekání podle limitu sledujte v Systém → Diagnostika komunikace.</p>
+    </section>}
+    {area!=="settings"&&job&&<>
       <label><input type="checkbox" checked={automatic} disabled={job.active||!mb} onChange={e=>enable(e.target.checked)}/>
         V nové dávce automaticky propojit jednoznačné shody včetně interpreta, alba a skladeb</label>
       <p className="muted">Dávka načítá údaje z potvrzených ID Discogs, TheAudioDB a iTunes. V detailu lze načíst jejich textové údaje do dočasného náhledu s odkazem na zdroj. Uložené a ruční údaje zůstávají nedotčené.</p>

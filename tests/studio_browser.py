@@ -324,11 +324,17 @@ def main(root):
             page.route("**/info/*/release/external",lambda r:r.fulfill(json={
                 "sources":[{"provider":"iTunes","state":"ready","data":{"name":"Edition fixture"}}]}))
             center.get_by_role("button",name="Získat údaje",exact=True).click()
+            modal=center.get_by_role('dialog',name='Získat údaje')
+            assert modal.get_by_label('Vyhledávací dotaz').input_value()=='Album 98'
             buttons=center.get_by_role("button",name="Potvrdit ID",exact=True)
             center.get_by_text("Edition fixture",exact=True).wait_for()
             buttons.first.click()
             center.get_by_text("Discogs · Propojeno",exact=True).wait_for()
             assert buttons.count()==1 and len(calls)==1
+            assert modal.locator('.candidate').count()==2
+            page.keyboard.press('Escape')
+            modal.wait_for(state='detached')
+            center.get_by_role('heading',name='Album 98',exact=True).wait_for()
             center.get_by_role("button",name="Skladby",exact=True).click()
             center.get_by_role('button',name='Upravit album',exact=True).click()
             workspace.locator('.ws-inspector').get_by_role('button',name='Zrušit',exact=True).click()

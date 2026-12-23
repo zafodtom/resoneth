@@ -6,7 +6,7 @@ import time
 from urllib.error import HTTPError
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from . import providers as p
 from .communication import Temporary, note
 from .metadata_adapters import configured_manager
@@ -532,7 +532,7 @@ def batch_router(store,manager=None):
         return {'ok':True}
 
     @api.get('/candidates/{release}/{kind}')
-    def candidates(release: str, kind: str, missing_only:bool=False, artist:str=""):
+    def candidates(release: str, kind: str, missing_only:bool=False, artist:str="", q:str=Query("",max_length=200), provider:str=""):
         from fastapi.responses import JSONResponse
         if kind not in ('artist','album','release'):
             raise HTTPException(422,'Neplatný typ entity.')
@@ -550,7 +550,13 @@ def batch_router(store,manager=None):
         if missing_only:
             linked={x['provider'] for x in store.all("SELECT provider FROM external_links WHERE kind=? AND entity=? AND state IN ('manual','automatic')",(kind,rows[0][kind+'_id']))}
             order=[name for name in order if name not in linked]
-        outcomes = manager.search(order,kind,local)
+        if provider:
+            order=[name for name in order if name==provider]
+        # An alternative search spelling must not change local scoring or the confirmation snapshot.
+        query=local.copy()
+        if q.strip():
+            query['artist' if kind=='artist' else 'album']=q.strip()
+        outcomes = manager.search(order,kind,query)
         with lock:
             now = time.monotonic()
             for key in list(previews):

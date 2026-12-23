@@ -911,6 +911,46 @@ class StudioTests(unittest.TestCase):
                 self.assertNotIn('test-only',response.text)
                 self.assertNotIn('test-only',client.get('/api/v1/discovery/providers').text)
 
+    def test_select_provider_fields_with_expiry_and_conflicts(self):
+        from core.metadata_manager import Result
+        with patch.dict('os.environ',{'RESONETH_DISCOGS_TOKEN':'fixture'}):
+            client,url,_=self.discovery_fixture()
+            entity=self.store.one('SELECT album_id FROM identities LIMIT 1')['album_id']
+            self.store.execute("INSERT INTO external_links VALUES('album',?,'Discogs','123','manual',1)",(entity,))
+            endpoint=url+'album/external'
+            def preview():
+                with patch('core.metadata_manager.MetadataManager.independent',return_value=[
+                        ('Discogs',Result('ready',dict(date='2004',name='Record',biography='Private')))]):
+                    return client.post(endpoint,json={}).json()['sources'][0]
+            a,b=preview(),preview()
+            self.assertEqual(a['eligible'],['date','name'])
+            self.assertFalse(client.get(url+'album').json()['cached_fields'])
+            def select(row,field):
+                return client.post(endpoint+'/select',json={'token':row['token'],'fields':[field]}).status_code
+            self.assertEqual(select(preview(),'biography'),422)
+            self.assertEqual(select(a,'date'),200)
+            self.assertEqual(select(a,'date'),409)
+            self.assertEqual(select(b,'name'),409)
+            rows=client.get(url+'album').json()['cached_fields']
+            self.assertEqual([(r['field'],r['value']) for r in rows],[('date','2004')])
+            self.assertLessEqual(rows[0]['expires']-rows[0]['updated'],21600)
+            stale=preview()
+            self.store.execute("DELETE FROM external_links WHERE provider='Discogs'")
+            self.assertEqual(select(stale,'date'),409)
+
+    def test_search_override_does_not_change_candidate_evidence(self):
+        from core.metadata_manager import Result
+        client,_,_=self.discovery_fixture()
+        release=self.store.one('SELECT release_id FROM identities LIMIT 1')['release_id']
+        url='/api/v1/discovery/candidates/'+release+'/album'
+        hit=dict(external_id='1',name='Record',credit='Band',year='2004')
+        with patch('core.metadata_manager.MetadataManager.search',return_value=[('iTunes',Result('review',[hit]))]) as search:
+            r=client.get(url,params={'q':'Record alternate','provider':'iTunes'})
+        self.assertEqual(search.call_args.args[0],['iTunes'])
+        self.assertEqual(search.call_args.args[2]['album'],'Record alternate')
+        self.assertIn('název',r.json()['sources'][0]['candidates'][0]['matches'])
+        self.assertEqual(client.get(url,params={'q':'a'*201}).status_code,422)
+
     def test_provider_order_is_persisted_and_used_for_candidates(self):
         client,_url,_=self.discovery_fixture()
         default=['Discogs','MusicBrainz','iTunes']

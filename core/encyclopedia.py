@@ -1,5 +1,8 @@
 """Private articles, local lyrics and opt-in MusicBrainz core data."""
 import json
+import secrets
+import threading
+from .discovery import CACHEABLE_DISCOGS
 import time
 from pathlib import PurePosixPath
 from typing import Literal
@@ -95,6 +98,11 @@ class Refresh(Model):
 class Match(Model):
     mbid:UUID
     confirm:float=0
+
+
+class CacheSelection(Model):
+    token: str
+    fields: list[str]
 
 
 def router(store,music,manager=None):
@@ -225,6 +233,38 @@ def router(store,music,manager=None):
                 break
         return JSONResponse({'sources':sources},headers={'Cache-Control':'no-store'})
 
+    # Keep only a bounded set of short-lived, eligible facts inside this Core process.
+    previews={}
+    preview_lock=threading.Lock()
+
+    def version(c,kind,entity):
+        return tuple(tuple(r) for r in c.execute("""SELECT source,language,updated FROM articles
+            WHERE kind=? AND entity=? UNION ALL SELECT provider,field,updated FROM external_fields
+            WHERE kind=? AND entity=? AND provider='Discogs' ORDER BY 1,2,3""",(kind,entity,kind,entity)))
+
+    @api.post('/{track}/{kind}/external/select')
+    def select_fields(track:str,kind:Literal['album','release'],body:CacheSelection):
+        with preview_lock:
+            preview=previews.pop(body.token,None)
+        if not preview or preview[0]<=time.time() or preview[1:3]!=(track,kind):
+            raise HTTPException(409,'Obnovte náhled.')
+        expires,_,_,entity,link,stamp,facts=preview
+        if not body.fields or not set(body.fields)<=facts.keys():
+            raise HTTPException(422,'Neplatný výběr polí.')
+        with store.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            current=c.execute('SELECT '+kind+'_id FROM identities WHERE track_id=?',(track,)).fetchone()
+            linked=c.execute("""SELECT 1 FROM external_links WHERE kind=? AND entity=? AND provider='Discogs'
+                AND external_id=? AND state IN ('manual','automatic')""",(kind,entity,link)).fetchone()
+            if not current or current[0]!=entity or not linked or version(c,kind,entity)!=stamp or 'Discogs' not in manager.adapters:
+                raise HTTPException(409,'Údaje se změnily. Obnovte náhled.')
+            for field in set(body.fields):
+                record_field(c,kind,entity,'Discogs',field,'ready')
+                c.execute("""UPDATE external_fields SET value=?,expires=? WHERE kind=? AND entity=?
+                    AND provider='Discogs' AND field=? AND language='und'""",
+                    (facts[field],expires-300+21600,kind,entity,field))
+        return {'ok':True}
+
     @api.post('/{track}/{kind}/external')
     def external_details(track:str,kind:Literal['artist','album','release'],body:dict|None=None):
         entity,_=context(track,kind)
@@ -245,6 +285,8 @@ def router(store,music,manager=None):
         requests=[(link['provider'],'detail',dict(kind=kind,external_id=link['external_id']))
                   for link in links if link['provider'] in manager.adapters
                   and link['external_id'].isascii() and link['external_id'].isdigit()]
+        with store.connect() as c:
+            stamp=version(c,kind,entity)
         responses=iter(manager.independent(requests))
         requested={(name,query['external_id']) for name,_,query in requests}
         if context(track,kind)[0]!=entity:
@@ -264,6 +306,17 @@ def router(store,music,manager=None):
             entry=dict(provider=provider,external_id=external_id,state=result.state,url=url,retry=result.retry)
             if result.state=='ready' and isinstance(result.value,dict):
                 entry['data']=result.value
+                if provider=='Discogs' and kind in ('album','release'):
+                    facts={k:v[:12000] for k,v in result.value.items()
+                           if k in CACHEABLE_DISCOGS and isinstance(v,str) and v.strip()}
+                    if facts:
+                        now=time.time()
+                        token=secrets.token_urlsafe(24)
+                        with preview_lock:
+                            while previews and (len(previews)>=64 or next(iter(previews.values()))[0]<=now):
+                                previews.pop(next(iter(previews)))
+                            previews[token]=(now+300,track,kind,entity,external_id,stamp,facts)
+                        entry.update(token=token,eligible=sorted(facts))
             sources.append(entry)
         return JSONResponse({'sources':sources},headers={'Cache-Control':'no-store'})
 

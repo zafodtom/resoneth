@@ -51,6 +51,7 @@ export default function Studio(props:Props){
   const initialSection:Section=({overview:"home",library:"albums",studio:"workspace",tools:"tools",playlists:"playlists",history:"history",system:"system"} as const)[props.area];
   const previous=props.area==="studio"?undefined:memory.get(props.area);
   const [entity,inspect]=useState<Context|undefined>(props.editor);
+  const [toList,openList]=useState(false);
   const [editing,bulk]=useState(false);
   const close=()=>{inspect(undefined);if(!library)props.onClose();};
   const [loc,setLoc]=useState(previous?.loc??initial(initialSection));
@@ -186,7 +187,7 @@ export default function Studio(props:Props){
     void act("playlist.append",async()=>{
       const tracks:string[]=[];
       const epoch=selectionEpoch.current;
-      if(!grouped||detail)tracks.push(...ids);
+      if(!grouped)tracks.push(...ids);
       else for(const id of ids){
         const filter:Record<string,string>=section==="artists"?{artist:id}:{release:id};
         for(let offset=0;;offset+=100){
@@ -269,7 +270,7 @@ export default function Studio(props:Props){
         <p>{num(info.dr)} / {num(info.tracks)} skladeb s údajem DR</p>
         <button onClick={()=>go(initial("tracks","Bez DR",{status:"no_dr"}),true)}>Zobrazit bez DR ({num(info.tracks-info.dr)})</button></section>}
       {section==="communication"&&<Communication key={refresh}/>}
-      {section==="discovery"&&<Discovery/>}
+      {section==="discovery"&&<Discovery mode={props.area==="system"?"settings":props.area==="tools"?"batch":"both"}/>}
       {(section==="manage"||section==="duplicates")&&<Management edit={id=>props.onEdit(id,"track")} key={section+refresh} duplicates={section==="duplicates"}/>}
       {section==="devices"&&<Devices {...props}/>}
       {section==="jobs"&&<>
@@ -330,7 +331,8 @@ export default function Studio(props:Props){
       {url&&!playlist&&<div className="s-alpha">{["","#",..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map(k=>
         <button key={k} aria-pressed={(params.letter||"")===k} onClick={()=>filter("letter",k)}>{k||"Vše"}</button>)}</div>}
       {url&&!grid&&bulkTracks&&<div className="s-tools"><span>Vybráno: {picked.length}</span>{add("Vybrané skladby",bulkQueue,!picked.length)}<button disabled={busy} onClick={()=>void run("studio.select_all",selectAll)}>Vybrat vše</button><button disabled={!picked.length} onClick={()=>{selectionEpoch.current++;setPicked([]);}}>Zrušit výběr</button>
-        {!!picked.length&&<>{listSelect}<button disabled={busy||!list} onClick={()=>addSelection(picked)}>Přidat výběr do playlistu</button></>}
+        <button disabled={busy||!picked.length} onClick={()=>openList(true)}>Do playlistu</button>
+        {toList&&<Modal title="Přidat výběr do playlistu" close={()=>openList(false)}>{listSelect}<button disabled={busy||!list||!picked.length} onClick={()=>{openList(false);addSelection(picked);}}>Přidat výběr</button></Modal>}
         {!library&&section==="tracks"&&<button disabled={!picked.length||busy} onClick={()=>bulk(true)}>Upravit metadata</button>}</div>}
       {editing&&<Modal title={"Upravit metadata · "+picked.length} close={()=>bulk(false)}><Editor expanded ids={picked} done={()=>{bulk(false);update();}}/></Modal>}
       {entity&&<Modal title={entity.name||"Hudební encyklopedie"} close={close}>

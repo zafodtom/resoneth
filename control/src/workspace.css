@@ -108,3 +108,26 @@
 .wiki-hit button{flex:none}
 .ws .warning{color:#ffb6a1}
 @media(max-width:850px){.ws .ws-hero{gap:8px;padding:8px}.ws .ws-hero .ws-art{width:76px}.sources .wiki-hit{flex-wrap:wrap}}
+
+.ws .tree-filter{position:sticky;top:-12px;background:#101216;padding-top:10px;z-index:2}
+.ws .ws-hero{gap:14px;padding:9px 12px}
+.ws .ws-hero .ws-art{width:clamp(90px,9vw,144px)}
+.ws .ws-hero .ws-actions .icon{width:17px;height:17px;color:inherit}
+.ws .ws-hero p,.ws .ws-hero h1{margin:2px 0}
+.ws .ws-hero .ws-bio{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.ws :is(.ws-actions,.ws-tabs,.ws-inspector) button{min-height:33px;padding:5px 9px}
+.ws .focus-label{display:block;color:var(--gold);font-weight:650;border-left:3px solid;padding-left:9px}
+.ws .source-dialog{width:min(1120px,95vw);max-width:95vw;max-height:90dvh;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:12px;padding:0;overflow:hidden}
+.source-dialog[open]{display:flex;flex-direction:column}
+.source-dialog::backdrop{background:#000a}
+.source-dialog header,.source-dialog footer{padding:14px 18px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;flex:none;border-bottom:1px solid var(--line)}
+.source-dialog header strong{overflow-wrap:anywhere;font-size:16px}
+.source-dialog footer{border-top:1px solid var(--line);border-bottom:none}
+.source-dialog .ws-body{overflow:auto;overscroll-behavior:contain;padding:0 18px 14px}
+.source-dialog fieldset{min-width:0;border:0;padding:0}
+.source-dialog form{min-width:0}
+.compare-fields{display:grid;grid-template-columns:minmax(65px,1fr) repeat(2,minmax(0,3fr));gap:5px;align-items:stretch}
+.compare-row{display:contents}
+.compare-fields button{white-space:pre-wrap;overflow-wrap:anywhere;display:block;max-height:160px;overflow:auto}
+.ws .compare-fields button[aria-pressed=true]{border-color:var(--gold);background:#352e21}
+@media(max-width:850px){.ws .ws-hero .ws-art{width:76px}.ws .tree-filter{top:0}.source-dialog header,.source-dialog footer{padding:8px}.source-dialog .ws-body{padding:8px}}

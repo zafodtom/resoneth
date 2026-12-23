@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from "react";
 import {api,clock,type Track} from "./api";
-import {SourcePanel} from "./SourcePanel";
+import {SourceDialog} from "./SourcePanel";
 import {Article} from "./Article";
 import {Editor} from "./Management";
 import {Icon} from "./Icon";
@@ -142,7 +142,7 @@ export function Workspace({overview,index,revision,update,leave}:Props){
   const [here,set]=useState(()=>lastPlace||start("artists"));
   const [past,back]=useState<Place[]>([]),[future,forward]=useState<Place[]>([]);
   const [picked,pick]=useState<string[]>([]),[tab,show]=useState("list"),[notice,say]=useState("");
-  const [query,search]=useState(""),[narrow,panel]=useState(false);
+  const [query,search]=useState(here.q),[narrow,panel]=useState(false);
   const [renaming,rename]=useState(false);
   const [request,fetchData]=useState(0),[articleVersion,refreshArticle]=useState(0);
   const [treePage,setTreePage]=useState(0);
@@ -220,9 +220,8 @@ export function Workspace({overview,index,revision,update,leave}:Props){
     if(next==="editions"||tab==="editions"){search("");set({...here,focus:"",q:"",letter:"",offset:0,sort:"",desc:false});}
   }
   function getData(specific=false){
-    if(!allow())return;
-    set({...here,focus:""});chooseRelease(specific?"release":"");
-    rename(false);show("sources");pick([]);fetchData(n=>n+1);
+    if(dirty.current){say("Nejprve uložte nebo zrušte úpravy.");return;}
+    chooseRelease(specific?"release":"");fetchData(n=>n+1);
   }
   function editAlbum(){
     if(!allow())return;
@@ -260,8 +259,8 @@ export function Workspace({overview,index,revision,update,leave}:Props){
     <aside className="ws-tree" aria-label="Strom knihovny">
       <button className="ws-mobile" onClick={()=>panel(!narrow)}>{narrow?"Skrýt strom":"Procházet knihovnu"}</button>
       <div className={narrow?"":"ws-collapse"}>
-        {listing&&<><input aria-label="Hledat v aktuální větvi" type="search" maxLength={200} placeholder="Hledat ve větvi…" value={query} onChange={e=>search(e.target.value)}/>
-          {view!=="genres"&&<div className="ws-letters">{"#ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map(c=><button key={c} aria-pressed={letter===c} onClick={()=>filter({letter:letter===c?"":c})}>{c}</button>)}</div>}</>}
+        <div className="tree-filter"><input aria-label="Hledat v aktuální větvi" type="search" maxLength={200} placeholder="Hledat ve větvi…" value={query} onChange={e=>search(e.target.value)}/>
+          {view!=="genres"&&<div className="ws-letters">{"#ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map(c=><button key={c} aria-pressed={letter===c} onClick={()=>filter({letter:letter===c?"":c})}>{c}</button>)}</div>}</div>
         {(Object.keys(roots) as Root[]).filter(k=>k!=="releases").map(k=><div key={k}>
           <button className="ws-node" aria-expanded={root===k} onClick={()=>move(start(k))}><Icon name={root===k?"down":"right"}/>{roots[k]}<small>{overview&&k!=="genres"&&k!=="compilations"?count(overview[k]):""}</small></button>
           {root===k&&k==="artists"&&<div className="ws-branch">
@@ -301,7 +300,7 @@ export function Workspace({overview,index,revision,update,leave}:Props){
         </>}
         {(kind==="album"||kind==="release")&&<button aria-pressed={tab==="art"} onClick={()=>selectTab("art")}>Obaly a média</button>}
         {current&&kind!=="genre"&&<button aria-pressed={tab==="notes"} onClick={()=>selectTab("notes")}>Poznámky</button>}
-        {request>0&&<button aria-pressed={tab==="sources"} onClick={()=>selectTab("sources")}>Zdroje</button>}
+
         {kind==="genre"&&<button onClick={()=>navigate("genres")}>Spravovat žánry</button>}
       </div>
       {error&&<p role="alert">{error}</p>}
@@ -335,13 +334,14 @@ export function Workspace({overview,index,revision,update,leave}:Props){
             {tableTracks&&<td>{r.dr||"—"}</td>}</tr>)}</tbody></table>}
       </div></>:tab!=="sources"&&track&&current&&current.kind!=="genre"&&<div className="ws-scroll ws-body">
         {tab==="article"||tab==="meta"||tab==="notes"?<Article key={track+current.kind+tab} track={track} initialKind={current.kind} direct edit={tab!=="article"} reading={tab==="article"} notesOnly={tab==="notes"}
-          manualOnly={tab!=="article"} onDirty={v=>dirty.current=v} onSaved={saved} onMatched={update}/>:<Editor ids={[activeRelease||track]} edition artworkOnly done={saved}/>}
+          reload={tab==="article"?articleVersion:undefined} manualOnly={tab!=="article"} onDirty={v=>dirty.current=v} onSaved={saved} onMatched={update}/>:<Editor ids={[activeRelease||track]} edition artworkOnly done={saved}/>}
       </div>}
-      {request>0&&track&&current&&current.kind!=="genre"&&<div className="ws-scroll ws-body" hidden={tab!=="sources"}>
-        <SourcePanel key={track+current.kind+explicitRelease} name={current.name} request={request}
-          editionTrack={kind==="album"?activeRelease:undefined} track={explicitRelease?activeRelease||track:track} kind={explicitRelease?"release":current.kind}
-          release={releaseId||resolved.value?.release_id} onArticle={()=>refreshArticle(n=>n+1)}/>
-      </div>}
+      {request>0&&(explicitRelease==="track"&&focus?
+        <SourceDialog name={detail.value?.title||"Skladba"} track={focus} kind="track" request={request}
+          close={()=>fetchData(0)} onArticle={()=>refreshArticle(n=>n+1)}/>:
+        track&&current&&current.kind!=="genre"&&<SourceDialog key={track+current.kind+explicitRelease} name={current.name} request={request}
+          editionTrack={kind==="album"&&!explicitRelease?activeRelease:undefined} track={explicitRelease?activeRelease||track:track} kind={explicitRelease?"release":current.kind}
+          release={releaseId||resolved.value?.release_id} close={()=>fetchData(0)} onArticle={()=>refreshArticle(n=>n+1)}/>)}
     </div>
     <div className="ws-inspector" aria-label="Inspektor">
       {renaming&&current&&header?<AlbumForm album={current} summary={header} dirty={v=>dirty.current=v}
@@ -351,12 +351,12 @@ export function Workspace({overview,index,revision,update,leave}:Props){
           set({...here,path:[...path.slice(0,-1),{...current,name:changes.album||current.name,artist:changes.album_artist||current.artist}]});
           saved();
         }}/>:picked.length?<><h2>Výběr · {picked.length}</h2><Editor key={JSON.stringify(picked)} ids={picked} expanded done={saved}/></>:focus&&listing?<>
+        <small className="focus-label">Vybraná skladba · {detail.value?.track||"—"}</small>
         <h2>{detail.value?.title||"Skladba"}</h2>
+        <button disabled={!detail.value} onClick={()=>{if(dirty.current){say("Nejprve uložte změny.");return;}chooseRelease("track");fetchData(n=>n+1);}}><Icon name="refresh"/>Získat údaje</button>
         {detail.value&&<TrackForm key={focus+":"+detailVersion} row={detail.value} dirty={v=>dirty.current=v} done={saved}/>}
-        <Article track={focus} key={focus} edit/>
-      </>:<><h2>{current?.name||roots[root]}</h2>{kind==="artist"&&<><h3>Základní informace</h3><dl><div><dt>Země</dt><dd>{bio.origin||"—"}</dd></div><div><dt>Aktivní</dt><dd>{bio.activity||"—"}</dd></div></dl></>}<h3>V knihovně</h3>
-        <dl><div><dt>{listing?roots[tab==="editions"?"releases":view]:roots[view]}</dt><dd>{data?.total??"—"}</dd></div>
-        {current&&<><div><dt>Skladby</dt><dd>{current.n}</dd></div><div><dt>Délka</dt><dd>{clock(current.duration)}</dd></div></>}</dl>
+        <Article track={focus} key={focus} reload={articleVersion} edit/>
+      </>:<>{!current&&<><h2>{roots[root]}</h2><p>{data?.total??"—"} položek</p></>}
         <h3>Rychlé operace</h3>
         {current&&kind!=="genre"&&<button onClick={()=>selectTab("article")}>Encyklopedie</button>}
         {kind==="album"&&activeRelease&&<button onClick={()=>getData(true)}>Vyhledat konkrétní edici</button>}
