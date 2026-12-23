@@ -38,9 +38,9 @@ function Art({src}:{src?:string}){
   return <span className="ws-art"><Icon name="wave"/>{src&&<img key={src} loading="lazy" src={src} alt="" onError={e=>e.currentTarget.hidden=true}/>}</span>;
 }
 const artwork=(r:Row)=>{const id=r.cover||r.covers?.split(",")[0];return id?"/api/v1/tracks/"+encodeURIComponent(id)+"/artwork":undefined;};
-const fields={year:"Rok vydání",title:"Název",artist:"Interpret",album:"Album",album_artist:"Interpret alba",genre:"Žánr",disc:"Disk",track:"Číslo skladby"};
+const fields={year:"Rok vydání",title:"Název",artist:"Interpret",album:"Album",album_artist:"Interpret alba",genre:"Žánr",disc:"Disk",track:"Číslo skladby",composer:"Skladatel",lyricist:"Textař",conductor:"Dirigent"};
 type Field=keyof typeof fields;
-type Detail=Track&{size:number;year?:string;issues?:string};
+type Detail=Track&{composer?:string;lyricist?:string;conductor?:string;size:number;year?:string;issues?:string};
 function TrackForm({row,done,dirty}:{row:Detail;done:()=>void;dirty:(v:boolean)=>void}){
   const [changes,change]=useState<Partial<Record<Field,string>>>({});
   const [busy,wait]=useState(false),[error,say]=useState("");
@@ -406,7 +406,7 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
         {current&&<><h2>{current.name}</h2><p>{[header?.artist,header?.year,header?.label,header?.catalog_number,header?.genre].filter(Boolean).join(" · ")}</p>
           {kind==="artist"&&<p>{[bio.origin,bio.activity,bio.genres,bio.members].filter(Boolean).join(" · ")}</p>}
           <p>{kind==="artist"?"Alba":"Skladby"} · {data?.total??"—"} {current.editions?" · Vydání "+current.editions:""}</p>
-          {kind!=="genre"&&<button disabled={!track} onClick={()=>getData()}>Získat údaje</button>}</>}
+          </>}
       </>}
       {!focus&&!picked.length&&current&&current.kind!=="genre"&&track&&<>
         {kind==="album"&&activeRelease&&<button onClick={()=>getData(true)}>Vyhledat konkrétní edici</button>}

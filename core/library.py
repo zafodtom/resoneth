@@ -27,6 +27,7 @@ def read_tags(file, relative):
         raise ValueError("Unsupported audio")
     tags = audio.tags or {}
     aliases={
+        "composer":("TCOM","©wrt"),"lyricist":("TEXT",),"conductor":("TPE3",),
         "date":("TDRC","TYER","©day"),"compilation":("TCMP","cpil"),
         "label":("LABEL","TPUB","publisher"),"catalognumber":("CATALOGNUMBER","catalogno","TXXX:CATALOGNUMBER"),"media":("MEDIA","TMED"),
         "edition":("TXXX:EDITION","TXXX:Edition"),"title":("TIT2","©nam"),"artist":("TPE1","©ART"),"album":("TALB","©alb"),

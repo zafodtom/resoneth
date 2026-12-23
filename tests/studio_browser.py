@@ -498,6 +498,7 @@ def main(root):
             payload=appended.value.request.post_data_json
             assert payload['action']=='add' and len(payload['ids'])==1,payload
             page.get_by_role('link',name='Nástroje',exact=True).click()
+            page.locator("aside").get_by_text("Nástroje",exact=True).click()
             page.locator('.task-grid').wait_for()
             assert page.locator('.task-grid button').count()==6
             # No real player: verify direct handoff to an active target and automatic selection.

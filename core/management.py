@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from .catalog import index_track, identity, key
 
+CREDITS = ('composer','lyricist','conductor')
 FIELDS = ('title','artist','album','album_artist','genre','disc','track')
 
 
@@ -117,7 +118,7 @@ def router(store):
             raise HTTPException(422,'Neplatný výběr')
         changes = {}
         for field,value in body.changes.items():
-            if field not in (*FIELDS,'year') or (value is not None and (not value.strip() or len(value)>300)):
+            if field not in (*FIELDS,*CREDITS,'year') or (value is not None and (not value.strip() or len(value)>300)):
                 raise HTTPException(422,'Neplatné pole nebo hodnota')
             if value is not None:
                 value = value.strip()
@@ -148,8 +149,11 @@ def router(store):
                 if not row:
                     raise HTTPException(409,'Spusťte indexaci knihovny')
                 original=json.loads(row['original'])
-                original['year']=(json.loads(row['raw_tags'] or 'null') or {}).get('date')
-                before={k:row[k] for k in changes}
+                tags=json.loads(row['raw_tags'] or 'null') or {}
+                original['year']=tags.get('date')
+                original.update({k:tags.get(k,'') for k in CREDITS})
+                credits={k:json.loads(v) for k,v in c.execute('SELECT field,value FROM edits WHERE track_id=?',(track,)) if k in CREDITS}
+                before={k:credits.get(k,original[k]) if k in CREDITS else row[k] for k in changes}
                 after={k:original[k] if v is None else v for k,v in changes.items()}
                 previous=dict(c.execute('SELECT field,updated FROM edits WHERE track_id=?',(track,)))
                 rows.append(dict(id=track,title=row['title'],before=before,after=after,manual=previous))

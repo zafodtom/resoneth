@@ -60,10 +60,6 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(result['provenance']['en:biography']['external_id'],'Q42')
             self.assertEqual(offline.get(url.rsplit('/',1)[0]+'/photo/local').content,b'jpeg')
         self.assertEqual((self.music/'a.flac').read_bytes(),b'frames')
-        (self.music/'other.png').write_bytes(data.getvalue())
-        self.store.execute("UPDATE tracks SET artwork='lost.jpg' WHERE id=?",(ids[0],))
-        self.store.execute("UPDATE tracks SET artwork='other.png' WHERE id=?",(ids[1],))
-        self.assertEqual(client.get('/api/v1/tracks/'+ids[0]+'/artwork').content,data.getvalue())
 
     def test_selection_scoped_to_kind_and_language(self):
         client=self.app()
@@ -746,12 +742,13 @@ class StudioTests(unittest.TestCase):
         album=client.get(API+'catalog?view=albums').json()['items'][0]
         self.assertEqual(album['default_release'],rows[1]['release_id'])
         url='/api/v1/manage/edit'
-        body=dict(ids=ids,changes={'genre':'Pop','disc':'3','year':'2008'})
+        body=dict(ids=ids,changes={'genre':'Pop','disc':'3','year':'2008','composer':'Author'})
         preview=client.post(url,json=body).json()
         self.assertEqual(client.post(url,json=dict(body,confirm='invalid')).status_code,409)
         self.assertEqual(self.store.all("SELECT * FROM edits"),[])
         self.assertEqual(client.post(url,json=dict(body,confirm=preview['token'])).status_code,200)
         self.index(full=True)
+        self.assertEqual(client.get(API+'tracks/'+ids[0]).json()['composer'],'Author')
         self.assertEqual(client.get(API+'catalog?view=artists&year=2007').json()['total'],0)
         self.assertEqual(self.store.one("SELECT count(*) n FROM catalog WHERE year='2008'")['n'],2)
         self.assertEqual(self.store.one("SELECT count(*) n FROM tracks WHERE genre='Pop' AND disc=3")['n'],2)

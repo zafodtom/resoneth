@@ -5,7 +5,7 @@ import re
 import sqlite3
 from typing import Literal
 from fastapi import APIRouter, HTTPException, Query, Response
-from .management import normalize
+from .management import normalize, CREDITS
 from pydantic import Field
 from .db import uid
 from .catalog import key
@@ -305,6 +305,9 @@ def studio_router(store):
         if not row:
             raise HTTPException(404,'Neznámá skladba')
         row['raw_tags'] = json.loads(row['raw_tags'] or 'null')
+        row.update({k:(row['raw_tags'] or {}).get(k,'') for k in CREDITS})
+        row.update({r['field']:json.loads(r['value']) for r in store.all(
+            'SELECT field,value FROM edits WHERE track_id=?',(id,)) if r['field'] in CREDITS})
         row['genres'] = store.all('SELECT main,sub FROM genre_map JOIN track_genres USING(alias) WHERE track_id=?',(id,))
         row.update(store.one('SELECT count(*) events,max(ended) last,sum(elapsed) listened FROM history WHERE track_id=?',(id,)))
         return row
