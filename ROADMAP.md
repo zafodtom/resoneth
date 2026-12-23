@@ -1,10 +1,14 @@
 # Current approved roadmap
 
-**dev · 0.9.0-alpha.7** · [approved scope](docs/PLAN_0.7-0.9.md) · [implementation, CI, open limitations and practical checks](docs/ACCEPTANCE_0.7-0.9.md). Trimenor integrated. Stable baseline on main remains 0.6.0. No merge or deployment. Studio nyní porovnává konkrétní vydání, eviduje odmítnutí a umí prověřit automatické vazby. Parallel provider search, per-provider retry batches and scoped enrichment implemented. Shared transport scheduling, optional source controls, artist discography previews and per-field coverage are implemented. [Provider setup](docs/EXTERNAL_SERVICES.md). Live acceptance remains open. Keep [previous Windows gaps](docs/ACCEPTANCE_0.6.md) open.
+**dev · 0.9.0-alpha.7** · [approved scope](docs/PLAN_0.7-0.9.md) · [implementation, CI, open limitations and practical checks](docs/ACCEPTANCE_0.7-0.9.md). Trimenor integrated. Stable baseline on main remains 0.6.0. No merge or deployment. Studio nyní porovnává konkrétní vydání, eviduje odmítnutí a umí prověřit automatické vazby. Parallel provider search, per-provider retry batches and scoped enrichment implemented. Shared transport scheduling, optional source controls, artist discography previews and per-field coverage are implemented. [Provider setup](docs/EXTERNAL_SERVICES.md). Practical communication acceptance closed with reservations; remaining release checks stay open. Keep [previous Windows gaps](docs/ACCEPTANCE_0.6.md) open.
 
 ## Future UI concept / budoucí koncepce GUI
 
 [Resoneth S01–S09](docs/UI_NEXT_S01-S09.md) – odsouhlasený cílový návrh, makety S01 rev. 2 a S02, koncepční revize. Zahájena základní kostra S01 a S02 ve Studiu včetně metadat a externích služeb. Další rozsah E01–E06 zůstává návrhem. / Studio workspace foundation only. Player and Library retained.
+
+## Next approved direction (2026-12-23)
+
+Alpha.7 communication foundation accepted for transition, not stable release. Alpha.8: revise S01–S09 using field evidence, then implement only after design approval. Alpha.9: integration and stabilization; rc.1: full practical acceptance; 0.9.0: separate release approval. MusicBrainz becomes optional and disabled by default (target, not yet implemented); preserve existing IDs and optional CAA dependencies. No required workflow may depend on MB. Keep Player and Library functional while redesigning Studio first. Separate final encyclopedia content from source search, confirmation and diagnostics. See acceptance record and UI concept.
 
 ## Historical roadmap / původní plán
 
