@@ -49,7 +49,8 @@ export function Management({duplicates,edit}:{duplicates:boolean;edit:(id:string
   type Issue={id:string;title:string;artist:string;album:string;path:string;problems:string};
   const [quality,report]=useState<Issue[]>();
   const [q,find]=useState(""),[group,by]=useState<"problems"|"artist"|"album">("problems");
-  const matches=(r:Pick<Issue,"title"|"artist"|"album"|"path">)=>[r.title,r.artist,r.album,r.path].join(" ").toLowerCase().includes(q.trim().toLowerCase());
+  const normalize=(value:string)=>value.normalize("NFD").replace(/\p{Diacritic}/gu,"").toLowerCase();
+  const matches=(r:Pick<Issue,"title"|"artist"|"album"|"path">)=>normalize([r.title,r.artist,r.album,r.path].join(" ")).includes(normalize(q.trim()));
   const groups=new Map<string,Issue[]>();
   for(const row of quality?.filter(matches)||[]){
     for(const key of group==="problems"?row.problems.split(", "):[row[group]||"Neuvedeno"]){
@@ -58,11 +59,16 @@ export function Management({duplicates,edit}:{duplicates:boolean;edit:(id:string
     }
   }
   useEffect(()=>{
-    const request=duplicates?api<Duplicate[]>("/manage/duplicates").then(setRows):api<Issue[]>("/manage/quality").then(report);
-    request.catch(e=>setMsg(String(e)));
+    let active=true;
+    setMsg("");setRows(undefined);report(undefined);
+    const request=duplicates?api<Duplicate[]>("/manage/duplicates").then(data=>{if(active)setRows(data);}):api<Issue[]>("/manage/quality").then(data=>{if(active)report(data);});
+    request.catch(e=>{if(active)setMsg(String(e));});
+    return ()=>{active=false;};
   },[duplicates]);
   return <section className="panel studio-panel">
     {msg&&<p role="alert">{msg}</p>}
+    {!msg&&!(duplicates?rows:quality)&&<p role="status">Načítám výsledky…</p>}
+    {q.trim()&&(duplicates?rows?.length:quality?.length)?<p role="status">Odpovídá filtru: {(duplicates?rows:quality)?.filter(matches).length}</p>:null}
     <div className="s-tools"><input type="search" placeholder="Hledat skladbu, album, interpreta nebo cestu" value={q} onChange={e=>find(e.target.value)}/>
       {!duplicates&&<select aria-label="Seskupit podle" value={group} onChange={e=>by(e.target.value as typeof group)}>
         <option value="problems">Typ problému</option><option value="artist">Interpret</option><option value="album">Album</option></select>}</div>
