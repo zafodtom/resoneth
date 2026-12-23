@@ -177,7 +177,7 @@ Kontrolovaný základ dev: `8cdf77918154e8f6310c0cdecb0839f31df2f264` (EXT-06 al
 | [S01 rev. 2](ui-next/S01-rev2.png) | Editor hudební knihovny Resoneth.gridy.png | 1672 × 941 | 88bac97fba09b146fe032051fabb53ac39c29e01de273e287b9a666490ebac76 |
 | [S02](ui-next/S02.png) | Tmavý editor hudební knihovny Resoneth.png | 1672 × 941 | 292cce3a5e1b8d368a8a4542049a044daf25f644aab86f8826753a21b62748dc |
 
-## 13. Navrhované implementační etapy E01–E06 (neschválené)
+## 13. Historické navrhované etapy E01–E06 (nahrazené revizí alpha.9)
 
 **Nejsou součástí aktuální dávky, nemají přidělenou verzi a nesmí být spuštěny pouze na základě této evidence.** Nejprve uzavřít nebo podle vlastníka bezpečně přerušit aktuální práci. Po pověření načíst aktuální dev, vyhodnotit existující funkce a rozdíly proti S01–S09, dopracovat otevřené implementační otázky a upravit finální rozsah. Preferovat postupný refaktoring použitelných komponent a API, nikoli přepis celého GUI.
 
@@ -225,3 +225,7 @@ Schválený směr: začít novou generaci GUI, nikoli dále kosmeticky opravovat
 - Rozlišovat ruční hodnoty, uložené externí hodnoty a dočasné náhledy; dodržet licence, atribuci a expiraci. Nezaměňovat funkční načtení s trvalým importem.
 - MusicBrainz volitelný, výchozí vypnutí jako cílový stav; zachovat vazby a kompatibilitu. Diagnostika samostatně.
 - Návrh etap alpha.8/alpha.9/rc.1 je v ROADMAP. Před kódem provést audit existujících komponent, datových kontraktů a návrh obrazovek včetně akceptačních kritérií.
+
+
+## 2026-12-23 — Alpha.9 Unified Experience
+Owner approved [V01–V11 and E00–E06](UI_ALPHA9_V01-V11.md) as the next web GUI implementation scope. This supersedes conflicting earlier UI stage proposals. Alpha.8 remains the implementation baseline; alpha.9 is not implemented or accepted. Preserve current History/statistics and themes; smart playlists, intelligent/AI selection and infrastructure expansion deferred. No deployment, merge or release authorized. All new AC-V checks pending.
