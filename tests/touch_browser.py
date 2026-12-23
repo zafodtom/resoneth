@@ -5,11 +5,11 @@ from playwright.sync_api import sync_playwright, expect
 from player.linux.resoneth_touch.__main__ import make_server
 
 
-def check_touch(browser):
+def check_touch(browser, width=800, height=480):
     with make_server(0) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
-        page = browser.new_page(viewport={"width":800, "height":480}, has_touch=True)
+        page = browser.new_page(viewport={"width":width, "height":height}, has_touch=True)
         page.set_default_timeout(5000)
         commands, errors = [], []
         page.on("pageerror", lambda e: errors.append(str(e)))
@@ -34,9 +34,13 @@ def check_touch(browser):
                 options=dict(enabled=True,idle=120,while_playing=True),photo=None)))
             page.clock.install()
             page.goto(f"http://127.0.0.1:{server.server_port}")
-            expect(page.locator("#connection")).to_have_text("Fronta · 11 / 100")
+            expect(page.locator("#connection")).to_have_text("11/100")
+            expect(page.locator("#player-clock")).to_have_text(__import__("re").compile(r"^\d{2}:\d{2}$"))
+            assert page.locator(".transport button").count() == 8
+            assert page.evaluate("""() => {const a=[...document.querySelectorAll(".transport button")].map(e=>e.getBoundingClientRect());return a.every(r=>Math.abs((r.top+r.bottom)/2-(a[0].top+a[0].bottom)/2)<1 && r.width>=60 && r.height>=60)}""")
+            assert page.evaluate("""() => sourceFormat({codec:"DSF",sample_rate:2822400,channels:2})""") == "DSD64 · 2,8224 MHz · Stereo"
             assert page.evaluate("""() => [...document.querySelectorAll('main button,#status,#seek')].every(e=>{
-              const r=e.getBoundingClientRect();return r.left>=0&&r.right<=800&&r.top>=0&&r.bottom<=480
+              const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight
             }) && document.querySelector('#status').getBoundingClientRect().bottom <=
             document.querySelector('.track').getBoundingClientRect().bottom+1""")
             page.locator('[data-action="play"]').tap()
@@ -73,6 +77,8 @@ def check_touch(browser):
             assert commands[-1]["confirm"] is True
             page.clock.fast_forward(125000)
             expect(page.locator("#ambient")).to_be_visible()
+            expect(page.locator(".ambient-brand")).to_be_visible()
+            assert page.locator("#credit").count() == 0
             page.touchscreen.tap(268,342)
             expect(page.locator("#ambient")).to_be_hidden()
             state.update(ready=False, online=False)
@@ -91,4 +97,5 @@ if __name__=="__main__":
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=shutil.which("google-chrome") or shutil.which("chromium"))
         check_touch(browser)
+        check_touch(browser, 1024, 600)
         browser.close()

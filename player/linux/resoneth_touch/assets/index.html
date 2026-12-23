@@ -4,8 +4,8 @@
 <title>Sokar Touch</title><link rel="stylesheet" href="/touch.css">
 <script defer src="/touch.js"></script></head>
 <body><main>
-<header><strong class="brand"><span class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h3l3-7 4 14 4-14 3 7h3"/></svg></span><span class="brand-name">resoneth <small>Sokar Touch</small></span></strong><span id="connection">Připojuji…</span></header>
-<section class="track"><div class="cover" aria-label="Obal alba"><i></i><span>RESONETH</span><img hidden id="art" alt=""></div><div class="details">
+<header><strong class="brand"><span class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h3l3-7 4 14 4-14 3 7h3"/></svg></span><span class="brand-name">resoneth <small>Sokar Touch</small></span></strong><time id="player-clock"></time></header>
+<section class="track"><span id="connection" role="status">Připojuji…</span><div class="cover" aria-label="Obal alba"><i></i><span>RESONETH</span><img hidden id="art" alt=""></div><div class="details">
 <h1 id="track">Čekám na Core</h1><h2 id="artist"></h2><p id="album"></p><p id="genre" class="muted"></p><p id="format" class="format"></p><p id="status" role="status"></p></div></section>
 <section class="timeline"><span id="elapsed">0:00</span><div id="seek" role="slider" tabindex="0" aria-disabled="true" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-label="Pozice skladby"><progress max="1" value="0" aria-hidden="true"></progress></div><span id="duration">0:00</span></section>
 <section class="transport" aria-label="Ovládání přehrávání">
@@ -16,11 +16,12 @@
 <button disabled data-action="stop" aria-label="Zastavit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1" fill="currentColor"/></svg></button>
 <button disabled data-action="like" aria-label="Líbí se" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10v10H3V10zm0 0 5-7c2 0 3 2 2 6h5c2 0 2 1 1 4l-2 7H7"/></svg></button>
 <button disabled data-action="dislike" aria-label="Nelíbí se" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 14V4H3v10zm0 0 5 7c2 0 3-2 2-6h5c2 0 2-1 1-4l-2-7H7"/></svg></button>
+<button disabled class="random" data-action="random" aria-label="100 náhodných skladeb" title="100 náhodných skladeb">100</button>
 </section>
-<footer><button disabled class="random" data-action="random">Nahradit frontu · 100 náhodných skladeb</button><span id="feedback" aria-live="polite"></span></footer>
+<footer><span id="feedback" aria-live="polite"></span></footer>
 </main>
 <dialog id="confirm">
 <h2>Nahradit celou frontu?</h2>
 <p>Vybere se až 100 náhodných skladeb. Přehrávání se zastaví a počká na Play.</p>
 <div><button id="cancel" autofocus>Zrušit</button><button id="replace">Nahradit frontu</button></div>
-</dialog><button id="ambient" hidden aria-label="Zpět k přehrávání"><img id="photo" hidden alt=""><strong id="clock"></strong><span id="date"></span><span id="caption"></span><small id="credit"></small></button></body></html>
+</dialog><button id="ambient" hidden aria-label="Zpět k přehrávání"><img id="photo" hidden alt=""><strong id="clock"></strong><span id="date"></span><span id="caption"></span><strong class="brand ambient-brand"><span class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h3l3-7 4 14 4-14 3 7h3"/></svg></span><span class="brand-name">resoneth</span></strong></button></body></html>

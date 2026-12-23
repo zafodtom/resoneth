@@ -112,3 +112,6 @@
 - See docs/ACCEPTANCE_0.2.md for practical results and limitations.
 - Multi-player hardware, display, clean installation and longer outages remain pending.
 - Promotion changes version labels and documentation only; protocol remains v1.
+
+## Sokar Touch visual refinement / Vizuální úpravy (2026-12-23)
+Owner approved ST-01–09, ST-11, ST-13–16. Eight controls in one row, web's 100 glyph, larger cover, clearer metadata and active states, DSD source format, local 24-hour clock, compact queue position, ambient title only with two-line limit and 18px inset, existing brand in upper right. ST-10 excluded (physical bezel); ST-12 Czech translations deferred. Photo provenance remains stored; applicable license obligations still apply to distribution. No Core, protocol, audio or input changes. Browser regression checks at 800×480 and 1024×600 added; CI and physical acceptance pending. / Schválené vizuální úpravy bez změny audia, Core a protokolu; fyzická akceptace a CI čekají.

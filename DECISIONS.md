@@ -198,3 +198,6 @@ Owner approved revision 2 E07–E14: persistent selected encyclopedia informatio
 Zachováváme schéma v5 a prioritu ručních hodnot. Nevybrané návrhy zůstávají pouze v paměti. Trvalý obsah a krátká mezipaměť poskytovatele mají oddělené ukládání. Automatické opakování na pozadí při poslechu je vypnuté. Touch je určen výslovným profilem, výchozí je Sokar.
 
 EN: Reuse v5, separate selected articles from temporary provider caches and avoid scheduled provider requests. Touch uses an explicit profile. See [storage and provider contracts](ARCHITECTURE.md).
+
+## Sokar Touch visual refinement / Vizuální úpravy (2026-12-23)
+Owner approved ST-01–09, ST-11, ST-13–16. Eight controls in one row, web's 100 glyph, larger cover, clearer metadata and active states, DSD source format, local 24-hour clock, compact queue position, ambient title only with two-line limit and 18px inset, existing brand in upper right. ST-10 excluded (physical bezel); ST-12 Czech translations deferred. Photo provenance remains stored; applicable license obligations still apply to distribution. No Core, protocol, audio or input changes. Browser regression checks at 800×480 and 1024×600 added; CI and physical acceptance pending. / Schválené vizuální úpravy bez změny audia, Core a protokolu; fyzická akceptace a CI čekají.

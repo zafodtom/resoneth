@@ -42,6 +42,13 @@ function same(a, b) {
   return a && b && a.entry_id === b.entry_id && a.revision === b.revision && a.state === b.state;
 }
 
+function sourceFormat(t) {
+  const rate = t.sample_rate || 0;
+  const channels = t.channels === 2 ? "Stereo" : t.channels === 1 ? "Mono" : t.channels ? t.channels + " kanálů" : "";
+  if (["DSF","DFF","DSD"].includes((t.codec || "").toUpperCase()))
+    return [rate ? "DSD" + Math.round(rate / 44100) : "DSD", rate && (rate / 1e6).toLocaleString("cs-CZ", {maximumFractionDigits:4}) + " MHz", channels].filter(Boolean).join(" · ");
+  return [t.codec, t.bits && t.bits + " bit", rate && (rate / 1000).toLocaleString("cs-CZ") + " kHz", channels].filter(Boolean).join(" · ");
+}
 function render(state, reason) {
   ready = Boolean(state?.ready);
   if (pending && (!ready || !same(pending, state))) dialog.close();
@@ -57,12 +64,10 @@ function render(state, reason) {
   if (!same(current, state) || current.elapsed !== state.elapsed) stamp = performance.now();
   current = state;
   const t = state.track;
-  $("connection").textContent = t ? "Fronta · " + (state.cursor + 1) + " / " + state.total : "Připojeno";
+  $("connection").textContent = t ? (state.cursor + 1) + "/" + state.total : "Připojeno";
   $("track").textContent = t ? t.title : "Prázdná fronta";
   for (const key of ["artist", "album", "genre"]) $(key).textContent = t?.[key] || "";
-  $("format").textContent = t ? [t.codec, t.bits && t.bits + " bit",
-    t.sample_rate && (t.sample_rate / 1000).toLocaleString("cs-CZ") + " kHz",
-    t.channels && t.channels + " kan."].filter(Boolean).join(" · ") : "";
+  $("format").textContent = t ? sourceFormat(t) : "";
   $("status").textContent = t ? label[state.state] : "Vyber skladby v Resoneth nebo použij náhodný výběr.";
   if (coverId !== t?.id) {
     coverId = t?.id;
@@ -217,6 +222,7 @@ ambient.onclick = wake;
 function clock() {
   const now = new Date();
   $("clock").textContent = now.toLocaleTimeString("cs-CZ", {hour:"2-digit",minute:"2-digit",hour12:false});
+  $("player-clock").textContent = $("clock").textContent;
   $("date").textContent = now.toLocaleDateString("cs-CZ", {weekday:"long",day:"numeric",month:"long",year:"numeric"});
 }
 function checkIdle() {
@@ -228,7 +234,7 @@ function checkIdle() {
     clock();
     ambient.hidden = false;
   }
-  if (!ambient.hidden) clock();
+  
 }
 async function slides() {
   try {
@@ -238,12 +244,11 @@ async function slides() {
     if (item?.id !== slide || (item && photo.hidden)) {
       slide = item?.id;
       photo.hidden = true;
-      $("caption").textContent = $("credit").textContent = "";
+      $("caption").textContent = "";
       if (item) {
         photo.onload = () => {
           photo.hidden = false;
-          $("caption").textContent = item.category + " · " + item.title;
-          $("credit").textContent = [item.author, item.license, "Wikimedia Commons · ořez"].filter(Boolean).join(" · ");
+          $("caption").textContent = item.title || "";
         };
         photo.src = "/photo/" + slide;
       } else photo.removeAttribute("src");
@@ -252,5 +257,7 @@ async function slides() {
   } catch { /* Keep the last good local slide during outages. */ }
   finally { setTimeout(slides, options?.enabled && !slide ? 15000 : 30000); }
 }
+clock();
+setInterval(clock, 1000);
 setInterval(checkIdle, 1000);
 slides();

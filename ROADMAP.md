@@ -78,3 +78,6 @@ Owner approved [V01–V11 and E00–E06](docs/UI_ALPHA9_V01-V11.md) as the next 
 
 ## 2026-12-23 — Alpha.9 revision 2
 Dev candidate for [E07–E14](docs/UI_ALPHA9_V01-V11.md). Next step is owner acceptance on a backed-up test instance, subject to separate deployment approval. See [measurements and remaining checks](docs/ACCEPTANCE_0.7-0.9.md). AI-ENC and V11-02 remain deferred.
+
+## Sokar Touch visual refinement / Vizuální úpravy (2026-12-23)
+Owner approved ST-01–09, ST-11, ST-13–16. Eight controls in one row, web's 100 glyph, larger cover, clearer metadata and active states, DSD source format, local 24-hour clock, compact queue position, ambient title only with two-line limit and 18px inset, existing brand in upper right. ST-10 excluded (physical bezel); ST-12 Czech translations deferred. Photo provenance remains stored; applicable license obligations still apply to distribution. No Core, protocol, audio or input changes. Browser regression checks at 800×480 and 1024×600 added; CI and physical acceptance pending. / Schválené vizuální úpravy bez změny audia, Core a protokolu; fyzická akceptace a CI čekají.
