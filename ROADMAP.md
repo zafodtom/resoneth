@@ -74,3 +74,7 @@ Next: audio fidelity, offline recovery, hardware checks and packaging. Core stay
 
 ## 2026-12-23 — Alpha.9 Unified Experience
 Owner approved [V01–V11 and E00–E06](docs/UI_ALPHA9_V01-V11.md) as the next web GUI implementation scope. This supersedes conflicting earlier UI stage proposals. Alpha.8 was the implementation baseline; alpha.9 implementation is in progress with green Checks #376. Full scope audit and owner acceptance remain pending. Preserve current History/statistics and themes; smart playlists, intelligent/AI selection and infrastructure expansion deferred. No deployment, merge or release authorized. All new AC-V checks pending.
+
+
+## 2026-12-23 — Alpha.9 revision 2
+Current next scope: [alpha.9 revision 2 E07–E14](docs/UI_ALPHA9_V01-V11.md). Concept approved; implementation and practical acceptance pending. AI-ENC deferred; no release promotion.
