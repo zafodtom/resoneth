@@ -45,6 +45,7 @@ function cover(id:string){
   return <span className="s-cover"><Icon name="wave"/><img loading="lazy" alt="" src={"/api/v1/tracks/"+id+"/artwork"} onError={e=>e.currentTarget.hidden=true}/></span>;
 }
 
+let lastDay=-1;
 let lastTip:Row|null=null,lastOverview:Overview|null=null;
 const memory=new Map<string,{loc:Location;stack:Location[];listId:string}>();
 export default function Studio(props:Props){
@@ -60,9 +61,12 @@ export default function Studio(props:Props){
   const {section,params,label}=loc;
   const [tip,setTip]=useState<Row|null>(lastTip);
   const [tipRevision,newTip]=useState(0);
+  const consumedTip=useRef(0);
   const [tipLoading,waitTip]=useState(!lastTip);
   const [tipError,setTipError]=useState("");
-  useEffect(()=>{if(section!=="home"||!props.visible||(lastTip&&!tipRevision))return;let active=true;waitTip(true);setTipError("");api<Row|null>("/studio/album-tip").then(row=>{if(active){lastTip=row;setTip(row);}}).catch(e=>{if(active)setTipError(String(e));}).finally(()=>{if(active)waitTip(false);});return ()=>{active=false;};},[section,props.visible,tipRevision]);
+  const [day,setDay]=useState(Math.floor(Date.now()/86400000));
+  useEffect(()=>{const timer=setInterval(()=>setDay(Math.floor(Date.now()/86400000)),60000);return ()=>clearInterval(timer);},[]);
+  useEffect(()=>{if(section!=="home"||!props.visible||(lastTip&&lastDay===day&&tipRevision===consumedTip.current))return;let active=true;waitTip(true);setTipError("");const advance=tipRevision!==consumedTip.current;consumedTip.current=tipRevision;api<Row|null>("/studio/album-tip"+(advance?"?next_tip=true":"")).then(row=>{if(active){lastDay=day;lastTip=row;setTip(row);}}).catch(e=>{if(active)setTipError(String(e));}).finally(()=>{if(active)waitTip(false);});return ()=>{active=false;};},[section,props.visible,tipRevision,day]);
   const [refresh,tick]=useState(0);
   const update=()=>tick(n=>n+1);
   const [message,say]=useState("");
@@ -240,7 +244,10 @@ export default function Studio(props:Props){
       <div className="s-tools s-head">{stack.length>0&&<button aria-label="Zpět" onClick={()=>{
         const prev=stack[stack.length-1];go(prev);setStack(stack.slice(0,-1));
       }}><Icon name="left"/></button>}
-      <h1>{library&&params.compilation==="true"?"Kompilace":library&&params.status==="liked"?"Oblíbené":sections[section]}</h1><button onClick={()=>{update();}}><Icon name="refresh"/> Obnovit</button></div>
+      <h1>{library&&params.compilation==="true"?"Kompilace":library&&params.status==="liked"?"Oblíbené":sections[section]}</h1><button onClick={async()=>{if(section==="home"){
+        try{await api("/studio/overview/refresh","POST",{});window.setTimeout(update,3500);}
+        catch(e){say(String(e));}
+      }update();}}><Icon name="refresh"/> Obnovit</button></div>
       {label&&label!=="Kompilace"&&label!=="Oblíbené"&&<div className="s-tools"><h2>{label}</h2>
         {albumId&&editions.length>1&&<select aria-label="Vydání alba" value={params.release} onChange={e=>filter("release",e.target.value)}>
           {editions.map(r=><option key={r.id} value={r.id}>{summary(r)}</option>)}</select>}

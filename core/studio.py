@@ -63,34 +63,53 @@ def full_scan(store):
 def studio_router(store):
     router = APIRouter(prefix='/api/v1/studio')
 
+    from .overview import Overview
+    snapshot=Overview(store)
+    @router.on_event("startup")
+    async def start():
+        import asyncio
+        snapshot.task=asyncio.create_task(snapshot.run())
+
+    @router.on_event("shutdown")
+    async def stop():
+        import asyncio
+        snapshot.task.cancel()
+        await asyncio.gather(snapshot.task,return_exceptions=True)
+
     @router.get('/overview')
     def overview():
-        return {
-            **store.one("""SELECT count(*) tracks,coalesce(sum(duration),0) seconds,
-                count(dr) dr,count(DISTINCT release_id) releases,count(DISTINCT r.album_id) albums,
-                count(nullif(issues,'')) problems FROM tracks t JOIN catalog c ON t.id=c.track_id
-                JOIN releases r ON r.id=c.release_id"""),
-            **store.one("""SELECT count(*) artists FROM (SELECT artist FROM tracks UNION
-                SELECT artist FROM albums) WHERE artist<>''"""),
-            **store.one("SELECT count(*) missing FROM unavailable"),
-            **store.one("SELECT count(*) events,coalesce(sum(elapsed),0) listened FROM history"),
-            **store.one("SELECT count(*) favorites FROM preferences WHERE value=1"),
-            'listening':store.all("""SELECT d.name,h.reason,count(*) n,sum(h.elapsed) seconds
-                FROM history h JOIN devices d ON d.id=h.device_id GROUP BY d.id,h.reason
-                ORDER BY d.name,h.reason"""),
-            'formats':store.all('SELECT codec,count(*) n FROM tracks GROUP BY codec ORDER BY n DESC'),
-            'full':full_scan(store)
-        }
+        return snapshot.read()
+
+    @router.post('/overview/refresh')
+    def refresh_overview():
+        snapshot.invalidate()
+        return {'queued': True}
+
+    @router.get('/overview/status')
+    def overview_status():
+        return {**snapshot.status,'sections_state':store.all('SELECT name,revision,built,updated FROM overview_sections')}
 
     @router.get('/album-tip')
-    def album_tip():
-        return store.one("""WITH chosen AS (SELECT r.album_id FROM catalog c JOIN releases r ON r.id=c.release_id
-            WHERE c.track_id NOT IN (SELECT track_id FROM unavailable) GROUP BY r.album_id ORDER BY random() LIMIT 1)
+    def album_tip(next_tip:bool=False):
+        day=int(time.time()//86400)
+        old=store.one("SELECT value FROM settings WHERE key='overview_tip'")
+        previous=json.loads(old['value']) if old else {}
+        if not next_tip and previous.get('day')==day:
+            item=previous['row']
+            if store.one("""SELECT 1 FROM catalog c JOIN releases r ON r.id=c.release_id
+                    WHERE c.track_id=? AND r.album_id=? AND NOT EXISTS
+                    (SELECT 1 FROM unavailable WHERE track_id=c.track_id)""",(item['cover'],item['id'])):
+                return item
+        row=store.one("""WITH chosen AS (SELECT r.album_id FROM catalog c JOIN releases r ON r.id=c.release_id
+            WHERE c.track_id NOT IN (SELECT track_id FROM unavailable) GROUP BY r.album_id ORDER BY r.album_id=?,random() LIMIT 1)
             SELECT a.id,a.title name,a.artist,coalesce(min(r.id) FILTER (WHERE r.id=(SELECT release_id FROM choices WHERE album_id=a.id)),min(r.id)) default_release,
             coalesce(min(t.id) FILTER (WHERE t.artwork IS NOT NULL),min(t.id)) cover
             FROM chosen JOIN albums a ON a.id=chosen.album_id JOIN releases r ON r.album_id=a.id
             JOIN catalog c ON c.release_id=r.id JOIN tracks t ON t.id=c.track_id
-            WHERE t.id NOT IN (SELECT track_id FROM unavailable) GROUP BY a.id""")
+            WHERE t.id NOT IN (SELECT track_id FROM unavailable) GROUP BY a.id""",(previous.get('row',{}).get('id',''),))
+        if row:
+            store.execute("INSERT OR REPLACE INTO settings VALUES('overview_tip',?)",(json.dumps(dict(day=day,row=row)),))
+        return row
 
     @router.get('/jobs')
     def jobs():

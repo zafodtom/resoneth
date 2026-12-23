@@ -177,7 +177,7 @@ def check(page):
     def tip_fixture(route):
         tips.append(1)
         route.continue_()
-    page.route('**/api/v1/studio/album-tip',tip_fixture)
+    page.route('**/api/v1/studio/album-tip*',tip_fixture)
     nav.get_by_role('link',name='Přehled',exact=True).click()
     expect(page.get_by_role('heading',name='Tip na album')).to_be_visible()
     page.locator('.s-album-tip .s-cover').wait_for()
@@ -192,10 +192,10 @@ def check(page):
     page.get_by_role('link',name='Přehled',exact=True).click()
     assert page.locator('.s-tip-title').inner_text()==previous_tip
     assert not tips
-    with page.expect_response('**/api/v1/studio/album-tip'):
+    with page.expect_response('**/api/v1/studio/album-tip*'):
         hit('Další tip')
     assert len(tips)==1
-    page.unroute('**/api/v1/studio/album-tip')
+    page.unroute('**/api/v1/studio/album-tip*')
     nav.get_by_role('link',name='Nástroje',exact=True).click()
     tab('Žánry')
     hit('Struktura')

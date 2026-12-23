@@ -81,6 +81,8 @@ class Store:
             if version > 5:
                 raise RuntimeError("Database is newer than this Core")
             migrate(c, self.path, SCHEMA, version)
+            from .overview import install
+            install(c)
             # Additive extension to v5. Never promote unconfirmed cache entries.
             c.execute("""CREATE TABLE IF NOT EXISTS selected_facts(
                 kind TEXT NOT NULL, entity TEXT NOT NULL, provider TEXT NOT NULL,
