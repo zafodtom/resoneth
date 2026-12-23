@@ -45,8 +45,10 @@ def check_touch(browser, width=800, height=480):
             document.querySelector('.track').getBoundingClientRect().bottom+1""")
             page.locator('[data-action="play"]').tap()
             expect(page.locator("#status")).to_have_text("Přehrává se")
+            page.wait_for_function("() => !busy")
             page.locator("#seek").tap(position={"x":300,"y":20})
             expect(page.locator("#elapsed")).not_to_have_text("0:45")
+            page.wait_for_function("() => !busy")
             assert commands[-1]["action"] == "seek"
             box = page.locator("#seek").bounding_box()
             assert abs(commands[-1]["position"] - round(300 / box["width"] * 119)) <= 1
@@ -60,6 +62,7 @@ def check_touch(browser, width=800, height=480):
             with page.expect_response(lambda r: r.url.endswith('/command') and r.request.method=='POST'):
                 page.mouse.up()
             expect(page.locator("#seek")).to_be_enabled()
+            page.wait_for_function("() => !busy")
             assert len(commands) == count + 1 and abs(commands[-1]["position"] - 95) <= 1
             # Cancel must not send a command.
             page.mouse.move(box["x"] + 20, box["y"] + 20)
@@ -75,7 +78,7 @@ def check_touch(browser, width=800, height=480):
             page.locator("#replace").tap()
             expect(page.locator("#feedback")).to_have_text("")
             expect(page.locator("#status")).to_have_text("Přehrává se")
-            page.wait_for_function("!busy")
+            page.wait_for_function("() => !busy")
             assert commands[-1]["confirm"] is True
             page.locator("#power-menu").tap()
             expect(page.locator("#power-dialog")).to_be_visible()
@@ -92,6 +95,7 @@ def check_touch(browser, width=800, height=480):
             expect(page.locator("#seek")).to_be_disabled()
             state.update(ready=True, online=True)
             expect(page.locator("#seek")).to_be_enabled()
+            page.wait_for_function("() => !busy")
             assert len(commands)==4 and not errors, (commands,errors)
         finally:
             page.close()
