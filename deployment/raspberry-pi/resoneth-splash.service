@@ -1,16 +1,23 @@
 [Unit]
 Description=Resoneth Sokar boot splash
-After=systemd-udev-trigger.service
-Before=resoneth-kiosk.service
-
+DefaultDependencies=no
+After=local-fs.target systemd-udev-trigger.service
+Before=sysinit.target shutdown.target
+Conflicts=shutdown.target
+ConditionPathExists=/opt/resoneth-splash/sokar.png
 
 [Service]
-Type=simple
-ExecStartPre=/bin/sh -c 'for i in 1 2 3 4 5; do test ! -c /dev/fb0 || exit 0; sleep 1; done; exit 1'
-TimeoutStartSec=8
-ExecStart=/usr/bin/fbi -T 1 -d /dev/fb0 -noverbose -a /opt/resoneth-splash/sokar.png
-StandardInput=null
-TimeoutStopSec=2
+Type=forking
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 30); do test -c /dev/fb0 && exit 0; sleep 0.1; done; exit 1'
+ExecStartPre=/usr/bin/chvt 1
+ExecStartPre=-/bin/sh -c 'printf "\033[2J\033[H\033[3J\033[?25l" > /dev/tty1'
+ExecStart=/usr/bin/fbi -T 1 -d /dev/fb0 -a -noverbose --cachemem 16 /opt/resoneth-splash/sokar.png
+ExecStopPost=-/bin/sh -c 'printf "\033[2J\033[H\033[3J\033[?25l" > /dev/tty1'
+SuccessExitStatus=42
+Restart=no
+TimeoutStartSec=5
+TimeoutStopSec=3
+KillMode=control-group
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=sysinit.target

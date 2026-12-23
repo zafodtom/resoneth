@@ -84,3 +84,7 @@ Owner approved ST-01–09, ST-11, ST-13–16. Eight controls in one row, web's 1
 
 ## 2026-12-23 · Alpha.10
 Aktuální plán / active scope [F00–F08](docs/ALPHA10.md) supersedes conflicting alpha.9 UI and selected catalog retention decisions. Preserve Touch. Implementation authorized on dev only.
+
+
+## Sokar splash — 2026-12-23
+Plymouth physical acceptance NOK; recovered and retired. Approved Seth-derived fbi generation 3 implemented on dev; physical reboot acceptance pending. See [Sokar splash](docs/SOKAR_SPLASH.md). No deployment or release.
