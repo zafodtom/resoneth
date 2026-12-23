@@ -30,11 +30,13 @@ export function Communication(){
   const {value,error,accept}=usePolling(useCallback(()=>api<Entry[]>("/system/communication"),[]),3000,[],revision);
   const rows=frozen??value;
   const services=Array.from(new Set(["MusicBrainz","Discogs","TheAudioDB","iTunes","Wikidata","Wikipedia","Commons","Cover Art Archive","LRCLIB","GitHub","Core",...rows.map(e=>e.service)]));
+  const [showEmpty,expand]=useState(false);
   const failed=(e:Entry)=>e.status!==404&&!["OK","Přesměrování"].includes(e.outcome);
   const visible=rows.filter(e=>(!service||e.service===service)&&(!errors||failed(e))&&[e.service,e.operation,e.status,e.outcome].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   return <>
     <p className="muted">Posledních 250 událostí; Core uchovává nejvýše 1 000 záznamů i po restartu. Obnova po 3 s. Bez názvů skladeb, adres a obsahu odpovědí. Kontrola sama neposílá žádné dotazy poskytovatelům.</p>
-    <div className="service-grid">{services.map(s=>{
+    <button aria-expanded={showEmpty} onClick={()=>expand(!showEmpty)}>{showEmpty?"Skrýt služby bez záznamů":"Zobrazit i služby bez záznamů"}</button>
+    <div className="service-grid">{services.filter(s=>showEmpty||rows.some(e=>e.service===s)).map(s=>{
       const last=rows.find(e=>e.service===s),ok=rows.find(e=>e.service===s&&e.outcome==="OK"),bad=rows.find(e=>e.service===s&&failed(e));
       const group=rows.filter(e=>e.service===s);
       const remaining=last?Math.max(0,Math.ceil(last.at+last.retry-Date.now()/1000)):0;

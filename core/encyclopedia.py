@@ -390,7 +390,8 @@ def router(store,music,manager=None):
             WHERE kind=? AND entity=? AND state IN ('manual','automatic') AND provider IN ('Discogs','TheAudioDB','iTunes','Wikidata','MusicBrainz')
             ORDER BY provider""",(kind,entity))
         cached_fields=store.all("SELECT provider,field,value,updated,expires FROM external_fields WHERE kind=? AND entity=? AND provider='Discogs' AND state='ready' AND value IS NOT NULL AND expires>? ORDER BY field",(kind,entity,time.time()))
-        return dict(musicbrainz='MusicBrainz' in manager.adapters,cached_fields=cached_fields,rows=rows,local=local,candidates=allowed(kind,entity,json.loads(candidates['value'])) if candidates else [],automatic=False,provenance=provenance,credit=json.loads(credit['value']) if credit else None,
+        identity_row=store.one('SELECT release_id FROM identities WHERE track_id=?',(track.removeprefix('credit-'),))
+        return dict(release_id=identity_row['release_id'] if identity_row else None,musicbrainz='MusicBrainz' in manager.adapters,cached_fields=cached_fields,rows=rows,local=local,candidates=allowed(kind,entity,json.loads(candidates['value'])) if candidates else [],automatic=False,provenance=provenance,credit=json.loads(credit['value']) if credit else None,
                     external_ids=external_ids,lyrics=local_lyrics(music,path) if kind=='track' else None)
 
     @api.put('/{track}/{kind}')

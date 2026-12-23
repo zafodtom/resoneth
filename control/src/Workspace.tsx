@@ -118,13 +118,17 @@ const positions=new Map<string,number>();
 function TreePages({url,revision,render,selected}:{url:string;revision:number;render:(row:Row,index:number)=>React.ReactNode;selected?:Row}){
   const [offset,next]=useState(0);
   const [items,set]=useState<Row[]>([]);
+  const loaded=useRef(0);
   const marker=useRef<HTMLSpanElement>(null);
   const page=useRead<Page>(url+"&limit="+limit+"&offset="+offset,revision);
   useEffect(()=>{next(0);},[revision]);
   useEffect(()=>{
     if(!page.value)return;
     const batch=page.value;
-    set(old=>[...old.slice(0,offset),...batch.items,...old.slice(offset+limit,batch.total)]);
+    if(offset===0)loaded.current=Math.min(loaded.current,batch.total);
+    set(old=>[...new Map([...old.slice(0,offset),...batch.items,...old.slice(offset+limit,batch.total)].map(r=>[r.id,r])).values()]);
+    if(offset+batch.items.length<loaded.current&&batch.items.length){next(offset+batch.items.length);return;}
+    loaded.current=offset+batch.items.length;
     if(!marker.current||!batch.items.length||offset+batch.items.length>=batch.total)return;
     const observer=new IntersectionObserver(entries=>{
       if(entries.some(e=>e.isIntersecting))next(offset+batch.items.length);
@@ -207,6 +211,9 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
     else if(entry.kind!=="genre"&&(entry.kind!=="artist"||kind==="artist"))params.set(entry.kind,entry.id);
   }
   if(tab==="editions"){params.set("view","releases");params.delete("release");params.set("album",current?.id||"");params.set("sort","name");}
+  const streamParams=new URLSearchParams(params);
+  streamParams.delete("offset");streamParams.delete("limit");
+  const streamUrl="/studio/catalog?"+streamParams;
   const page=useRead<Page>(view==="genres"?"":"/studio/catalog?"+params,revision);
   const genres=useRead<{main:string;sub:string;n:number}[]>(view==="genres"?"/studio/genre-tree":"",revision);
   const genreRows=genres.value?.map(g=>({id:JSON.stringify([g.main,g.sub]),name:g.main,sub:g.sub,n:g.n,duration:0}))
@@ -220,6 +227,10 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
   const activeRelease=useRead<{track:string}>(releaseId&&kind==="album"?"/info/resolve?kind=release&value="+encodeURIComponent(releaseId):"",revision).value?.track;
   const scrollKey=JSON.stringify([root,path.map(x=>x.id),offset,here.q,letter,sort,here.desc,tab]);
   useEffect(()=>{if(data&&scroll.current)scroll.current.scrollTop=positions.get(scrollKey)||0;},[scrollKey,data]);
+  useEffect(()=>{
+    if(!focus||!data?.items.some(r=>r.id===focus))return;
+    scroll.current?.querySelector('tr[aria-selected="true"]')?.scrollIntoView({block:"nearest"});
+  },[focus,scrollKey]);
   const artist=useRead<{rows:{data:Record<string,string>}[]}>(kind==="artist"&&track?"/info/"+track+"/artist":"",revision+articleVersion);
   const bio=Object.assign({},...(artist.value?.rows||[]).slice().reverse().map(x=>x.data)) as Record<string,string>;
   function allow(){if(dirty.current&&!window.confirm("Zahodit neuložené úpravy skladby?"))return false;dirty.current=false;return true;}
@@ -254,9 +265,9 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
     if(!allow())return;
     set({...here,focus:""});pick([]);show("list");rename(true);
   }
-  function open(row:Row){
+  function open(row:Row,pageOffset=offset){
     if(renaming){if(!allow())return;rename(false);}
-    if(tableTracks){if(row.id===focus&&tab==="list")return;if(allow()){show("list");set({...here,focus:row.id});pick([]);say("");}return;}
+    if(tableTracks){if(row.id===focus&&tab==="list")return;if(allow()){show("list");set({...here,offset:pageOffset,focus:row.id});pick([]);say("");}return;}
     const type:Kind=tab==="editions"||view==="releases"?"release":view==="artists"?"artist":view==="genres"?"genre":"album";
     move(start(root,[...path,{...row,kind:type}]));
   }
@@ -296,7 +307,10 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
               <Branch key={r.id} artist={r} root={root} path={path} revision={revision} move={move}/>}/>
           </div>}
           {root===k&&k!=="artists"&&<div className="ws-branch">{path.map((r,i)=><button key={r.kind+r.id} onClick={()=>move(start(root,path.slice(0,i+1)))}>⌄ {r.kind==="release"?title(r):r.name}</button>)}
-            {listing&&rows.map(r=><button key={"item"+r.id} aria-current={focus===r.id?"true":undefined} onClick={()=>open(r)}>{tableTracks?"♪ ":"› "}{display(r)}</button>)}
+            {listing&&(genreRows?genreRows.map(r=><button key={r.id} onClick={()=>open(r)}>{display(r)}</button>):
+              <TreePages key={streamUrl} url={streamUrl} revision={revision}
+                render={(r,i)=><button key={"item"+r.id} aria-current={focus===r.id?"true":undefined}
+                  onClick={()=>open(r,Math.floor(i/limit)*limit)}>{tableTracks?"♪ ":"› "}{display(r)}</button>}/>)}
           </div>}
         </div>)}
       </div>

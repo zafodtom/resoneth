@@ -5,7 +5,7 @@ import {fields,labels as names} from "./Article";
 import {labels,ProviderCandidates} from "./Discovery";
 
 type Kind="artist"|"album"|"release";
-type Info={cached_fields?:{field:string;value:string;expires:number}[];musicbrainz:boolean;external_ids:{provider:string;external_id:string}[];
+type Info={release_id?:string;cached_fields?:{field:string;value:string;expires:number}[];musicbrainz:boolean;external_ids:{provider:string;external_id:string}[];
   rows:{language:string;updated:number;source:string;data:Record<string,string>}[]};
 type Preview={token?:string;eligible?:string[];edition?:boolean;provider:string;url?:string;state:string;retry?:number;data?:Record<string,string>};
 type Props={query:string;provider:string;track:string;editionTrack?:string;release?:string;kind:Kind;name:string;request:number;onArticle:()=>void};
@@ -103,7 +103,7 @@ function Comparison({source,info,name,url,updated}:{source:Preview;info?:Info;na
   const missing=keys.filter(k=>!local(k));
   const [picked,pick]=useState(missing.filter(k=>source.eligible?.includes(k))),[busy,wait]=useState(false),[notice,say]=useState("");
   const allowed=picked.filter(k=>source.eligible?.includes(k));
-  const [saved,done]=useState(false);
+  const [saved,done]=useState(false),[review,confirm]=useState(false);
   async function apply(){
     wait(true);
     try{
@@ -112,7 +112,7 @@ function Comparison({source,info,name,url,updated}:{source:Preview;info?:Info;na
     }catch(e){say(String(e));}finally{wait(false);}
   }
   return <section>
-    <div className="ws-bar">
+    {!review&&<><div className="ws-bar">
       <button onClick={()=>pick(missing.filter(k=>source.eligible?.includes(k)))}>Jen chybějící</button>
       <button onClick={()=>pick(source.eligible||[])}>Vše ze zdroje</button>
       <button onClick={()=>pick([])}>Ponechat místní</button>
@@ -125,8 +125,11 @@ function Comparison({source,info,name,url,updated}:{source:Preview;info?:Info;na
         <button disabled={!source.eligible?.includes(k)} aria-pressed={picked.includes(k)} onClick={()=>pick([...new Set([...picked,k])])}>{readable(String(values[k]))}</button>
       </div>)}
     </div>
-    <details><summary>Výsledný náhled</summary>{keys.map(k=><p key={k}><b>{labels[k]||k}</b> · {picked.includes(k)?readable(String(values[k])):local(k)||"—"}</p>)}</details>
-    {source.token?<button className="ws-primary" disabled={saved||busy||!allowed.length} onClick={apply}>Uložit označená pole na 6 h ({allowed.length})</button>:null}
+    {source.token&&<button disabled={saved||!allowed.length} onClick={()=>confirm(true)}>Zkontrolovat výběr ({allowed.length})</button>}</>}
+    {review&&<><h3>Potvrzení · Discogs · dočasně na 6 h</h3>
+      {allowed.map(k=><p key={k}><b>{labels[k]||k}</b> · {readable(String(values[k]))}</p>)}
+      <button disabled={busy||saved} onClick={()=>confirm(false)}>Zpět</button>
+      <button disabled={saved||busy||!allowed.length} onClick={apply}>Uložit {allowed.length} změn</button></>}
     <p className="muted">Pole bez označení 6 h slouží pouze k porovnání. Původní soubory a ruční hodnoty zůstávají beze změny.</p>
     {notice&&<p role="status">{notice}</p>}
   </section>;
@@ -226,7 +229,7 @@ export function SourceDialog({close,kind,...props}:DialogProps){
         </div>
         {!!hits.length&&<details open><summary>{provider} · {hits.length}</summary>{hits.map(h=>
           <button key={h.id||h.mbid} onClick={()=>load(provider,h.id||h.mbid)}>{h.name} · {h.description||h.detail} · {h.id||h.mbid}</button>)}</details>}
-        {provider==="other"&&kind!=="track"&&<SourcePanel key={attempt} {...props} request={attempt} kind={kind} provider="" query={otherQuery}/>}
+        {provider==="other"&&kind!=="track"&&<SourcePanel key={attempt} {...props} release={props.release||info.release_id} request={attempt} kind={kind} provider="" query={otherQuery}/>}
       </>}
       {draft&&<>
         {draft.warnings?.map(w=><p key={w}>{w}</p>)}

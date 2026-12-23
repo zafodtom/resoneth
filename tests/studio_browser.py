@@ -45,6 +45,12 @@ def check(page):
     page.get_by_text('Smoke test',exact=True).wait_for()
     nav.get_by_role('link',name='Knihovna',exact=True).click()
     tab('Interpreti')
+    tile=page.locator('.s-tiles article').first
+    tile.wait_for()
+    assert tile.evaluate('''el => {
+        const icons=Array.from(el.querySelectorAll(".entity-info,.s-add"),b=>b.getBoundingClientRect()).sort((a,b)=>a.left-b.left)
+        return icons.length===3 && icons.slice(1).every((b,i)=>icons[i].right<=b.left)
+    }''')
     page.locator('.s-tiles button').first.click()
     page.get_by_role('heading',name='Alba',exact=True).wait_for()
     page.locator('.s-cover').first.click()
@@ -291,7 +297,14 @@ def main(root):
             errors = []
             page.on('pageerror',lambda error:errors.append(str(error)))
             page.set_default_timeout(10000)
+            delayed=[]
+            page.route("**/studio/overview",lambda r:delayed.append(r))
             page.goto(f'http://127.0.0.1:{sock.getsockname()[1]}/overview')
+            page.locator('.s-album-tip').wait_for()
+            page.get_by_role("heading",name="Rychlé akce").wait_for()
+            assert len(delayed)==1
+            delayed[0].continue_()
+            page.unroute("**/studio/overview")
             check(page)
             # Exercise new Studio controls on a synthetic indexed row.
             from core.management import project,FIELDS

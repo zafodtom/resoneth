@@ -211,3 +211,10 @@ progress{accent-color:var(--gold)}
 .area-library .s-stream .s-table tr:hover,.area-library .s-stream tr:has(input:checked){background:color-mix(in srgb,var(--gold) 9%,transparent)}
 .s-tiles :is(b,small){overflow-wrap:normal;word-break:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
 .provider-setting{gap:6px;padding:6px 8px}
+
+.s-tiles .entity-info.playlist-add{left:50%;transform:translateX(-50%)}
+.area-library .s-tiles article{min-width:0}
+.area-library .s-tiles :is(.entity-info,.s-add){width:32px;height:32px;display:grid;place-items:center;padding:4px;bottom:6px}
+.area-library .s-stream .s-table td:last-child :is(.s-add,.entity-info){width:32px;vertical-align:middle}
+.area-library .s-stream .s-table td:last-child{padding-inline:3px}
+.area-library .s-tiles article>button:first-child{padding-bottom:44px}

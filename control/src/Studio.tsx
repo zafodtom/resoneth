@@ -152,7 +152,7 @@ export default function Studio(props:Props){
     else if(section==="albums")enqueue("release",row.default_release!,{},operation,target);
     else if(section==="releases")enqueue("release",row.id,{},operation,target);
     else enqueue("selection","",{track_ids:[row.id]},operation,target);
-  },!!row.since)}{(library||history)&&<button className="entity-info" title="Přidat do playlistu" aria-label={"Do playlistu · "+row.name} disabled={busy||!!row.since||!rowKey(row)} onClick={()=>openList({ids:[rowKey(row)],kind:section==="artists"?"artist":grouped?"release":"track"})}><Icon name="plus"/></button>}</>;
+  },!!row.since)}{(library||history)&&<button className="entity-info playlist-add" title="Přidat do playlistu" aria-label={"Do playlistu · "+row.name} disabled={busy||!!row.since||!rowKey(row)} onClick={()=>openList({ids:[rowKey(row)],kind:section==="artists"?"artist":grouped?"release":"track"})}><Icon name="plus"/></button>}</>;
   const albumId=params.album;
   const [editions,setEditions]=useState<Row[]>([]);
   const [editionError,editionWarn]=useState("");

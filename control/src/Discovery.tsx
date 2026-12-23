@@ -76,7 +76,7 @@ export function ProviderCandidates({release,onConfirmed,subject,request=0,artist
             {s.state!=="linked"&&<div className="ws-bar">
               {kind==="release"&&<button disabled={busy} onClick={()=>void act("compare",s,c)}>Porovnat skladby</button>}
               {c.external_id&&<button className="ws-primary" disabled={busy} onClick={()=>void act("confirm",s,c)}>Potvrdit ID</button>}
-              {c.mbid&&<span>MusicBrainz lze potvrdit v podrobném nastavení níže.</span>}
+              {c.mbid&&<span>Vyberte MusicBrainz v kroku Identita.</span>}
               <button disabled={busy} onClick={()=>void act("reject",s,c)}>Odmítnout</button>
             </div>}
           </details>;
@@ -229,7 +229,7 @@ export function Discovery({mode:area="both"}:{mode?:"settings"|"batch"|"both"}){
         </small>}
       </div>)}
       <div className="data-wrap"><table className="data-grid"><thead><tr><th>Poskytovatel</th><th>Aktuální stav</th><th>Selhání</th><th>Čekání</th></tr></thead><tbody>{liveProviders.map(p=><tr key={p.provider}><td>{p.provider}</td><td>{!providers.find(item=>item.name===p.provider)?.enabled?"Vypnuto":p.disabled?"Chyba autentizace":p.active?"Pracuje":p.retry>0?"Čeká":"Připraven"}</td><td>{p.failures}</td><td>{Math.ceil(p.retry)} s</td></tr>)}</tbody></table></div>
-      {deferred&&<p>Odložené: {deferred.pending} · chyby: {deferred.failed} · vyčerpané pokusy: {deferred.exhausted} <button disabled={job?.active||busy} onClick={async()=>{try{await api('/discovery/deferred-reset','POST');refresh(x=>x+1);}catch(e){say(String(e));}}}>Obnovit pokusy</button></p>}
+      {deferred&&<p>Odložené: {deferred.pending} · chyby: {deferred.failed} · vyčerpané pokusy: {deferred.exhausted} <button disabled={job?.active||busy} onClick={async()=>{try{await api('/discovery/deferred-reset','POST');refresh(x=>x+1);}catch(e){say(String(e));}}}>Obnovit pokusy</button> Opakování spustíte ručně v Nástrojích.</p>}
       <CoverageReport revision={revision+(job?.active?1:0)}/>
       <div className="provider-order">
         <label>Pořadí kandidátů pro <select value={orderKind} onChange={e=>setOrderKind(e.target.value as EntityKind)}>
