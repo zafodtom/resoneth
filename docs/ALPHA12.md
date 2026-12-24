@@ -1,0 +1,28 @@
+# Resoneth 0.9.0-alpha.12 — GUI Refinement & Stabilization
+
+Approved scope, implementation pending. Baseline alpha.11 08a52ca. Dev only; no deployment, merge, tag or release. Trimenor applies. Preserve SQLite v6, API v1, read-only audio, playback, queue, history, ratings, playlists and client compatibility.
+
+## Requirements
+
+- GUI-01: Align all queue header actions at right.
+- GUI-02: Remove redundant source sections and artist sections in album/track reader; preserve required attribution and Studio provenance.
+- GUI-03: Single lyrics search button; retain LRCLIB and synchronization.
+- GUI-04: Remove queue up/down buttons; retain drag and removal.
+- GUI-05: Browser title reflects selected player's artist, album and playback state.
+- GUI-06: Favicon from existing Resoneth symbol.
+- GUI-07: Save playlist dialog: destination, conditional new name, cancel/save; preserve order and default duplicate policy (no duplicates).
+- GUI-08: Clear stale errors on verified recovery, isolate player errors, retain ongoing errors and diagnostics.
+- GUI-09: Shared 100 random tracks icon across web.
+- GUI-10: Narrow album tip card, preserve cover and height, queue action beside cover; adjacent quick actions proposed in approved plan.
+- GUI-11: Repair history columns, day group rows, sticky header, long names and compact rows; retain filters and ratings.
+- GUI-12: Compact provider table, toggles, test actions, reorder priorities by drag; preserve configuration and communication behavior.
+- GUI-13: Studio track entry resolves album artist, album, release and disc context, expands tree, selects track, clickable breadcrumb; preserve global track mode.
+
+## Stages
+E00 audit/docs; E01 GUI-05/06/08/09; E02 GUI-01/02/03/04/07; E03 GUI-10/11; E04 GUI-12; E05 GUI-13; E06 regression, version, documentation and final CI. Group implementation into substantial commits; evaluate CI at end.
+
+## Acceptance (pending)
+AC12-01 player layout; AC12-02 queue drag/remove/save/random; AC12-03 lyrics search and sync; AC12-04 title/favicon; AC12-05 new/existing playlist and order; AC12-06 recovery and persistent errors; AC12-07 overview layout and speed; AC12-08 history columns/day groups/filters/ratings; AC12-09 provider controls and priorities; AC12-10 Studio entry from all relevant screens; AC12-11 compilations/multidisc/releases; AC12-12 Osiris/Sokar/Hermiod/Seth compatibility; AC12-13 data and performance preservation. Browser layout regression tests required; physical acceptance separate.
+
+## Deferred
+DIAG-01–08 (batch retries, waiting reasons, job identity, duplicate requests, API error details, provider status semantics, error classification, statistics); FIX-14/18/20/42. No AI, paid requests, new lyrics providers, schema changes or audio changes. No deferred implementation.
