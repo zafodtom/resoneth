@@ -1,6 +1,6 @@
 # Resoneth — Open High Fidelity
 
-**Aktuální rozsah / Current scope** · [0.9.0-alpha.12 · E00–E06](docs/ALPHA12.md) · dev only; implementation pending. Earlier conflicting targets are historical.
+**Aktuální rozsah / Current scope** · [0.9.0-alpha.12 · E00–E06](docs/ALPHA12.md) · dev only; implementation candidate; CI and acceptance pending. Earlier conflicting targets are historical.
 
 
 Personal-first, local-first high-fidelity music system. Architecture approved 2026-12-19; Audio Foundation manual baseline verified; installer re-run verified on reference player. No dependency on Volumio. Public source is a convenience, not a commitment to support third parties.
@@ -19,6 +19,6 @@ Previous version 0.5.0 · [Sokar Touch and optional Ambient](docs/SOKAR_TOUCH.md
 
 Stable baseline 0.6.0 · [Windows Player](docs/WINDOWS.md) — Windows x64. Functional acceptance completed; see [acceptance and deferred tests](docs/ACCEPTANCE_0.6.md).
 
-Vývoj / Development · [0.9.0-alpha.12 · GUI Refinement & Stabilization](docs/ALPHA12.md) · implementation pending; alpha.11 baseline · [Roadmap](ROADMAP.md)
+Vývoj / Development · [0.9.0-alpha.12 · GUI Refinement & Stabilization](docs/ALPHA12.md) · implementation candidate; CI and acceptance pending; alpha.11 baseline · [Roadmap](ROADMAP.md)
 
 Před prvním otevřením v6 vytvořte úplnou zálohu dat Core a ověřte obnovu do nového adresáře. Po migraci proveďte úplnou indexaci. / Take and verify an independent snapshot before upgrading. Keep media read-only and rescan all tags once after migration.
