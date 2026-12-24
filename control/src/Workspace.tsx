@@ -41,7 +41,7 @@ function Art({src}:{src?:string}){
 const artwork=(r:Row)=>{const id=r.cover||r.covers?.split(",")[0];return id?"/api/v1/tracks/"+encodeURIComponent(id)+"/artwork":undefined;};
 const fields={year:"Rok vydání",title:"Název",artist:"Interpret",album:"Album",album_artist:"Interpret alba",genre:"Žánr",disc:"Disk",track:"Číslo skladby",composer:"Skladatel",lyricist:"Textař",conductor:"Dirigent",orchestra:"Orchestr",soloist:"Sólista",producer:"Producent"};
 type Field=keyof typeof fields;
-type Detail=Track&{cover_source?:string;roles?:{role:string;person:string;name:string}[];composer?:string;lyricist?:string;conductor?:string;orchestra?:string;soloist?:string;producer?:string;size:number;year?:string;issues?:string};
+type Detail=Track&{album_id:string;release_id:string;edition?:string;cover_source?:string;roles?:{role:string;person:string;name:string}[];composer?:string;lyricist?:string;conductor?:string;orchestra?:string;soloist?:string;producer?:string;size:number;year?:string;issues?:string};
 function Profile({id,dirty}:{id:string;dirty:(v:boolean)=>void}){
   const [active,show]=useState(false);
   return active?<Article track={"person-"+id} direct initialKind="artist" edit manualOnly onDirty={dirty}/>:<button onClick={()=>show(true)}>Společný profil osoby</button>;
@@ -180,6 +180,26 @@ export function Workspace({entry,overview,index,revision,update,leave,reviewAt,b
     }
     return lastPlace||start("artists");
   });
+  useEffect(()=>{
+    if(!entry||entry.kind!=="track"||entry.review)return;
+    let live=true;
+    async function resolve(){
+      try{
+        const t=await api<Detail>("/studio/tracks/"+encodeURIComponent(entry!.track));
+        const artist=t.album_artist||t.artist;
+        const path:Item[]=[{id:artist,name:artist,kind:"artist",duration:0},{id:t.album_id,name:t.album,artist,kind:"album",default_release:t.release_id,duration:0},{id:t.release_id,name:t.album,artist,kind:"release",year:t.year,edition:t.edition,duration:0}];
+        let offset=0;
+        for(;;){
+          const p=await api<Page>("/studio/catalog?"+new URLSearchParams({view:"tracks",release:t.release_id,sort:"disc",limit:String(limit),offset:String(offset)}));
+          if(!live)return;
+          if(p.items.some(r=>r.id===t.id)||offset+limit>=p.total)break;
+          offset+=limit;
+        }
+        if(live&&!dirty.current&&!articleDirty.current)set(old=>old.root==="tracks"&&old.focus===t.id?{...start("artists",path),focus:t.id,offset}:old);
+      }catch(e){if(live)say("Kontext skladby nelze načíst: "+String(e));}
+    }
+    void resolve();return ()=>{live=false;};
+  },[entry?.track,entry?.kind]);
   const [past,back]=useState<Place[]>([]),[future,forward]=useState<Place[]>([]);
   const [picked,pick]=useState<string[]>([]),[tab,show]=useState("list"),[notice,say]=useState("");
   const [query,search]=useState(here.q),[narrow,panel]=useState(false);
@@ -232,7 +252,7 @@ export function Workspace({entry,overview,index,revision,update,leave,reviewAt,b
   const nodes=useRead<{main:string;sub:string}[]>("/studio/genre-tree",revision);
   const groups:Scope[]=branch==="years"?years.value||[]:(nodes.value||[]).map(g=>({genre:g.main,sub:g.sub}));
   const artists=<TreePages key={JSON.stringify(treeFilter)} url={"/studio/catalog?"+new URLSearchParams({view:"artists",...treeFilter})}
-    revision={revision} render={r=><ArtistBranch key={r.id} artist={r} scope={group} path={path} revision={revision} move={move}/>}/>;
+    revision={revision} selected={path[0]?.kind==="artist"?path[0]:undefined} render={r=><ArtistBranch key={r.id} artist={r} scope={group} path={path} revision={revision} move={move}/>}/>;
   const releaseId=kind==="release"?current?.id:current?.default_release;
   const edition=useRead<Page>(releaseId&&kind==="album"?"/studio/catalog?view=releases&release="+encodeURIComponent(releaseId):"",revision).value?.items[0];
   const discs=useRead<{disc:number;n:number;seconds:number}[]>(releaseId?"/studio/discs/"+releaseId:"",revision).value;
