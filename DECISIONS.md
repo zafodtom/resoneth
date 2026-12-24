@@ -234,3 +234,5 @@ ST-22–26 experimental scene isolation, hidden clock updates and forced repaint
 - A11-D9 Při přechodu z v5 se zachová aktuální katalog a zámky upravených polí. Původní stav zůstane v záloze a původní soubory zůstanou jen pro čtení. / Explicit reset rereads a checked source.
 - A11-D10 Automatické seskupování se zastaví u nejednoznačných přesunů a chráněných starších vydání. / Keep annotated editions addressable over speculative regrouping.
 - A11-D11 Globální hledání patří Knihovně. Lokální filtr je nezávislý a přidání do fronty má vždy cílové zařízení. / Search preserves local context and accepts an explicit player target.
+- A11-D12 Rozdílný EDITION rozlišuje vydání i ve stejné složce. Spojení celého CD je výslovná volba s předností při další indexaci. / Distinct edition tags separate releases. Explicit disc membership survives rescans.
+- A11-D13 U starých importů chybějící původ nedoplňovat podle dnešního propojení. / Never infer historic attribution from current provider links.

@@ -327,3 +327,16 @@ U každého bodu zaznamenat SHA, zařízení, OK / CHYBA / SKIP a stručný rozd
 - [ ] AC16 · Změřit první a opakovaný Přehled na NAS. Změnit hodnocení, zkontrolovat diagnostiku snapshotu a ověřit výsledky obou CI pro stejný commit.
 
 EN · Local tests use synthetic media metadata, isolated databases and simulated services. Owner acceptance remains open. Test a verified copy first, retain the original installation for rollback and keep the music mount read-only.
+
+### Alpha.11 · FIX-06/07/22/79 · doplnění praktické akceptace
+
+- [ ] Na kopii plně přeindexovat dvě edice ve stejné složce s rozdílným EDITION. Porovnat počty, obaly, vazby a ruční údaje po druhém průchodu. U dříve smíšeného vydání ověřit, které edici připadly původní poznámky.
+- [ ] Studio → cílové vydání → Obaly a média → Připojit další CD k tomuto vydání. Zkontrolovat názvy, složky a čísla. Vyzkoušet obsazené číslo, zrušení a zastaralý náhled. Potvrdit jen skutečně související disky. Zkontrolovat zálohu, pořadí, předvolbu, frontu a hodnocení po další indexaci.
+- [ ] Ve dvou oknech změnit importovaný žánr. Očekávat odmítnutí starého uložení. Ověřit zdroj, příznak úpravy, vymazání a nedoložený původ staršího údaje.
+- [ ] Zkontrolovat společné rozměry a nápovědy v tabulce, nabídce fronty a dialogu playlistu myší i klávesnicí.
+
+Každé potvrzené spojení vytvoří vedle databáze vlastní soubor .pre-join-*.sqlite. Počítejte s místem na další kopii při každém spojení. Pro úplnou obnovu včetně externích fotografií zachovejte i běžný snapshot. Obnovujte do oddělené složky při zastaveném Core.
+
+EN · Owner checks remain pending. Verify mixed legacy editions, backup space, conflict choices, repeat scans, stale edits and contextual actions on a private copy. Each join retains one database copy without the transient Discogs cache. Keep a full snapshot for separate media.
+
+Lokálně 24. 12. 2026 prošlo 204 testů Pythonu, 9 testů Control, produkční sestavení a scénář Studia v Chromiu. Náhled konfliktů a zrušení v prohlížeči využily simulovanou odpověď. Skutečné spojení, kontrolu zálohy, odmítnutí neaktuálního náhledu a další indexaci ověřily testy Core na dočasné SQLite. / Local automation passed on synthetic data. Live acceptance is pending.

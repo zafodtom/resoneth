@@ -113,6 +113,8 @@ def retain_group(c, ids, changes):
 def router(store,music=None):
     api = APIRouter(prefix='/api/v1/manage')
     from .review import register
+    from .disc_join import register as register_discs
+    register_discs(api,store)
     register(api,store,music)
 
     @api.post('/edit')

@@ -50,7 +50,11 @@ def check(page):
     dialog=page.get_by_role('dialog',name='Playlist')
     dialog.get_by_label('Název').fill('Selection')
     dialog.get_by_label('Popis').fill('Smoke test')
-    dialog.get_by_role('button',name='Uložit').click()
+    save=dialog.get_by_role('button',name='Uložit')
+    save.focus()
+    assert save.get_attribute('title')=='Uložit'
+    assert save.evaluate('e=>e.getBoundingClientRect().height')==32
+    save.click()
     page.get_by_text('Smoke test',exact=True).wait_for()
     nav.get_by_role('link',name='Knihovna',exact=True).click()
     tab('Kompilace')
@@ -416,6 +420,29 @@ def main(root):
             center.get_by_role('button',name='Diskografie',exact=True).click()
             center.get_by_role('button',name='Album 98',exact=True).click()
             assert center.get_by_role('button',name='Vydání (1)').count()==0
+            def join_fixture(route):
+                target={'id':route.request.url.split('/')[-1],'title':'Album 98','n':4,'first_disc':1,'last_disc':1}
+                source=dict(target,id='second')
+                route.fulfill(json=[target,source] if route.request.method=='GET' else
+                    dict(target=target,source=source,disc=2,token='preview',conflicts=[dict(name='cs:history',source='B',target='A')]))
+            page.route('**/manage/discs/*',join_fixture)
+            center.get_by_role('button',name='Obaly a média').click()
+            join=center.locator('.disc-join')
+            join.locator('summary').click()
+            join.locator('select').select_option('second')
+            preview=join.get_by_role('button',name='Náhled sloučení')
+            preview.hover()
+            assert preview.get_attribute('title')=='Náhled sloučení'
+            preview.click()
+            confirm=join.get_by_role('button',name='Zálohovat a sloučit CD')
+            confirm.wait_for()
+            assert confirm.get_attribute('title')=='Zálohovat a sloučit CD'
+            assert confirm.is_disabled()
+            join.get_by_label('Připojované · B').check()
+            assert confirm.is_enabled()
+            join.get_by_role('button',name='Zrušit').click()
+            assert not confirm.count()
+            center.locator('.ws-tabs button').first.click()
             calls=[]
             from urllib.parse import parse_qs,urlsplit
             page.route("**/discovery/providers",lambda r:r.fulfill(json={"providers":[

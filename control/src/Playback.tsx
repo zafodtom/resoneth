@@ -267,9 +267,9 @@ export function Playback({studio,player,players,run,busy,onTransferred}:{studio:
       <Artwork track={track}/>
       <div className="now">
         <h1 title={track?.title}>{track?.title??"Připraveno k přehrávání"}</h1>
-        <h2>{track?<button className="text-button" disabled={disabled||!artist} title="Quick Play interpreta" onClick={()=>openQuick({scope:"artist",value:artist})}>{track.artist||artist}</button>:"Vyberte hudbu z knihovny"}</h2>
-        {track&&<p className="album"><button className="text-button" disabled={disabled||!album||!albumArtist} title="Quick Play alba" onClick={()=>openQuick({scope:"album",value:album,artist:albumArtist,anchor:track.id})}>{album}</button>
-          {track.genre&&<> · <button className="text-button" disabled={disabled} title="Quick Play žánru" onClick={()=>openQuick({scope:"genre",value:track.genre})}>{track.genre}</button></>}</p>}
+        <h2>{track?<button className="text-button" disabled={disabled||!artist} title="Přehrát nebo přidat skladby interpreta" onClick={()=>openQuick({scope:"artist",value:artist})}>{track.artist||artist}</button>:"Vyberte hudbu z knihovny"}</h2>
+        {track&&<p className="album"><button className="text-button" disabled={disabled||!album||!albumArtist} title="Přehrát nebo přidat album" onClick={()=>openQuick({scope:"album",value:album,artist:albumArtist,anchor:track.id})}>{album}</button>
+          {track.genre&&<> · <button className="text-button" disabled={disabled} title="Přehrát nebo přidat skladby žánru" onClick={()=>openQuick({scope:"genre",value:track.genre})}>{track.genre}</button></>}</p>}
         <div className="audio-info">{track&&<span>{sourceFormat(track)}</span>}
         <div className="statusline"><span className={"dot "+(degraded?"degraded":online?"online":"")}/>
           {!online?"Offline":degraded?(now.audio==="RUNNING"?"Zvuk běží · ovládání MPD nedostupné (poslední známý stav)":"Ovládání MPD nedostupné"):playing?"Přehrává se":now.state==="pause"?"Pozastaveno":"Zastaveno"}

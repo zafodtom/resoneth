@@ -3,7 +3,7 @@
 **Aktuální rozsah / Current scope** · [0.9.0-alpha.11 · E00–E10](docs/ALPHA11.md) · dev only. Earlier conflicting targets below are historical.
 
 
-**dev · 0.9.0-alpha.11** · SQLite v6, identity a role, multidisk, encyklopedie, Studio, kontrola, historie, vyhledávání a Player. Další krok je [praktická akceptace](docs/ACCEPTANCE_0.7-0.9.md) na kopii knihovny. / Development candidate, owner validation pending.
+**dev · 0.9.0-alpha.11** · SQLite v6, identity a role, multidisk, encyklopedie, Studio, kontrola, historie, vyhledávání a Player. Po FIX-06/07/22/79 zbývají částečné FIX-14/18/20/42. Další krok je [praktická akceptace](docs/ACCEPTANCE_0.7-0.9.md) na kopii knihovny. / Development candidate, owner validation pending.
 
 **Historical · 0.9.0-alpha.9** · [approved scope](docs/PLAN_0.7-0.9.md) · [implementation, CI, open limitations and practical checks](docs/ACCEPTANCE_0.7-0.9.md). Trimenor integrated. Stable baseline on main remains 0.6.0. No merge or deployment. Studio nyní porovnává konkrétní vydání, eviduje odmítnutí a umí prověřit automatické vazby. Parallel provider search, per-provider retry batches and scoped enrichment implemented. Shared transport scheduling, optional source controls, artist discography previews and per-field coverage are implemented. [Provider setup](docs/EXTERNAL_SERVICES.md). Practical communication acceptance closed with reservations; remaining release checks stay open. Keep [previous Windows gaps](docs/ACCEPTANCE_0.6.md) open.
 

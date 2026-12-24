@@ -148,3 +148,11 @@
 .ws .ws-tree .branch-node>section button{padding-inline-start:27px}
 
 .ws .disc-header td{color:var(--gold);font-weight:600;background:var(--panel);padding-block:8px}
+
+.disc-join{margin:16px 0;padding:12px;border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere}
+.disc-join summary{cursor:pointer;color:var(--gold)}
+.disc-join label{display:flex;gap:8px;align-items:center;margin:10px 0;flex-wrap:wrap}
+.disc-join select,.disc-join fieldset{max-width:100%;min-width:0}
+.disc-join input[type=radio]{width:auto;margin:0}
+.disc-join input[type=number]{width:6em}
+.disc-join button{margin:6px 6px 0 0}

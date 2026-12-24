@@ -16,12 +16,12 @@ ARCH-11–17. Katalog podle obalu, ALBUMARTIST, při absenci společný interpre
 
 ## Audit implementace · 24. 12. 2026
 
-**73 implementováno · 8 částečně · 0 bez implementace.** Zaškrtnutí značí přítomnost řešení v kódu. Nezaškrtnuté body uvádějí omezení. Ověření na NAS a fyzických klientech je samostatné. Číslování vychází z konsolidace E00 v tomto dokumentu. ARCH-01–17 se do součtu FIX nezapočítávají.
+**77 implementováno · 4 částečně · 0 bez implementace.** Zaškrtnutí značí přítomnost řešení v kódu. Nezaškrtnuté body uvádějí omezení. Ověření na NAS a fyzických klientech je samostatné. Číslování vychází z konsolidace E00 v tomto dokumentu. ARCH-01–17 se do součtu FIX nezapočítávají.
 
 | Rozsah | Hlavní podklady pro kontrolu |
 |---|---|
 | FIX-01–04 | core/studio.py, control/src/Workspace.tsx, SourcePanel.tsx, tests/test_alpha11.py, tests/studio_browser.py |
-| FIX-05–13 | core/catalog.py, library.py, main.py, edition_evidence.py, review.py, tests/test_alpha11.py |
+| FIX-05–13 | core/catalog.py, library.py, disc_join.py, main.py, edition_evidence.py, review.py, tests/test_alpha11.py |
 | FIX-14–23 | core/encyclopedia.py, selection.py, discovery.py, control/src/Article.tsx, docs/EXTERNAL_SERVICES.md, tests/test_studio.py |
 | FIX-24–27 | control/src/Studio.tsx, Workspace.tsx, Management.tsx, tests/studio_browser.py |
 | FIX-28–39 | core/review.py, control/src/Management.tsx, Workspace.tsx, tests/test_alpha11.py, tests/studio_browser.py |
@@ -44,8 +44,8 @@ Praktické meze. Mozaiky doplní prázdné dlaždice, pokud nestačí reálné o
 ### E02 · Indexace / Indexing
 
 - [x] FIX-05 · Rozpoznat DISCNUMBER, DISCTOTAL, TOTALDISCS i delší názvy složek s CD.
-- [ ] FIX-06 · Oddělit album, vydání a disk bez slučování rozdílných edic. **Částečně.** Rozlišení funguje pro oddělené složky a rozpoznané disky. Různé edice se stejnou složkou a názvem nelze spolehlivě oddělit pouze podle tagu edice.
-- [ ] FIX-07 · Plná i opakovaná indexace zachová identitu, vazby a úpravy. **Částečně.** Opakované čtení i jednoznačné přesuny jsou ošetřené. Původně oddělená anotovaná CD se záměrně nesloučí automaticky. Chybí řízené sloučení jejich konfliktů.
+- [x] FIX-06 · Oddělit album, vydání a disk bez slučování rozdílných edic. Indexace porovnává normalizovaný tag EDITION i v jedné složce. Bez rozlišujících údajů nelze odhadnout jiný mastering.
+- [x] FIX-07 · Plná i opakovaná indexace zachová identitu, vazby a úpravy. Studio připojí celé CD po kontrole čísla, náhledu, volbě hodnot a ověřené záloze SQLite. Čísla disků a vazby zůstanou po opakovaném čtení.
 - [x] FIX-08 · Zobrazit disky s počty a časy, ověřit 12 + 6 skladeb.
 - [x] FIX-09 · Obal ruční, vložený, standardní, pojmenovaný, nadřazený, sousední disk či Covers. Vyřadit zadní strany.
 - [x] FIX-10 · Řadit disk a číslo i při přidání do fronty.
@@ -63,7 +63,7 @@ Praktické meze. Mozaiky doplní prázdné dlaždice, pokud nestačí reálné o
 - [x] FIX-19 · Sdílet fotografii interpreta se zdrojem.
 - [ ] FIX-20 · Rozlišit nepodporované, chybějící, nabízené a uložené údaje. **Částečně.** Porovnání je úplné v dialogu Discogs, iTunes a TheAudioDB pro deklarovaná pole. Ostatní zdroje poskytují jen dostupné návrhy a stav služby.
 - [x] FIX-21 · Čas nad hodinu v h:mm:ss, neznámý disk bez nuly.
-- [ ] FIX-22 · Editace a smazání importu s původem, ochrana před starým náhledem. **Částečně.** Aktuální dialogy hlídají revize a zachovávají dostupnou atribuci. Staré údaje bez uloženého původu nelze zpětně doložit. Starší klient bez stamp používá režim revize celého ručního záznamu.
+- [x] FIX-22 · Editace a smazání importu s původem, ochrana před starým náhledem. Editor i čtečka uvádějí doložitelné zdroje, u starých nedoložených údajů přiznávají neznámý původ. Změny importů vyžadují aktuální revizi včetně vazeb a vymazaných polí.
 - [x] FIX-23 · Otestovat výběr, návrat, restart a čtení offline.
 
 ### E04 · Studio
@@ -138,7 +138,7 @@ Praktické meze. Mozaiky doplní prázdné dlaždice, pokud nestačí reálné o
 - [x] FIX-76 · Otevřít příslušný objekt ve Studiu.
 - [x] FIX-77 · Omezit nadbytečný blok zdrojů, zachovat atribuci.
 - [x] FIX-78 · Uspořádat informace a související alba.
-- [ ] FIX-79 · Sjednotit velikosti ovladačů a nápovědy. **Částečně.** Záhlaví a hlavní akce mají sladěné rozměry a nápovědy. Tlačítka v kontextových dialozích a tabulkách stále používají více velikostí.
+- [x] FIX-79 · Sjednotit velikosti ovladačů a nápovědy. Webové tabulky, nabídky a dialogy používají základ 32 px a nápovědy pro ukazatel i fokus. Víceřádkové akce mohou růst. Přehrávání a Touch zachovávají větší cíle.
 - [x] FIX-80 · Stabilní rozvržení a samostatný posuv fronty a informací.
 - [x] FIX-81 · Sdílená kontextová encyklopedie.
 

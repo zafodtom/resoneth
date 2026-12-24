@@ -79,6 +79,18 @@ def key(value):
 def identity(*parts):
     return str(uuid.uuid5(uuid.NAMESPACE_URL, json.dumps(['resoneth', *parts])))
 
+def install_editions(c):
+    # Additive v6 extension. Preserve folder strings and existing release UUIDs.
+    c.execute("""CREATE TABLE IF NOT EXISTS edition_keys(
+        release_id TEXT PRIMARY KEY REFERENCES releases(id) ON DELETE CASCADE,
+        edition TEXT NOT NULL, joined INTEGER NOT NULL DEFAULT 0)""")
+    c.execute("CREATE INDEX IF NOT EXISTS release_folder ON releases(album_id,folder)")
+    rows=c.execute("""SELECT x.release_id,x.edition,count(*) n FROM catalog x
+        LEFT JOIN edition_keys e USING(release_id) WHERE e.release_id IS NULL
+        GROUP BY x.release_id,x.edition ORDER BY n DESC,coalesce(x.edition,'')""").fetchall()
+    c.executemany("INSERT OR IGNORE INTO edition_keys VALUES(?,?,0)",((r,key(v or '')) for r,v,_ in rows))
+
+
 def index_track(c, t):
     raw = t.get('raw_tags')
     tags = raw or {}
@@ -88,6 +100,7 @@ def index_track(c, t):
         # Never strand an annotated edition when folder inference changes.
         previous=c.execute("""SELECT r.folder,a.artist,a.title FROM catalog x JOIN releases r ON r.id=x.release_id
             JOIN albums a ON a.id=r.album_id WHERE x.track_id=? AND (
+              EXISTS(SELECT 1 FROM suppressed_fields WHERE entity IN (r.id,a.id)) OR
               EXISTS(SELECT 1 FROM articles WHERE entity IN (r.id,a.id)) OR
               EXISTS(SELECT 1 FROM selected_facts WHERE entity IN (r.id,a.id)) OR
               EXISTS(SELECT 1 FROM external_links WHERE entity IN (r.id,a.id)) OR
@@ -110,14 +123,33 @@ def index_track(c, t):
     mapping=c.execute("SELECT value FROM settings WHERE key=?",('album-key:'+album,)).fetchone()
     if mapping:
         album=mapping[0]
-    found=c.execute('SELECT id FROM releases WHERE album_id=? AND folder=?',(album,str(folder))).fetchone()
-    release = found[0] if found else identity('release', album, str(folder))
+    edition=key(tags.get('edition') or '')
+    # v1 migration and fixtures may project rows before the v6 extension exists.
+    keyed=t.get('scanning') or t.get('release_id')
+    found=None
+    if keyed:
+        prior=c.execute("""SELECT r.id,e.joined,e.edition,r.folder FROM catalog x JOIN releases r ON r.id=x.release_id
+            JOIN edition_keys e ON e.release_id=r.id WHERE x.track_id=? AND r.album_id=?""",(t['id'],album)).fetchone()
+        if prior and (prior[1] or (prior[2]==edition and prior[3]==str(folder))):
+            found=prior
+        else:
+            found=c.execute("""SELECT r.id FROM releases r JOIN edition_keys e ON r.id=e.release_id
+                WHERE r.album_id=? AND r.folder=? AND e.edition=? ORDER BY e.joined DESC,r.id LIMIT 1""",
+                (album,str(folder),edition)).fetchone()
+            # A retag must never silently absorb an annotated release into a sibling.
+            if prior and previous and found and prior[0]!=found[0] and found[0] in t.get('original_releases',()):
+                found=prior
+    else:
+        found=c.execute('SELECT id FROM releases WHERE album_id=? AND folder=?',(album,str(folder))).fetchone()
+    release = found[0] if found else (identity('release',album,str(folder),edition) if edition else identity('release',album,str(folder)))
     if not found and c.execute('SELECT 1 FROM releases WHERE id=?',(release,)).fetchone():
         # A previous edition moved and its old folder was subsequently reused.
         release=str(uuid.uuid4())
     soundtrack = bool(re.search(r'\b(ost|soundtrack)\b', title+' '+t['genre'], re.I))
     c.execute("INSERT OR IGNORE INTO albums VALUES(?,?,?)",(album,title,artist))
     c.execute("INSERT OR IGNORE INTO releases VALUES(?,?,?)",(release,album,str(folder)))
+    if keyed:
+        c.execute("INSERT OR IGNORE INTO edition_keys VALUES(?,?,0)",(release,edition))
     issues = [name for name in ('title','artist','album','genre') if not (raw if raw is not None else t).get(name,'').strip()]
     if not t['track'] or (raw is not None and not tags.get('tracknumber')):
         issues.append('track')

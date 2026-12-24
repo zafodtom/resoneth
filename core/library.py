@@ -108,6 +108,7 @@ def retain_editions(c, known, moved):
             continue
         target=c.execute('SELECT folder,album_id FROM releases WHERE id=?',(new,)).fetchone()
         if c.execute('UPDATE releases SET folder=? WHERE id=? AND album_id=?',(target[0],release,target[1])).rowcount:
+            c.execute('UPDATE edition_keys SET edition=(SELECT edition FROM edition_keys WHERE release_id=?) WHERE release_id=?',(new,release))
             c.execute('UPDATE catalog SET release_id=? WHERE release_id=?',(release,new))
             c.execute('UPDATE identities SET release_id=? WHERE release_id=?',(release,new))
             c.execute('UPDATE choices SET release_id=? WHERE release_id=?',(release,new))
@@ -171,6 +172,7 @@ def scan(store, root, job_id, read=read_tags, full=False):
         if not root.is_dir():
             raise OSError("Music root is unavailable")
         known={r["path"]:r for r in store.all("SELECT id,path,size,mtime_ns,digest,artwork,release_id FROM tracks LEFT JOIN sources s ON id=s.track_id LEFT JOIN catalog x ON id=x.track_id")}
+        original_releases={r['release_id'] for r in known.values()}
         files=[]
         # Enumerate before matching so duplicates never depend on traversal order.
         for directory, dirs, names in os.walk(root,followlinks=False,onerror=walk_error):
@@ -256,6 +258,7 @@ def scan(store, root, job_id, read=read_tags, full=False):
                     data['disc']=data.get('disc') or disc
                     data['album']=' '.join(DISC_MARK.sub(' ',data['album']).strip(' -_.').split()) or data['album']
                 data['scanning']=True
+                data['original_releases']=original_releases
                 latest=file.stat()
                 if (latest.st_size,latest.st_mtime_ns)!=(stat.st_size,stat.st_mtime_ns):
                     raise ValueError('File changed during scan')
@@ -286,7 +289,10 @@ def scan(store, root, job_id, read=read_tags, full=False):
                 if known and not moved and not seen.intersection(known):
                     state="partial"
                 else:
-                    retain_editions(c,known,moved)
+                    # A complete retag of one edition is a rename, just like a folder move.
+                    current_ids=dict(c.execute("SELECT track_id,release_id FROM catalog"))
+                    changed_keys={p for p,t in known.items() if current_ids.get(t['id'])!=t['release_id']}
+                    retain_editions(c,known,moved|changed_keys)
                     c.executemany("INSERT OR IGNORE INTO unavailable VALUES(?,?)",
                         ((known[p]["id"],time.time()) for p in known.keys()-seen-moved))
                     c.executemany("DELETE FROM unavailable WHERE track_id=?",

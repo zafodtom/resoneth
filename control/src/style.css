@@ -316,3 +316,13 @@ button.rate-down[aria-pressed=true],button[aria-label="Nelíbí"][aria-pressed=t
 .info-content .article p{line-height:1.55;overflow-wrap:anywhere}
 .info-content .related{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
 .info-content .related .rows{max-height:none;overflow:visible}
+
+/* Context actions share a target size. Transport controls retain their larger targets. */
+:root{--action-size:32px;--action-icon:17px}
+#root :is(.ws-bar,.ws-tabs,.s-tools,dialog,[role=dialog],.disc-join,.info-actions,.row-actions,.ws-inspector,.s-table,.ws table,.data-grid,.playlist-rows,.s-stream table,.s-queue-menu,.review,.find-results,.pager) button:not(.text-button,.cover,.artwork),body>.s-queue-menu button{
+  box-sizing:border-box;min-height:var(--action-size);height:auto;padding:4px 8px;line-height:1.3
+}
+.info-actions button,.playback .queue-panel .panel-head>button,.row-actions button,.s-table button.entity-info,.s-table button.s-add{
+  width:var(--action-size);height:var(--action-size);padding:4px;display:inline-grid;place-items:center
+}
+:is(.info-actions,.row-actions,.s-tools,.s-table,.ws-tabs,.ws-bar,.dialog-actions,.queue-panel .panel-head) button .icon{width:var(--action-icon);height:var(--action-icon)}

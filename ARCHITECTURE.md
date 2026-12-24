@@ -94,3 +94,9 @@ Core je jediný zapisovatel. Před převodem v1–5 se zkontroluje konzistence a
 - Přibyly lokální čtecí operace studio/find, manage/review, manage/coverage a manage/groups. Staré quality a duplicates jsou zachované pro kompatibilitu. Výběr person, parametr edition_track a přepínač by_release jsou volitelné. Klienti bez nich používají původní API. Zvukové cesty, přenos souborů a řízení MPD zůstávají oddělené.
 
 EN · SQLite v6 keeps current values and explicit edit locks. A checked SQLite backup precedes the transactional upgrade. Media, configuration and linked portraits require an independent private snapshot. Restore the matching old Core and a complete pre-upgrade snapshot in isolation for rollback. Never downgrade by editing user_version. Review decisions are reversible. The API remains v1.
+
+### Alpha.11 · Edice a konflikty / Editions and conflicts
+
+Core při startu doplní SQLite v6 o edition_keys. U smíšeného starého vydání ponechá UUID nejpočetnějšímu původnímu tagu, při shodě rozhodne řazení tagů. Plná indexace rozliší ostatní edice. Před změnou takové knihovny zkontrolujte anotace na kopii. Příslušnost skladby po ručním spojení má přednost před odhadem ze složky. Nedoložené rozdíly se neodhadují.
+
+GET /api/v1/manage/discs/{target} lists compatible releases. POST with source and disc previews the complete join. Repeat with confirm set to the preview token and choices keyed by conflict name (source or target). The write transaction rechecks membership and metadata, creates a verified SQLite copy alongside the database, updates catalogue references and keeps track IDs. Temporary service results are invalidated. Images stored separately still require the regular snapshot. Imported field edits require a current stamp. Legacy revision-only requests can update unprotected manual fields.

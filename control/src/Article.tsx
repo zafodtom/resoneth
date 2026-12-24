@@ -14,7 +14,7 @@ export const labels:Record<string,string>={styles:"Styly",line_map:"Řádky orig
 type Data=Record<string,string>;
 type Hit={mbid:string;name:string;detail:string;credit?:string;year?:string;count?:number;alternative?:boolean};
 type ExternalSource={provider:string;external_id:string;state:string;url?:string;retry?:number;data?:Record<string,string>};
-type Result={stamp?:string;selected_fields?:{provider:string;external_id:string;field:string;value:string;updated:number}[];provenance?:Record<string,{url:string;source:string;license:string;fetched:number}>;musicbrainz?:boolean;cached_fields?:{provider:string;field:string;value:string;updated:number;expires:number}[];external_ids?:{provider:string;external_id:string;state:string}[];local?:{disc:number;track:number;title:string;year:string;album:string;album_artist:string}[];candidates:Hit[];credit?:{source:string;author?:string;license:string;link?:string;updated:number};automatic:boolean;rows:{language:string;updated:number;source:string;data:Data}[];lyrics?:{text:string;source:string}};
+type Result={stamp?:string;selected_fields?:{provider:string;external_id:string;field:string;value:string;updated:number}[];provenance?:Record<string,{url?:string;source:string;license?:string;fetched?:number;updated?:number;external_id?:string;modified?:boolean}>;musicbrainz?:boolean;cached_fields?:{provider:string;field:string;value:string;updated:number;expires:number}[];external_ids?:{provider:string;external_id:string;state:string}[];local?:{disc:number;track:number;title:string;year:string;album:string;album_artist:string}[];candidates:Hit[];credit?:{source:string;author?:string;license:string;link?:string;updated:number};automatic:boolean;rows:{language:string;updated:number;source:string;data:Data}[];lyrics?:{text:string;source:string}};
 type Props={reading?:boolean;notesOnly?:boolean;manualOnly?:boolean;onSaved?:()=>void;onDirty?:(v:boolean)=>void;track:string;elapsed?:number;edit?:boolean;initialKind?:Kind;direct?:boolean;onMatched?:()=>void;reload?:number};
 export function Article(props:Props){
   const [kind,select]=useState<Kind>(props.initialKind||"track"),[open,toggle]=useState(false);
@@ -116,7 +116,11 @@ function Page({reading,notesOnly,track,elapsed,edit,kind,onMatched,reload,manual
         <textarea disabled={busy} style={{width:"100%"}} value={data[k]||""} onChange={e=>{draft({...data,[k]:e.target.value});onDirty?.(true);}}/></label>)}
       <button disabled={busy} onClick={()=>submit()}>Uložit ruční údaje</button>
       <button disabled={busy} onClick={()=>{draft(local(result)?.data||{});onDirty?.(false);}}>Vrátit zápis</button></section>;
-  if(manualOnly)return <div className="article">{manualForm}{msg&&<p role="status">{msg}</p>}</div>;
+  const sources=result?.provenance&&Object.keys(result.provenance).length>0&&<details><summary>Zdroje údajů</summary>
+      {Object.entries(result.provenance).map(([field,m])=><p key={field}>{labels[field.split(":")[1]]||field} ({field.split(":")[0]}) · {m.url?.startsWith("https://")?<a href={m.url} target="_blank" rel="noreferrer">{m.source}</a>:m.source}
+        {m.external_id&&" · ID "+m.external_id}{m.modified&&" · ručně upraveno"}{m.license&&" · "+m.license}
+        {(m.fetched||m.updated)? " · "+(m.fetched?"načteno ":"záznam ")+new Date((m.fetched||m.updated||0)*1000).toLocaleDateString("cs-CZ"):""}</p>)}</details>;
+  if(manualOnly)return <div className="article">{manualForm}{sources}{msg&&<p role="status">{msg}</p>}</div>;
   return <div className="article" style={{paddingBlock:12}}>
     {variants.length>1&&<select aria-label="Jazyk článku" value={variant} onChange={e=>selectVariant(e.target.value)}>
       <option value="">Preferovat češtinu</option>{variants.map(l=><option key={l}>{l}</option>)}</select>}
@@ -153,8 +157,7 @@ function Page({reading,notesOnly,track,elapsed,edit,kind,onMatched,reload,manual
         <p key={i} className={line===lines[active]?"":"muted"}>{line===lines[active]?<strong>{line.text}</strong>:line.text}</p>)}</div>:
         <p style={{whiteSpace:"pre-wrap"}}>{lines.length?lines.map(x=>x.text).join("\n"):text}</p>}</>}
     {result&&!text&&!Object.keys(merged).some(k=>!["mbid","external","notes","matched"].includes(k))&&!result.selected_fields?.length&&!result.cached_fields?.length&&<p>Článek zatím není uložen. Použijte Získat údaje.</p>}
-    {result?.provenance&&Object.keys(result.provenance).length>0&&<details><summary>Zdroje údajů</summary>
-      {Object.entries(result.provenance).map(([field,m])=><p key={field}>{field} · <a href={m.url} target="_blank" rel="noreferrer">{m.source}</a> · {m.license} · {new Date(m.fetched*1000).toLocaleDateString()}</p>)}</details>}
+    {sources}
     {(credit||merged.wiki||(!reading&&!!result?.rows.length))&&<footer><details><summary>Zdroje a licence</summary>{credit&&<p className="muted"><a href={credit.source} target="_blank" rel="noreferrer">Externí obrázek</a> · {credit.author} {credit.link?<a href={credit.link} target="_blank" rel="noreferrer">{credit.license}</a>:credit.license} · zmenšeno do JPEG, místní obrázek má přednost</p>}
     {merged.wiki&&<p><a href={merged.wiki} target="_blank" rel="noreferrer">Wikipedia · autoři a historie článku</a> · zkrácený úvod · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a></p>}
     {!reading&&result?.rows.map(r=><p key={r.source+r.language} className="muted">{r.source==="manual"?"Ručně":r.source} · {r.language} · {new Date(r.updated*1000).toLocaleString("cs")}</p>)}

@@ -11,8 +11,10 @@ import "./style.css";
 function App(){
   useEffect(()=>{
     function tooltip(event:Event){
-      const target=(event.target as Element).closest<HTMLElement>("button[aria-label],a[aria-label]");
-      if(target&&!target.title)target.title=target.getAttribute("aria-label")||"";
+      const target=(event.target as Element).closest<HTMLElement>("button,a[aria-label],select[aria-label],[role=button]");
+      if(!target||(target.title&&target.title!==target.dataset.autoHint))return;
+      const hint=target.getAttribute("aria-label")||target.textContent?.trim()||"";
+      target.title=target.dataset.autoHint=hint.length<=160?hint:"";
     }
     document.addEventListener("pointerover",tooltip);
     document.addEventListener("focusin",tooltip);

@@ -76,24 +76,64 @@ def structured_facts(item,kind):
     return result
 
 
+def version(c,kind,entity):
+    # All clients share the same invalidation boundary, including blanks and relinks.
+    args=(kind,entity)
+    return tuple(tuple(r) for r in c.execute("""SELECT source,language,updated FROM articles
+        WHERE kind=? AND entity=? UNION ALL SELECT provider,external_id||':'||state,updated
+        FROM external_links WHERE kind=? AND entity=? UNION ALL SELECT provider,field,updated
+        FROM selected_facts WHERE kind=? AND entity=? UNION ALL SELECT provider,field,updated
+        FROM external_fields WHERE kind=? AND entity=? AND provider='Discogs'
+        UNION ALL SELECT 'blank',language||':'||field,0 FROM suppressed_fields
+        WHERE kind=? AND entity=? UNION ALL SELECT 'origin',key,value FROM settings
+        WHERE key GLOB ? ORDER BY 1,2,3""",args*5+(f'provenance:{kind}:{entity}:*',)))
+
+
+def legacy_origin(source,data,field,updated):
+    """Use only evidence attached to this exact record, never another current link."""
+    meta=dict(source=source,origin='legacy',updated=updated)
+    if source=='manual':
+        meta.update(source='Ručně',origin='manual')
+    elif source=='selected':
+        meta.update(source='Původ nedoložen',origin='unknown')
+    if source in ('selected','Wikipedia') and field in ('biography','history') and re.match(
+            r'^https://[a-z-]+[.]wikipedia[.]org/',str(data.get('wiki',''))):
+        meta.update(source='Wikipedia',url=data['wiki'],origin='legacy')
+    if source=='MusicBrainz' and data.get('mbid'):
+        meta['external_id']=data['mbid']
+    return meta
+
+
 def clear_field(c,kind,entity,lang,field,modified=False):
     """Retire only the replaced value. Retain source credits for modified text."""
     c.execute('DELETE FROM suppressed_fields WHERE kind=? AND entity=? AND language=? AND field=?',(kind,entity,lang,field))
     key=f'provenance:{kind}:{entity}:{lang}:{field}'
     if not modified:
         c.execute('DELETE FROM settings WHERE key=?',(key,))
-    elif lang=='und':
-        prior=c.execute('SELECT provider,external_id,updated FROM selected_facts WHERE kind=? AND entity=? AND field=?',(kind,entity,field)).fetchone()
-        if prior:
-            source,external_id,fetched=prior
-            page={'artist':'artist','album':'master'}.get(kind,'release')
-            url={'iTunes':'https://itunes.apple.com/lookup?id=',
-                 'TheAudioDB':'https://www.theaudiodb.com/'+('artist' if kind=='artist' else 'album')+'/',
-                 'Discogs':'https://www.discogs.com/'+page+'/'}.get(source)
-            if url:
-                meta=dict(provider=source,source=source,external_id=external_id,fetched=fetched,
-                          url=url+external_id,license='',origin='modified')
-                c.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',(key,json.dumps(meta)))
+    else:
+        saved=c.execute('SELECT value FROM settings WHERE key=?',(key,)).fetchone()
+        meta=json.loads(saved[0]) if saved else None
+        if not meta and lang=='und':
+            prior=c.execute('SELECT provider,external_id,updated FROM selected_facts WHERE kind=? AND entity=? AND field=?',(kind,entity,field)).fetchone()
+            if prior:
+                source,external_id,updated=prior
+                page={'artist':'artist','album':'master'}.get(kind,'release')
+                url={'iTunes':'https://itunes.apple.com/lookup?id=',
+                     'TheAudioDB':'https://www.theaudiodb.com/'+('artist' if kind=='artist' else 'album')+'/',
+                     'Discogs':'https://www.discogs.com/'+page+'/'}.get(source)
+                meta=dict(provider=source,source=source,external_id=external_id,updated=updated)
+                if url:
+                    meta['url']=url+external_id
+        if not meta:
+            for source,encoded,updated in c.execute("""SELECT source,data,updated FROM articles
+                    WHERE kind=? AND entity=? AND language=? AND source NOT IN ('pending','manual')""",(kind,entity,lang)):
+                data=json.loads(encoded)
+                if field in data:
+                    meta=legacy_origin(source,data,field,updated)
+                    break
+        if meta:
+            meta['modified']=True
+            c.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',(key,json.dumps(meta)))
     if lang=='und':
         c.execute('DELETE FROM selected_facts WHERE kind=? AND entity=? AND field=?',(kind,entity,field))
     rows=c.execute("SELECT source,data FROM articles WHERE kind=? AND entity=? AND language=? AND source!='pending'",(kind,entity,lang)).fetchall()
@@ -101,6 +141,8 @@ def clear_field(c,kind,entity,lang,field,modified=False):
         data=json.loads(encoded)
         if field in data:
             del data[field]
+            if field in ('history','biography'):
+                data.pop('wiki',None)
             c.execute("UPDATE articles SET updated=?,data=? WHERE kind=? AND entity=? AND language=? AND source=?",
                       (time.time(),json.dumps(data),kind,entity,lang,source))
 
@@ -108,11 +150,6 @@ def clear_field(c,kind,entity,lang,field,modified=False):
 def register(api,store,context,lookup,kinds,manager):
     pending={}
     lock=threading.Lock()
-
-    def version(c,kind,entity):
-        return [tuple(r) for r in c.execute("""SELECT source,language,updated FROM articles
-            WHERE kind=? AND entity=? UNION ALL SELECT provider,external_id,updated
-            FROM external_links WHERE kind=? AND entity=? UNION ALL SELECT provider,field,updated FROM selected_facts WHERE kind=? AND entity=? ORDER BY 1,2,3""",(kind,entity)*3)]
 
     @api.post('/{track}/{kind}/preview')
     def preview(track:str,kind:Kind,body:Preview):

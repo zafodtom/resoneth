@@ -6,6 +6,7 @@ import {api,clock,type Track} from "./api";
 import {SourceDialog} from "./SourcePanel";
 import {Article} from "./Article";
 import {Editor,adjacent,rememberFinding,type Finding} from "./Management";
+import {DiscJoin} from "./DiscJoin";
 import {Icon} from "./Icon";
 import "./workspace.css";
 
@@ -419,6 +420,11 @@ export function Workspace({entry,overview,index,revision,update,leave,reviewAt,b
       </div></>:tab!=="sources"&&track&&current&&current.kind!=="genre"&&<div className="ws-scroll ws-body">
         {tab==="article"||tab==="meta"||tab==="notes"?<Article key={track+current.kind+tab} track={track} initialKind={current.kind} direct edit={tab!=="article"} reading={tab==="article"} notesOnly={tab==="notes"}
           reload={tab==="article"?articleVersion:undefined} manualOnly={tab!=="article"} onDirty={v=>articleDirty.current=v} onSaved={()=>{articleDirty.current=false;say("Uloženo v Core");refreshArticle(n=>n+1);}} onMatched={update}/>:<Editor ids={[activeRelease||track]} edition artworkOnly done={saved}/>}
+        {tab==="art"&&releaseId&&<DiscJoin key={releaseId} target={releaseId} allow={allow} done={backup=>{
+          saved();refreshArticle(n=>n+1);show("list");back([]);forward([]);
+          set({...here,offset:0,focus:"",path:path.map(r=>r.kind==="album"?{...r,editions:Math.max(1,(r.editions||1)-1)}:r)});
+          say("CD připojeno · záloha "+backup);
+        }}/>}
       </div>}
       {person&&<SourceDialog key={person.track} name={person.name} track={person.track} kind="artist" request={1} close={()=>setPerson(undefined)} onArticle={()=>refreshArticle(n=>n+1)}/>}
       {request>0&&(explicitRelease==="track"&&focus?

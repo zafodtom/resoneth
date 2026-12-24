@@ -28,13 +28,13 @@ class Refinement(unittest.TestCase):
         self.client=TestClient(app,headers={'X-Resoneth':'1'})
         self.addCleanup(self.client.close)
 
-    def index(self):
+    def index(self,editions=None):
         job=uid()
         self.store.execute("INSERT INTO jobs(id,state,started) VALUES(?,'running',1)",(job,))
         def read(f,path):
             return dict(title='Song '+f.stem,artist='Band',album_artist='Band',album='Record',
                 genre='Pop',disc=0,track=int(f.stem),duration=210,codec='FLAC',discs=2,
-                raw_tags=dict(artist='Band',album='Record',title=f.stem,tracknumber=f.stem,
+                raw_tags=dict(artist='Band',album='Record',title=f.stem,tracknumber=f.stem,edition=(editions or {}).get(f.stem,''),
                               genre='Pop',composer='Petr',conductor='Petr',date='1999'))
         scan(self.store,self.music,job,read,full=True)
         self.assertEqual(self.store.one('SELECT state FROM jobs WHERE id=?',(job,))['state'],'completed')
@@ -135,6 +135,99 @@ class Refinement(unittest.TestCase):
             tracks=self.client.get('/api/v1/library',params=dict(edition_track=album['anchor'])).json()
             self.assertEqual([r['disc'] for r in tracks['items']],[1]*12+[2]*6)
         self.assertEqual(len(self.store.all("SELECT DISTINCT person FROM roles WHERE role IN ('composer','conductor')")),1)
+
+    def test_edition_keys_in_one_folder(self):
+        for i in ('1','2','3'):
+            (self.music/(i+'.flac')).write_bytes(i.encode())
+        self.start()
+        editions={'1':'Deluxe','2':' deluxe ','3':'Standard'}
+        self.index(editions)
+        def rows():
+            return self.store.all('SELECT t.id,x.release_id FROM tracks t JOIN catalog x ON t.id=x.track_id ORDER BY t.track')
+        initial=rows()
+        self.assertEqual(initial[0]['release_id'],initial[1]['release_id'])
+        self.assertNotEqual(initial[0]['release_id'],initial[2]['release_id'])
+        self.edit([initial[2]['id']],genre='Rock')
+        self.start()
+        self.index(editions)
+        self.assertEqual(rows(),initial)
+        self.index(dict(editions,**{'3':'Reissue'}))
+        self.assertEqual(rows(),initial)
+
+    def test_existing_mixed_release_is_split_once(self):
+        for i in range(1,6):
+            (self.music/f'{i}.flac').write_bytes(bytes([i]))
+        self.start()
+        self.index()
+        old=self.store.one('SELECT id FROM releases')['id']
+        self.store.execute("INSERT INTO articles VALUES('release',?,'manual','cs',1,'{}')",(old,))
+        with self.store.connect() as c:
+            c.execute("UPDATE catalog SET edition=CASE WHEN track_id IN (SELECT id FROM tracks WHERE track<4) THEN 'A' ELSE 'B' END")
+            c.execute('DROP TABLE edition_keys')
+        self.start()
+        labels={str(i):'A' if i<4 else 'B' for i in range(1,6)}
+        self.index(labels)
+        self.index(labels)
+        self.assertEqual(self.store.all("SELECT release_id,count(*) n FROM catalog GROUP BY release_id ORDER BY n DESC")[0],dict(release_id=old,n=3))
+        self.assertEqual(len(self.store.all('SELECT id FROM releases')),2)
+
+    def test_join_preview_backup_and_reindex(self):
+        for i in ('1','2'):
+            folder=self.music/i
+            folder.mkdir()
+            (folder/(i+'.flac')).write_bytes(i.encode())
+        self.start()
+        self.index()
+        rows=self.store.all('SELECT t.id,x.release_id FROM tracks t JOIN catalog x ON t.id=x.track_id ORDER BY t.track')
+        target,source=[r['release_id'] for r in rows]
+        for release in (target,source):
+            self.store.execute("INSERT INTO articles VALUES('release',?,'manual','cs',1,?)",(release,json.dumps({'history':release})))
+        self.store.execute("INSERT INTO selected_facts VALUES('release',?,'iTunes','99','genres','Jazz',12)",(source,))
+        self.store.execute("INSERT INTO preferences VALUES(?,1)",(rows[1]['id'],))
+        url='/api/v1/manage/discs/'+target
+        def post(**params):
+            return self.client.post(url,json=dict({'source':source,'disc':2},**params))
+        self.assertEqual(len(self.client.get(url).json()),2)
+        self.assertEqual(post(disc=1).status_code,409)
+        before=post().json()
+        self.assertEqual(post(confirm=before['token']).status_code,409)
+        self.store.execute("INSERT INTO external_links VALUES('release',?,'iTunes','99','manual',1)",(source,))
+        choices={before['conflicts'][0]['name']:'source'}
+        self.assertEqual(post(confirm=before['token'],choices=choices).status_code,409)
+        token=post().json()['token']
+        with patch('core.disc_join.copy_db',side_effect=OSError):
+            self.assertEqual(post(confirm=token,choices=choices).status_code,503)
+        self.assertEqual(len(self.client.get(url).json()),2)
+        result=post(confirm=token,choices=choices)
+        self.assertEqual(result.status_code,200,result.text)
+        with sqlite3.connect(self.root/result.json()['backup']) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM releases').fetchone()[0],2)
+        self.start()
+        self.index()
+        after=self.store.all('SELECT t.id,t.disc,x.release_id FROM tracks t JOIN catalog x ON t.id=x.track_id ORDER BY t.track')
+        self.assertEqual(after,[dict(id=r['id'],disc=i,release_id=target) for i,r in enumerate(rows,1)])
+        self.assertEqual(self.store.one('SELECT entity,updated FROM selected_facts'),dict(entity=target,updated=12))
+        self.assertEqual(json.loads(self.store.one("SELECT data FROM articles WHERE kind='release'")['data'])['history'],source)
+        self.assertEqual(self.store.one('SELECT entity FROM external_links')['entity'],target)
+        self.assertTrue(self.store.one('SELECT 1 FROM preferences'))
+        self.assertEqual((self.music/'2'/'2.flac').read_bytes(),b'2')
+
+    def test_unknown_origin_and_legacy_guard(self):
+        (self.music/'1.flac').write_bytes(b'test')
+        self.start()
+        self.index()
+        row=self.store.one('SELECT * FROM identities')
+        url='/api/v1/info/'+row['track_id']+'/artist'
+        self.store.execute("INSERT INTO articles VALUES('artist',?,'selected','cs',1,?)",(row['artist_id'],json.dumps({'biography':'Old'})))
+        old=self.client.get(url).json()
+        self.assertEqual(old['provenance']['cs:biography']['origin'],'unknown')
+        body=dict(language='cs',data={'biography':'New'})
+        self.assertEqual(self.client.put(url,json=body).status_code,409)
+        self.store.execute("INSERT INTO external_links VALUES('artist',?,'iTunes','99','manual',1)",(row['artist_id'],))
+        self.assertEqual(self.client.put(url,json=dict(body,stamp=old['stamp'])).status_code,409)
+        current=self.client.get(url).json()
+        self.assertEqual(self.client.put(url,json=dict(body,stamp=current['stamp'])).status_code,200)
+        self.assertEqual(self.client.get(url).json()['provenance']['cs:biography']['origin'],'unknown')
 
     def test_embedded_front_over_back(self):
         from types import SimpleNamespace

@@ -2,6 +2,8 @@
 
 ## 0.9.0-alpha.11 · Data & Experience Refinement · dev
 
+- Edice ve společné složce, řízené sloučení CD ve Studiu se zálohou, původ a ochrana změn importovaných polí, sjednocení kontextových tlačítek.
+- EN · Edition-aware indexing, reviewed disc joins, field attribution and conflict protection, shared sizing and hints for web actions.
 - SQLite v6 se zálohou, ruční prázdné hodnoty, identity a role. Rozpoznání CD a edic, výběr obalů a přehrání konkrétního vydání.
 - Sdílené profily a výběr dostupných údajů z více služeb, úpravy po polích, kontrola revize. Studio přebírá hromadnou editaci.
 - Nálezy vedou k opravě ve Studiu. Rozhodnutí u shodných otisků lze vrátit. Změna skupiny vyžaduje novou kontrolu.

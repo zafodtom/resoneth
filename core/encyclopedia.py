@@ -262,12 +262,7 @@ def router(store,music,manager=None):
     previews={}
     preview_lock=threading.Lock()
 
-    def version(c,kind,entity):
-        return tuple(tuple(r) for r in c.execute("""SELECT source,language,updated FROM articles
-            WHERE kind=? AND entity=? UNION ALL SELECT provider,field,updated FROM external_fields
-            WHERE kind=? AND entity=? AND provider='Discogs'
-            UNION ALL SELECT provider,field,updated FROM selected_facts
-            WHERE kind=? AND entity=? ORDER BY 1,2,3""",(kind,entity)*3))
+    version=selection.version
 
     def stamp_for(c,kind,entity):
         data=json.dumps([entity,version(c,kind,entity)])
@@ -432,6 +427,9 @@ def router(store,music,manager=None):
             'SELECT key,value FROM settings WHERE key GLOB ?', (prefix+'*',))}
         for r in rows:
             r['data']=json.loads(r['data'])
+            for field in r['data']:
+                if field not in ('mbid','matched','wiki','notes','external'):
+                    provenance.setdefault(r['language']+':'+field,selection.legacy_origin(r['source'],r['data'],field,r['updated']))
         credit=store.one('SELECT value FROM settings WHERE key=?',(image_key(kind,entity)+':credit',))
         if 'und:photo' in provenance:
             meta=provenance['und:photo']
@@ -445,6 +443,9 @@ def router(store,music,manager=None):
             ORDER BY provider""",(kind,entity))
         selected=store.all("""SELECT provider,external_id,field,value,updated FROM selected_facts
             WHERE kind=? AND entity=? ORDER BY field""",(kind,entity))
+        for fact in selected:
+            provenance.setdefault('und:'+fact['field'],dict(source=fact['provider'],external_id=fact['external_id'],
+                                                          updated=fact['updated'],origin='external'))
         # A temporary provider response is never a fallback for a cleared catalogue field.
         cached_fields=store.all("SELECT provider,field,value,updated,expires FROM external_fields WHERE kind=? AND entity=? AND provider='Discogs' AND state='ready' AND value IS NOT NULL AND expires>? AND NOT EXISTS (SELECT 1 FROM suppressed_fields b WHERE b.kind=external_fields.kind AND b.entity=external_fields.entity AND b.field=external_fields.field) ORDER BY field",(kind,entity,time.time()))
         identity_row=store.one('SELECT release_id FROM identities WHERE track_id=?',(track.removeprefix('credit-'),))
@@ -476,20 +477,27 @@ def router(store,music,manager=None):
             if body.stamp is not None:
                 if body.stamp!=stamp_for(c,kind,entity):
                     raise HTTPException(409,'Novější zápis. Znovu otevřete detail.')
-                for field,value in body.data.items():
-                    selection.clear_field(c,kind,entity,body.language,field,modified=bool(value.strip()))
-                    if not value.strip():
-                        c.execute('INSERT OR IGNORE INTO suppressed_fields VALUES(?,?,?,?)',(kind,entity,body.language,field))
-                    else:
-                        prior=c.execute("SELECT data FROM articles WHERE kind=? AND entity=? AND source=? AND language=?",args).fetchone()
-                        data=json.loads(prior[0]) if prior else {}
-                        data[field]=value.strip()
-                        c.execute("INSERT OR REPLACE INTO articles VALUES(?,?,?,?,?,?)",(*args,time.time(),json.dumps(data)))
-                return {'ok':True}
-            if (old[0] if old else 0)!=body.revision:
-                raise HTTPException(409,'Novější zápis. Znovu otevřete detail.')
-            c.execute('INSERT OR REPLACE INTO articles VALUES(?,?,?,?,?,?)',
-                      (*args,time.time(),json.dumps({k:v for k,v in body.data.items() if v.strip()})))
+            else:
+                if (old[0] if old else 0)!=body.revision:
+                    raise HTTPException(409,'Novější zápis. Znovu otevřete detail.')
+                protected={r[0] for r in c.execute("SELECT field FROM suppressed_fields WHERE kind=? AND entity=? AND language=?",(kind,entity,body.language))}
+                if body.language=='und':
+                    protected.update(r[0] for r in c.execute("SELECT field FROM selected_facts WHERE kind=? AND entity=?",(kind,entity)))
+                for row in c.execute("SELECT data FROM articles WHERE kind=? AND entity=? AND language=? AND source NOT IN ('manual','pending')",(kind,entity,body.language)):
+                    protected.update(json.loads(row[0]))
+                if protected.intersection(body.data):
+                    raise HTTPException(409,'Změna importovaných údajů vyžaduje aktuální náhled.')
+            prior=c.execute("SELECT data FROM articles WHERE kind=? AND entity=? AND source=? AND language=?",args).fetchone()
+            data=json.loads(prior[0]) if prior else {}
+            for field,value in body.data.items():
+                selection.clear_field(c,kind,entity,body.language,field,modified=bool(value.strip()))
+                if not value.strip():
+                    data.pop(field,None)
+                    c.execute('INSERT OR IGNORE INTO suppressed_fields VALUES(?,?,?,?)',(kind,entity,body.language,field))
+                else:
+                    data[field]=value.strip()
+            if body.data:
+                c.execute("INSERT OR REPLACE INTO articles VALUES(?,?,?,?,?,?)",(*args,time.time(),json.dumps(data)))
         return {'ok':True}
 
     matches={}

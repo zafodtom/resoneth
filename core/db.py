@@ -81,6 +81,8 @@ class Store:
             if version > 6:
                 raise RuntimeError("Database is newer than this Core")
             migrate(c, self.path, SCHEMA, version)
+            from .catalog import install_editions
+            install_editions(c)
             from .overview import install
             install(c)
             c.execute("""CREATE TABLE IF NOT EXISTS suppressed_fields(
