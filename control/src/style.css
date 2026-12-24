@@ -332,3 +332,5 @@ button.rate-down[aria-pressed=true],button[aria-label="Nelíbí"][aria-pressed=t
 .playback .queue-head-actions>button{width:34px;height:34px;display:grid;place-items:center;padding:5px}
 .playback .queue-head-actions .sample,.playback .transport .sample{border:2px dashed currentColor;border-radius:4px;font-size:12px;font-weight:bold}
 .queue-head-actions .queue-saving{position:absolute;transform:translateY(30px);pointer-events:none}
+
+.playback .queue-head-actions .sample,.playback .transport .sample{border:0;padding:4px}.playback .queue-head-actions .sample .icon,.playback .transport .sample .icon{width:26px;height:26px}.queue-head-actions .queue-saving{position:static;transform:none}.queue-head-actions>button{width:34px;height:34px;display:grid;place-items:center;padding:5px}
