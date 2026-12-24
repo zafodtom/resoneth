@@ -350,6 +350,11 @@ def main(root):
             page.goto(f'http://127.0.0.1:{sock.getsockname()[1]}/overview')
             page.locator('.s-album-tip').wait_for()
             page.get_by_role("heading",name="Rychlé akce").wait_for()
+            tip_box=page.locator(".s-home-top > section").first.bounding_box()
+            quick_box=page.locator(".s-home-top > section").nth(1).bounding_box()
+            assert tip_box and quick_box
+            assert abs(tip_box["y"]-quick_box["y"])<3
+            assert tip_box["x"]+tip_box["width"]<=quick_box["x"]
             assert len(delayed)==1
             delayed[0].continue_()
             page.unroute("**/studio/overview")
@@ -598,6 +603,12 @@ def main(root):
             page.route("**/players/save-fixture/transfer",transfer)
             page.goto(f'http://127.0.0.1:{sock.getsockname()[1]}/?player=save-fixture')
             assert not page.get_by_role("button",name="Přesunout",exact=True).count()
+            page.wait_for_function("document.title.startsWith('▶')")
+            assert page.locator("link[rel=icon]").count()==1
+            actions=page.locator(".queue-head-actions")
+            actions.get_by_role("button",name="100 náhodných skladeb").wait_for()
+            assert actions.locator("button").count()==3
+            assert actions.locator("svg text").inner_text()=="100"
             seeks=[]
             page.route("**/info/*/track",lambda r:r.fulfill(json={"rows":[
                 {"language":"cs","data":{"translation":"Volný překlad"}},
