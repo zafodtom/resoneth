@@ -226,3 +226,10 @@ progress{accent-color:var(--gold)}
 .review small{overflow-wrap:anywhere}
 .review input[type=search]{flex:1;min-width:12em}
 .ws .finding{border-left:3px solid var(--gold);background:#ad852221;padding:10px}
+
+.find .s-tools input{flex:1;min-width:0}
+.find-results{overflow:auto;max-height:calc(100dvh - 235px);min-height:180px;padding-right:10px}
+.find-results h2{color:var(--gold);font-size:16px;margin:12px 0}
+.find-hit{display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--line);padding:4px 0;flex-wrap:wrap}
+.find-title{flex:1 1 50%;text-align:left;background:transparent;border-color:transparent;overflow-wrap:anywhere}
+.find-title:focus{outline:2px solid var(--gold)}

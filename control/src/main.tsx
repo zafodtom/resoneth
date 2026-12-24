@@ -1,4 +1,4 @@
-import type {Context} from "./Studio";
+import type {Context,Row} from "./Studio";
 import {Target} from "./Players";
 import React,{useEffect,useState,useCallback,useRef} from "react";
 import {createRoot} from "react-dom/client";
@@ -48,6 +48,17 @@ function App(){
     record("player.select","playback",p.id);
   };
   const [editor,edit]=useState<Context>();
+  const [find,requestFind]=useState(0);
+  const lens=useRef<HTMLButtonElement>(null);
+  useEffect(()=>{
+    function shortcut(e:KeyboardEvent){
+      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"&&!document.querySelector('[aria-modal=true],dialog[open]')){
+        e.preventDefault();lens.current?.click();
+      }
+    }
+    document.addEventListener("keydown",shortcut);
+    return ()=>document.removeEventListener("keydown",shortcut);
+  },[]);
   return <>
 <header className="top">
 <a className="brand" href={"/"+suffix} onClick={e=>navigate(e,"/")}>
@@ -61,6 +72,7 @@ function App(){
   return <a key={id} href={path+suffix} onClick={e=>{if(id==="studio")edit(undefined);navigate(e,path);}}
     className={view===id?"active":""} aria-current={view===id?"page":undefined}><Icon name={icon}/>{label}</a>;
 })}
+<button ref={lens} className="global-find" title="Hledat všude (Ctrl+K)" aria-label="Globální vyhledávání" onClick={()=>{requestFind(n=>n+1);if(!library)move("/library");}}><Icon name="search"/></button>
 </nav>
 {(library||view==="player"||view==="overview"||view==="playlists")&&<Target players={players} selected={selected} change={target} error={connectionError}/>}
 </header>
@@ -70,9 +82,20 @@ function App(){
 </span>
 <button aria-label="Zavřít" onClick={()=>setNotice("")}><Icon name="close"/></button>
 </div>}
-  {view!=="player"&&<React.Suspense fallback="Načítám…"><Studio key={view} area={view} visible library={library} selected={selected} run={run} busy={busy} players={players}
+  {view!=="player"&&<React.Suspense fallback="Načítám…"><Studio key={view} find={library?find:0} found={()=>requestFind(0)} area={view} visible library={library} selected={selected} run={run} busy={busy} players={players}
     navigate={move} openPlayer={p=>target(p,true)} editor={studio?editor:undefined} onEdit={(track,kind,row,review)=>{edit({track,kind,row,review});move("/studio");}} onClose={()=>edit(undefined)}/></React.Suspense>}
-  {view==="player"&&(selected?<Playback studio={track=>{edit({track,kind:"track"});move("/studio");}} key={selected.id} player={selected} players={players} run={run} busy={busy} onTransferred={(target,warning)=>{setSlug(target.slug);history.replaceState(null,"",location.pathname+"?player="+encodeURIComponent(target.slug));if(warning)setNotice(warning);}}/>:<section className="empty">
+  {view==="player"&&(selected?<Playback studio={(track,kind)=>void run("studio.detail",async()=>{
+    if(kind==="track")edit({track,kind});
+    else{
+      const data=await api<{album_id:string;artist:string}>("/studio/tracks/"+track);
+      const query:Record<string,string>=kind==="album"?{view:"albums",album:data.album_id}:{view:"artists",artist:data.artist};
+      const {items}=await api<{items:Row[]}>("/studio/catalog?"+new URLSearchParams(query));
+      const row=kind==="artist"?items.find(r=>r.id===data.artist):items[0];
+      if(!row)throw Error("Záznam už v knihovně není.");
+      edit({track,kind,row});
+    }
+    move("/studio");
+  })} key={selected.id} player={selected} players={players} run={run} busy={busy} onTransferred={(target,warning)=>{setSlug(target.slug);history.replaceState(null,"",location.pathname+"?player="+encodeURIComponent(target.slug));if(warning)setNotice(warning);}}/>:<section className="empty">
 <h1>Žádný přehrávač</h1>
 <p>Nejprve připojte Player Agent pomocí párovacího kódu v části Systém → Zařízení.</p>
 <a className="primary" href="/system" onClick={e=>navigate(e,"/system")}>Otevřít Systém</a>

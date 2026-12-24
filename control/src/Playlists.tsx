@@ -10,6 +10,7 @@ type Props={lists:List[];run:Action;busy:boolean;refresh:()=>void;error:string;q
 const base="/studio/playlists";
 const fold=(s:string)=>s.toLocaleLowerCase().normalize("NFD").replace(/\p{M}/gu,"");
 let last="";
+export function selectPlaylist(id:string){last=id;}
 export function Playlists({lists,run,busy,refresh,error,queue,favorites}:Props){
   const [id,select]=useState(last),[q,search]=useState("");
   const list=lists.find(l=>l.id===id)||(!id?lists[0]:undefined);

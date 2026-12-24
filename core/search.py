@@ -1,0 +1,59 @@
+"""One local read snapshot for the Library search sections."""
+import re
+from fastapi import Query, HTTPException
+
+# SQL is fixed. Search text is always bound, including FTS terms.
+SECTIONS={
+    'artists':"""SELECT n.name id,n.name,'' detail,coalesce(group_concat(DISTINCT b.name),'') related
+        FROM (SELECT artist name FROM tracks UNION SELECT album_artist FROM tracks) n
+        LEFT JOIN contributors p ON p.name=n.name LEFT JOIN aliases b ON b.person=p.id
+        WHERE n.name<>'' GROUP BY n.name""",
+    'albums':"""SELECT a.id,a.title name,a.artist detail,a.artist related,
+        coalesce(min(r.id) FILTER(WHERE r.id=h.release_id),min(r.id)) release
+        FROM albums a JOIN releases r ON a.id=r.album_id LEFT JOIN choices h ON a.id=h.album_id GROUP BY a.id""",
+    'tracks':"""SELECT t.id,t.title name,t.artist||' · '||t.album detail,
+        t.artist||' '||t.album||' '||t.album_artist related, x.release_id release,t.rowid rid
+        FROM tracks t JOIN catalog x ON x.track_id=t.id WHERE t.id NOT IN (SELECT track_id FROM unavailable)""",
+    'people':"""SELECT p.id,p.name,group_concat(DISTINCT r.role) detail,
+        (SELECT group_concat(name) FROM aliases WHERE person=p.id) related
+        FROM contributors p JOIN roles r ON r.person=p.id WHERE r.role NOT IN ('artist','album_artist') GROUP BY p.id""",
+    'genres':"""SELECT main id,main name,group_concat(DISTINCT nullif(sub,'')) detail,
+        group_concat(alias||' '||sub) related FROM genre_map GROUP BY main""",
+    'playlists':"""SELECT id,name,'' detail,'' related,revision FROM playlists"""
+}
+
+
+def register(router,store):
+    @router.get('/find')
+    def find(q:str=Query(min_length=1,max_length=150),section:str='',offset:int=Query(0,ge=0),limit:int=Query(5,ge=1,le=100)):
+        if section and section not in SECTIONS:
+            raise HTTPException(422,'Neznámý oddíl')
+        if not q.strip():
+            return {}
+        terms=re.findall(r'[^\W_]+',q)[:12]
+        result={}
+        with store.connect() as c:
+            c.execute('BEGIN')
+            needle=c.execute("SELECT sort_text(?)",(q.strip(),)).fetchone()[0]
+            for name,query in SECTIONS.items():
+                if section and section!=name:
+                    continue
+                args=[needle,needle,needle]
+                if name=='tracks' and terms:
+                    related='rid IN (SELECT rowid FROM tracks_fts WHERE tracks_fts MATCH ?)'
+                    args.append(' AND '.join('"'+term+'"*' for term in terms))
+                else:
+                    related='instr(sort_text(related),?)'
+                    args.append(needle)
+                sql=f"""WITH candidates AS ({query}),
+                    labels AS MATERIALIZED (SELECT *,sort_text(name) folded FROM candidates),
+                    scored AS (SELECT *,CASE WHEN folded=? THEN 0 WHEN instr(folded,?)=1 THEN 1
+                      WHEN instr(folded,?)>0 THEN 2 WHEN {related} THEN 3 END relevance FROM labels)
+                    SELECT *,count(*) OVER () total FROM scored WHERE relevance IS NOT NULL
+                    ORDER BY relevance,folded,id LIMIT ? OFFSET ?"""
+                rows=[dict(r) for r in c.execute(sql,(*args,limit,offset))]
+                for row in rows:
+                    for field in ('folded','related','rid'):
+                        row.pop(field,None)
+                result[name]=dict(total=rows[0]['total'] if rows else 0,items=rows)
+        return result

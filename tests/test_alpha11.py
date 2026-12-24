@@ -137,3 +137,21 @@ class Refinement(unittest.TestCase):
         self.assertEqual(self.client.get(base+'groups?status=changed').json()['total'],1)
         self.assertEqual(self.client.put(base+'groups',json=decision).status_code,409)
         self.assertEqual(len(list(self.music.iterdir())),3)
+
+    def test_grouped_search_roles_and_history(self):
+        (self.music/'1.flac').write_bytes(b'test')
+        self.start()
+        self.index()
+        row=self.store.one('SELECT * FROM tracks')
+        self.edit([row['id']],title='Příliš',artist='Příliš',album='Příliš',album_artist='Příliš')
+        base='/api/v1/studio/'
+        result=self.client.get(base+'find?q=PRILIS').json()
+        for k in ('artists','albums','tracks'):
+            self.assertEqual(result[k]['items'][0]['name'],'Příliš')
+        person=self.client.get(base+'find?q=petr').json()['people']['items'][0]
+        self.assertIn('composer',person['detail'])
+        self.assertEqual(self.client.get(base+'catalog?role=composer&person='+person['id']).json()['total'],1)
+        self.store.execute("INSERT INTO devices VALUES('dev','zone','Test','fixture',0)")
+        self.store.execute("INSERT INTO history VALUES('h','dev',?,'entry',1,5,20,15,210,'skip')",(row['id'],))
+        for query,n in [('device=dev&reason=skip&after=19',1),('before=20',0),('device=other',0),('reason=stop',0)]:
+            self.assertEqual(self.client.get(base+'catalog?view=history&'+query).json()['total'],n)

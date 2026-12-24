@@ -46,7 +46,7 @@ class OverviewTests(unittest.TestCase):
 
     def test_full_size_restart_and_backup(self):
         with self.store.connect() as c:
-            c.execute("""WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<22500)
+            c.execute("""WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<25000)
                 INSERT INTO tracks SELECT i,i,'title','artist','album','artist','genre',1,i,180,
                 44100,16,2,'FLAC',NULL,NULL,NULL,0,1 FROM n""")
             c.execute("INSERT INTO albums SELECT DISTINCT CAST(track/15 AS INT),'album',artist FROM tracks")
@@ -55,12 +55,12 @@ class OverviewTests(unittest.TestCase):
             c.execute("INSERT INTO selected_facts VALUES('album','1','Discogs','42','styles','Jazz',1)")
         s=self.snapshot
         s.refresh()
-        self.assertEqual(s.read()['tracks'],22500)
+        self.assertEqual(s.read()['tracks'],25000)
         start=time.perf_counter()
         with patch.object(self.store,'connect',side_effect=AssertionError):
             for _ in range(1000):
-                self.assertEqual(s.read()['tracks'],22500)
-        print('overview 22500 rebuild ms',s.status['elapsed_ms'],'1000 RAM reads ms',round(1000*(time.perf_counter()-start),2))
+                self.assertEqual(s.read()['tracks'],25000)
+        print('overview 25000 rebuild ms',s.status['elapsed_ms'],'1000 RAM reads ms',round(1000*(time.perf_counter()-start),2))
         dest=self.store.path.with_name('copy.sqlite')
         copy_db(self.store.path,dest)
         restored=Store(dest)

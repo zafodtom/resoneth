@@ -24,7 +24,8 @@ def check(page):
     page.locator('.s-stats').wait_for()
     nav=page.get_by_role('navigation',name='Hlavní navigace')
     assert nav.get_by_role('link',name='Přehled',exact=True).get_attribute('aria-current')=='page'
-    assert nav.locator('svg').count()==8
+    assert nav.locator('a svg').count()==8
+    assert nav.locator('.global-find svg').count()==1
     assert page.locator('.top .brand .mark svg').count()==1
     original=page.viewport_size
     for width in (320,600,1024,1440):
@@ -36,6 +37,14 @@ def check(page):
     assert page.locator('.s-stats button').count()==6
     assert page.locator('.s-dashboard-summary .s-tools').first.evaluate('el => parseFloat(getComputedStyle(el).gap)>0')
     assert page.locator('.area-overview aside').count()==0
+    page.keyboard.press("Control+k")
+    search=page.get_by_label("Hledat všude",exact=True)
+    search.fill("Artist 9")
+    page.locator(".find-title").first.wait_for()
+    search.press("ArrowDown")
+    assert page.locator(".find-title").first.evaluate('el=>el===document.activeElement')
+    page.keyboard.press("Escape")
+    nav.get_by_role("link",name="Přehled",exact=True).click()
     nav.get_by_role('link',name='Playlisty',exact=True).click()
     hit('Nový playlist')
     dialog=page.get_by_role('dialog',name='Playlist')
@@ -532,8 +541,7 @@ def main(root):
                 **target,"state":"play","mpd":"ok","queue_total":4,"queue_revision":9}))
             page.route("**/players/save-fixture/transfer",transfer)
             page.goto(f'http://127.0.0.1:{sock.getsockname()[1]}/?player=save-fixture')
-            page.get_by_label("Cílový přehrávač",exact=True).select_option("target")
-            move=page.get_by_role("button",name="Přesunout",exact=True)
+            assert not page.get_by_role("button",name="Přesunout",exact=True).count()
             seeks=[]
             page.route("**/info/*/track",lambda r:r.fulfill(json={"rows":[
                 {"language":"cs","data":{"translation":"Volný překlad"}},
@@ -556,7 +564,7 @@ def main(root):
                 questions.append(dialog.message)
                 dialog.dismiss()
             page.on("dialog",unexpected)
-            move.click()
+            page.get_by_label("Cílový přehrávač",exact=True).select_option("target")
             page.wait_for_url("**/?player=target")
             assert page.locator('.zone summary').get_attribute('data-slug')=="target"
             assert not questions,questions
@@ -565,7 +573,6 @@ def main(root):
             source_state[0]="stop"
             page.goto(f'http://127.0.0.1:{sock.getsockname()[1]}/?player=save-fixture')
             page.get_by_label("Cílový přehrávač",exact=True).select_option("target")
-            move.click()
             page.wait_for_url("**/?player=target")
             assert page.locator('.zone summary').get_attribute('data-slug')=="target"
             assert not questions,questions

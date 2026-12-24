@@ -293,3 +293,26 @@ button.rate-up[aria-pressed=true],button[aria-label="Líbí"][aria-pressed=true]
 button.rate-down[aria-pressed=true],button[aria-label="Nelíbí"][aria-pressed=true]{background:#ff847e!important;color:#141619!important}
 .area-history .day-row th{padding:12px 10px 6px;color:var(--gold);text-align:left;background:var(--panel)}
 .area-history .s-table progress{margin-left:8px;width:40%;height:6px;vertical-align:middle;accent-color:var(--gold)}
+
+.top .global-find{flex:none;padding:8px;display:inline-flex}
+.top .global-find .icon{display:block}
+
+@media(min-width:901px){
+  .playback .hero{grid-template-columns:clamp(245px,32vh,320px) minmax(0,1fr)}
+  .playback .artwork{max-width:320px}
+}
+.playback .audio-info,.info-title,.info-actions,.move-player{display:flex;align-items:center;gap:12px}
+.playback .audio-info{flex-wrap:wrap}
+.playback .audio-info .statusline{margin:0;letter-spacing:normal}
+.playback .move-player{position:relative;justify-content:center;height:39px;width:39px;border:1px solid var(--line);border-radius:10px}
+.move-player select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.move-player:focus-within{outline:2px solid var(--gold)}
+.move-player:has(select:disabled){opacity:.42}
+.info-title{justify-content:space-between}
+.info-title h2{overflow-wrap:anywhere}
+.info-actions{gap:6px;flex-shrink:0}
+.info-actions button,.playback .queue-panel .panel-head>button{width:34px;height:34px;display:grid;place-items:center;padding:5px}
+.playback .queue-panel .sample{font-size:12px;font-weight:bold}
+.info-content .article p{line-height:1.55;overflow-wrap:anywhere}
+.info-content .related{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.info-content .related .rows{max-height:none;overflow:visible}

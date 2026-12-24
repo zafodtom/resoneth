@@ -62,6 +62,8 @@ def full_scan(store):
 
 def studio_router(store):
     router = APIRouter(prefix='/api/v1/studio')
+    from .search import register
+    register(router,store)
 
     from .overview import Overview
     snapshot=Overview(store)

@@ -195,7 +195,7 @@ export function Workspace({entry,overview,index,revision,update,leave,reviewAt,b
   useEffect(()=>{
     function before(e:BeforeUnloadEvent){if(dirty.current||articleDirty.current){e.preventDefault();e.returnValue=true;}}
     function protect(e:MouseEvent){
-      if((dirty.current||articleDirty.current)&&(e.target as Element)?.closest?.(".top a")&&!allow()){e.preventDefault();e.stopPropagation();}
+      if((dirty.current||articleDirty.current)&&(e.target as Element)?.closest?.(".top a,.global-find")&&!allow()){e.preventDefault();e.stopPropagation();}
     }
     window.addEventListener("beforeunload",before);
     document.addEventListener("click",protect,true);
