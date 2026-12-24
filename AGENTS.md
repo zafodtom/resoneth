@@ -4,7 +4,7 @@
 
 Read README, ARCHITECTURE, DECISIONS, ROADMAP and docs/HARDWARE before editing. Communicate in Czech; maintain CZ/EN documentation. Keep decisions and roadmap current; distinguish verified facts from proposals. No production deployment or destructive hardware/library changes without explicit approval. Preserve existing Volumio SD. No secrets, private IPs, real library paths, personal history or raw diagnostic dumps in public GitHub. Use sample config and local overrides. No fabricated test results. Prefer simple standard components, no speculative abstractions, no unnecessary dependencies or services. Tests for changed behavior; report actual results and blockers. Main stable, dev development, feature/fix when useful. No license grant until dependency audit and owner confirmation. No public support commitments. Proposed monorepo: core/, control/, player/linux/, player/windows/, worker/, protocol/, profiles/, branding/, deployment/docker/, deployment/raspberry-pi/, tests/, docs/, scripts/. Create implementation directories only when needed.
 
-## Current handoff (2026-12-23)
+## Historical handoff (2026-12-23)
 Read [current acceptance and open issues](docs/ACCEPTANCE_0.7-0.9.md) before further work. Alpha.7 practical communication acceptance is closed with reservations. Alpha.8 Studio preview is the baseline. Next approved implementation: [alpha.9 V01–V11 / E00–E06](docs/UI_ALPHA9_V01-V11.md). Read ROADMAP and docs/UI_NEXT_S01-S09.md. Keep the one-album workflow and separate diagnostics. Physical acceptance, deployment and release remain open.
 Read [approved batch plan](docs/PLAN_0.7-0.9.md) before development and [Trimenor](https://github.com/zafodtom/trimenor/blob/main/docs/ai-workspace/METHODOLOGY.md) and [knowledge index](https://github.com/zafodtom/trimenor/blob/main/knowledge/README.md). This plan supersedes older stage priorities. After design approval, owner prefers maximum continuous implementation where feasible, subject to safety, actual CI and approval boundaries. Do not require a separate chat per alpha.
 
@@ -20,3 +20,7 @@ The current dev candidate covers E07–E14. Start with [acceptance evidence](doc
 
 ## 2026-12-23 · Alpha.10
 Aktuální plán / active scope [F00–F08](docs/ALPHA10.md) supersedes conflicting alpha.9 UI and selected catalog retention decisions. Preserve Touch. Implementation authorized on dev only.
+
+## 2026-12-24 · Alpha.11 handoff
+
+Verify dev SHA and Actions. Read [implementation audit](docs/ALPHA11.md) and [practical checks](docs/ACCEPTANCE_0.7-0.9.md). Preserve SQLite v6 and compatibility with API v1. Test on a private copy only. Ověření na skutečných zařízeních zůstává otevřené. Vydání ani nasazení není součástí tohoto kroku.

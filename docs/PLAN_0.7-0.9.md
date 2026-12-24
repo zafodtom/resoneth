@@ -160,3 +160,7 @@ Owner approved [V01–V11 and E00–E06](UI_ALPHA9_V01-V11.md) as the next web G
 
 ## 2026-12-23 — Alpha.9 revision 2
 Next approved design: [revision 2 E07–E14](UI_ALPHA9_V01-V11.md). This supersedes conflicting GUI and encyclopedia retention goals; preserve provider-specific rights. See [current candidate and acceptance evidence](ACCEPTANCE_0.7-0.9.md).
+
+## 2026-12-24 · Alpha.11
+
+E00–E10 · [Audit FIX-01 až FIX-81](ALPHA11.md) a [ověření AC01–AC16](ACCEPTANCE_0.7-0.9.md). Stav implementace a fyzické akceptace se eviduje odděleně. / Implementation and physical verification have separate status. No release authorization.

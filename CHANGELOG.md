@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0-alpha.11 · Data & Experience Refinement · dev
+
+- SQLite v6 se zálohou, ruční prázdné hodnoty, identity a role. Rozpoznání CD a edic, výběr obalů a přehrání konkrétního vydání.
+- Sdílené profily a výběr dostupných údajů z více služeb, úpravy po polích, kontrola revize. Studio přebírá hromadnou editaci.
+- Nálezy vedou k opravě ve Studiu. Rozhodnutí u shodných otisků lze vrátit. Změna skupiny vyžaduje novou kontrolu.
+- Historie po dnech, palce, živé seznamy pod Playlisty a šest oddílů globálního vyhledávání přes Ctrl+K. Přehrávač má ovládání fronty v záhlaví.
+- EN · Development build only. Schema upgrade requires a private snapshot. Read the [audit](docs/ALPHA11.md) and [verification and recovery notes](docs/ACCEPTANCE_0.7-0.9.md) before practical acceptance.
+
 ## 0.9.0-alpha.10 · dev
 - Stabilní navigace, úpravy v inspektoru, strom podle žánru a roku, fronta a playlisty. Tabulkový editor je v Nástrojích.
 - Vlastní výběr katalogových údajů a názvů skladeb, trvalé uložení potvrzených hodnot a hlídání konfliktů. Nové interní tagy a kontrola nových žánrů.

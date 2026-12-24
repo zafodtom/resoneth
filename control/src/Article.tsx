@@ -95,7 +95,7 @@ function Page({reading,notesOnly,track,elapsed,edit,kind,onMatched,reload,manual
         }
         await api(url,"PUT",{language:lang,data:result?.stamp?changes:data,revision:previous.updated,stamp:result?.stamp});
       }
-      set(await api<Result>(url));say("Uloženo");if(match)onMatched?.();else{onDirty?.(false);onSaved?.();}
+      const fresh=await api<Result>(url);set(fresh);draft(local(fresh).data);say("Uloženo");if(match)onMatched?.();else{onDirty?.(false);onSaved?.();}
     }catch(e){say(e instanceof Error?e.message:String(e));preview(undefined);}finally{wait(false);}
   }
   const album=result?.local?.[0];
@@ -171,7 +171,7 @@ function Page({reading,notesOnly,track,elapsed,edit,kind,onMatched,reload,manual
         <td>{h.detail||h.mbid}{h.alternative&&" · zkrácený dotaz"}</td><td>{rank(h).join(", ")||"—"}</td></tr>)}</tbody></table></div>}
       <input placeholder="MusicBrainz UUID" disabled={busy} value={mbid} onChange={e=>{id(e.target.value.trim());preview(undefined);}}/>
       {choice&&Object.entries(choice.data).filter(([k])=>k!=="listing").map(([k,v])=><p key={k}>{labels[k]} · {v}</p>)}
-      {choice&&<>{choice.data.listing&&<div className="compare"><section><b>Místní skladby</b>{result?.local?.map((t,i)=><p key={i}>{t.disc}.{t.track} {t.title}</p>)}</section>
+      {choice&&<>{choice.data.listing&&<div className="compare"><section><b>Místní skladby</b>{result?.local?.map((t,i)=><p key={i}>{t.disc?t.disc+".":""}{t.track||"—"} {t.title}</p>)}</section>
         <section><b>MusicBrainz</b>{choice.data.listing.split("\n").map((v,i)=><p key={i}>{v}</p>)}</section></div>}
         <button disabled={busy} onClick={async()=>{wait(true);try{
           await api(url+"/match","DELETE",{mbid,confirm:choice.confirm});preview(undefined);id("");say("Náhled zamítnut");

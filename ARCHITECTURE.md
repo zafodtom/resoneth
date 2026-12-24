@@ -76,9 +76,21 @@ Fotografie vybrané z Commons jsou JPEG v `encyclopedia/` vedle databáze. SQLit
 
 EN: Selected fields use the existing v5 articles and links with per-field provenance. Reads are local. Previews are short-lived and explicit saves are revision checked. Snapshot and restore include referenced portraits. Separate opt-in services such as Ambient remain independent.
 
-## 0.9.0-alpha.10 · Active contracts / platné rozhraní
+## 0.9.0-alpha.10 · Historical contracts / původní rozhraní
 
 - Core opens schema v5 and installs additive tables and triggers idempotently. No rewrite of audio, original tags, old articles or user IDs. Confirmed Discogs values live in selected_facts with provider, external ID and time. Only explicit selection is durable. Existing external_fields is still transient and purged from backups. This supersedes the earlier selected-data behavior. Retention permission has not been independently established.
 - /api/v1/info/{track}/{kind}/external/select validates a five-minute server preview, identity and revision. An explicit list of title changes is atomic and edition-specific. Numeric disc/track only. Ambiguous positions, sides and indexes are not matched automatically. Edited names survive rescans via edits. Existing artist/album joins remain authoritative.
 - studio/overview uses catalog, history and ratings projections. SQLite triggers advance section revisions in the writer transaction. The worker polls every three seconds, checks age daily and retries after a failure. A consistent WAL read is followed by a short publication transaction. A concurrent change leaves a newer revision pending. Cold first read can wait for initial build. Full scan policy and player state remain live. Daily tip uses UTC. Status: GET /api/v1/studio/overview/status. Invalidate: POST /api/v1/studio/overview/refresh.
 - CZ: Uložené hodnoty a přepsané názvy jsou součástí soukromé zálohy. Změny tagů zůstávají uvnitř Core. Při chybě výpočtu zůstává k dispozici poslední úspěšný přehled. Stav indexace a přehrávačů se neodvozuje ze statistik.
+
+## 0.9.0-alpha.11 · SQLite 6 a API v1
+
+Core je jediný zapisovatel. Před převodem v1–5 se zkontroluje konzistence a SQLite uloží konzistentní kopii včetně potvrzených transakcí WAL vedle databáze s příponou `.vN-<uuid>.sqlite`. Kopie vyžaduje místo na disku. Je soukromá a obsahuje původní data. Schéma a převod dat se zapisují pod BEGIN IMMEDIATE. Nová prázdná databáze začíná přímo ve v6. Neznámá novější verze a neprázdná databáze bez verze se odmítnou.
+
+- tracks a catalog uchovávají aktuální katalog. sources uchovává otisk a edits příznak s časem, včetně úmyslného vymazání. Doplňkové tagy zůstávají v catalog.raw_tags. Obnovení pole ze souboru je výslovná operace a vyžaduje dostupný soubor s odpovídající velikostí a časem.
+- Album se řídí kreditem na obalu. Vydání zahrnuje složku a disky se řadí uvnitř vydání. U starších anotovaných vydání má zachování vazeb přednost před novým odhadem. contributors, aliases, contributor_links a roles oddělují osoby, jména, známá ID a jejich pozice ve skladbě. Bez spolehlivého ID nemusí shodné jméno označovat tutéž osobu.
+- Jedna aktuální hodnota znamená jedno pole na entitu a jazyk. Překlady, technická data, vazby na zdroje, žánry katalogu a popisné žánry encyklopedie mají samostatný význam. Při převodu konfliktu ve stejném jazyce má přednost ruční záznam, pak potvrzený a nakonec automatický. Staré konfliktní hodnoty lze dohledat v předmigrační kopii. suppressed_fields brání automatickému návratu vymazaného údaje.
+- Otisk porovnává bajty zvukové části u rozpoznaných FLAC, DSF a MP3, s pravidly v core/identity.py. Jiné formáty mohou zahrnout i tagy. Překódování se stejnou hudbou může dát odlišný otisk. Uznání v duplicate_reviews navíc kontroluje sestavu skladeb, vydání a dostupnost. Samotná shoda nikdy nespouští mazání.
+- Přibyly lokální čtecí operace studio/find, manage/review, manage/coverage a manage/groups. Staré quality a duplicates jsou zachované pro kompatibilitu. Výběr person, parametr edition_track a přepínač by_release jsou volitelné. Klienti bez nich používají původní API. Zvukové cesty, přenos souborů a řízení MPD zůstávají oddělené.
+
+EN · SQLite v6 keeps current values and explicit edit locks. A checked SQLite backup precedes the transactional upgrade. Media, configuration and linked portraits require an independent private snapshot. Restore the matching old Core and a complete pre-upgrade snapshot in isolation for rollback. Never downgrade by editing user_version. Review decisions are reversible. The API remains v1.

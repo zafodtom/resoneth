@@ -279,3 +279,51 @@ Local alpha.10 run: Python unittest 185 passed, Node 9 passed, tsc and Vite prod
 ## Alpha.10 · praktická akceptace vlastníka / owner smoke test
 
 22 OK, 4 SKIP. Základní kontrola s výhradami. Přehled 3/3, GUI 3/3, Player 3/3, knihovna 3/3, Studio 4/4. Externí služby 3 OK a neověřené opakované stahování. Metadata 1 OK (žánry), přeskočena úplná editace a porovnání s Discogs. Systém 2 OK (snapshoty, Osiris a Sokar), Windows přeskočen. Obecný úspěch importu nevylučuje chybu výběru iTunes. Další výhrady zahrnují mozaiky, odsazení a vymazání hodnoty. Viz [alpha.11](ALPHA11.md). Hardware and untested cases require separate follow-up.
+
+## 0.9.0-alpha.11 · Data & Experience Refinement · 24. 12. 2026
+
+[Stav jednotlivých FIX](ALPHA11.md) · [Schéma a pravidla dat](../ARCHITECTURE.md) · [Rozsah služeb](EXTERNAL_SERVICES.md)
+
+### Co bylo skutečně ověřeno
+
+- Výchozí dev 18a0a42. Dokumentační audit 36fb299 před změnami kódu. Průběžný stav e365c8f prošel [Checks](https://github.com/zafodtom/resoneth/actions/runs/51666543217) i [Windows Player](https://github.com/zafodtom/resoneth/actions/runs/51666543220). Pro další změny vždy ověřit [oba běhy pro konkrétní SHA na dev](https://github.com/zafodtom/resoneth/actions?query=branch%3Adev).
+- Python 200/200, Node 9/9, kontrola TypeScriptu a produkční sestavení Vite. Studio v Chromiu s lokálním Core, včetně přechodu mezi 25. a 26. nálezem a zpět a volby žánru v náhledu iTunes. Samostatný test Sokar Touch se simulovaným stavem pro 800 × 480 a 1024 × 600.
+- Dočasné databáze. Vynucená chyba migrace zachovala v5, následný převod a dvě úplné indexace zachovaly UUID, vazby, záměrné vymazání, ruční životopis, frontu, playlist, hodnocení a historii. Kontrola cizích klíčů a izolovaná obnova v6 prošly. U čisté instalace dvě edice po 12 + 6 skladbách se syntetickými tagy. Testy rozlišují jmenovce podle ID, změněné skupiny a hledání bez diakritiky.
+- Jedno místní měření s 25 000 syntetickými skladbami. Přepočet Přehledu 45,07 ms, tisíc čtení v procesu 0,77 ms bez přístupu k SQLite. Síť, dobu načtení na NAS a výkon skutečného SMB úložiště měření nezahrnuje.
+- Osiris má automatické testy linuxového agenta a GPIO. Pro Seth se ověřuje kontrakt čtení Core v1 včetně stavu zařízení, položky fronty a metadat. Windows workflow sestavuje Hermiod a kontroluje komunikaci a inicializaci WPF. Na fyzických zařízeních se v tomto kroku nic nespouštělo. Živé identifikátory a licence služeb, skutečná DB a přehrávání na DAC zůstávají neověřené.
+
+### Záloha, ověření kopie a návrat
+
+Před budoucí zkouškou zastavit zápisy původního Core a zajistit dostatek prostoru na nezávislou zálohu, její obnovu a automatickou kopii SQLite. Zachovat i původní konfiguraci a oddělené soubory s klíči. Z prostředí s odpovídajícím kódem a závislostmi lze pro dosud nepoužité cílové adresáře použít tyto příkazy. Proměnné označují soubor databáze, soukromý adresář zálohy, soubor konfigurace a nový izolovaný adresář. Bez souboru konfigurace vynechat poslední parametr snapshotu.
+
+```sh
+python -m core.backup snapshot "$DB" "$SNAPSHOT" --config "$CONFIG"
+python -m core.backup restore "$SNAPSHOT" "$ISOLATED_COPY"
+```
+
+Ověřit manifest a dostupnost portrétů. Záloha zbaví kopii dočasných hodnot Discogs, ponechá potvrzené údaje. Zkoušet s kopií a hudebním svazkem pouze pro čtení. Oddělit porty a zabránit připojení reálných hráčů k testovací kopii. Nespouštět dvě instance proti stejným datům. U čisté instalace použít další prázdný datový adresář. Nikdy kvůli přeindexaci nemazat původní databázi.
+
+Při chybě zastavit nový Core. Zachovat neúspěšnou kopii pro diagnostiku. Pro návrat použít odpovídající starý Core a původní nedotčená data nebo obnovený předmigrační snapshot v novém adresáři. Nekombinovat WAL, SHM ani portréty z různých stavů. Ruční snížení user_version neobnoví odstraněné sloupce.
+
+### Praktický protokol · dosud neprovedeno
+
+U každého bodu zaznamenat SHA, zařízení, OK / CHYBA / SKIP a stručný rozdíl. Při ztrátě ruční hodnoty nebo vazby zastavit zkoušku a uchovat obě kopie.
+
+- [ ] AC01 · Porovnat před a po migraci verzi schématu, počty skladeb, ruční popisy, playlisty, historii, hodnocení, párování, frontu a její pozici. Ověřit vytvoření zálohy v5.
+- [ ] AC02 · V Nástrojích otevřít Indexaci a Pokročilé nastavení. Zapnout „Znovu číst tagy i u nezměněných souborů“, spustit kontrolu, po dokončení volbu vypnout. Opakovat běžný průchod. Porovnat s oddělenou čistou instalací.
+- [ ] AC03 · Zkontrolovat album s hostem, kompilaci a klasiku. Otevřít stejný profil z různých skladeb. Ověřit skladatele a jmenovce.
+- [ ] AC04 · U dvou edic se dvěma CD porovnat počty 12 + 6, časy, pořadí a frontu jen pro zvolené vydání. Označit případná chráněná starší CD k ruční kontrole.
+- [ ] AC05 · Zkontrolovat ruční, vložený i složkový obal, mozaiku s pěti reálnými obaly z deseti, chybějící obal a mezeru v číslování.
+- [ ] AC06 · Uložit, změnit a vymazat žánr, rok či skladatele. Ověřit po restartu a indexaci. Obnovit ze souboru pouze výslovně.
+- [ ] AC07 · U povoleného zdroje vybrat jen žánr, ověřit cíl, atribuci a dostupnost po restartu bez sítě. Potvrdit konflikt druhého okna a nepřepisování prázdným výsledkem.
+- [ ] AC08 · Vybrat skladby napříč alby a stránkami, zrušit náhled, poté potvrdit dávku. Porovnat filtry stromu a tabulky.
+- [ ] AC09 · Filtrovat nálezy, otevřít konkrétní skladbu, zkontrolovat zvýraznění, opravit a přejít přes hranici stránky. Návrat zachová filtr a nejbližší pozici.
+- [ ] AC10 · Potvrdit několik skupin shod, zkontrolovat po restartu, vrátit rozhodnutí a změnit členství na testovací sadě. Ověřit nové posouzení.
+- [ ] AC11 · V historii filtrovat dny, přehrávač a ukončení. Porovnat přehrané procento a oba palce.
+- [ ] AC12 · Změnit hodnocení a otevřít Oblíbené a Nelíbí se pod Playlisty. Ověřit samostatný filtr v Knihovně.
+- [ ] AC13 · Ctrl+K, dotaz se stejnou shodou mezi interprety, alby a skladbami, dotaz bez diakritiky, role, šipky, Escape, návrat, fronta a playlist.
+- [ ] AC14 · Přehrávač, 100 náhodných, uložení fronty, přechod do Studia, přesun na druhý přehrávač, pozice a nezávislé posouvání panelů.
+- [ ] AC15 · Sokar dotyk, Osiris LCD a tlačítko, Hermiod připojení k Core a Seth aktuální skladba, obal a stav. Ověřit FLAC i DSD na stávajících výstupech.
+- [ ] AC16 · Změřit první a opakovaný Přehled na NAS. Změnit hodnocení, zkontrolovat diagnostiku snapshotu a ověřit výsledky obou CI pro stejný commit.
+
+EN · Local tests use synthetic media metadata, isolated databases and simulated services. Owner acceptance remains open. Test a verified copy first, retain the original installation for rollback and keep the music mount read-only.

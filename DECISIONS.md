@@ -228,3 +228,9 @@ ST-22–26 experimental scene isolation, hidden clock updates and forced repaint
 - A11-D6 Uznání duplicity patří ke konkrétní skupině. Změna vyžaduje nové posouzení.
 - A11-D7 Hodnocení náleží skladbě a vytváří živé seznamy. Hledání nevyžaduje předem znát druh výsledku.
 - A11-D8 Preserve audio, read-only media, protocol v1 and user data. Future clean installation does not authorize resetting a live database.
+
+### Alpha.11 · provedení / implementation
+
+- A11-D9 Při přechodu z v5 se zachová aktuální katalog a zámky upravených polí. Původní stav zůstane v záloze a původní soubory zůstanou jen pro čtení. / Explicit reset rereads a checked source.
+- A11-D10 Automatické seskupování se zastaví u nejednoznačných přesunů a chráněných starších vydání. / Keep annotated editions addressable over speculative regrouping.
+- A11-D11 Globální hledání patří Knihovně. Lokální filtr je nezávislý a přidání do fronty má vždy cílové zařízení. / Search preserves local context and accepts an explicit player target.

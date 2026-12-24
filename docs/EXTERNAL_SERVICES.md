@@ -38,3 +38,21 @@ This application uses Discogs’ API but is not affiliated with, sponsored or en
 - [Cover Art Archive](https://coverartarchive.org/) images retain their individual rights. [LRCLIB](https://lrclib.net/docs) access does not establish a right to republish lyrics. No redistribution clearance is claimed.
 
 Use Studio → Komunikace to review outcomes and retry times. Connection tests for the four search adapters use fixed queries or account verification. They do not prove a specific album match. Review current terms and quotas before distributing content or expanding beyond personal development use.
+
+## Alpha.11 · Audit adaptérů FIX-15
+
+Ověřeno podle kódu adaptérů a simulovaných odpovědí. Dostupnost údajů pro konkrétní nahrávku závisí na samotné službě.
+
+| Zdroj | Cíl a rozsah potvrzení | Omezení |
+|---|---|---|
+| Discogs | Interpret, album nebo edice. Jméno, profil, členové, žánry, styly, rok, kredity a vydavatel podle druhu záznamu. | Seznam skladeb je náhled. Potvrdit lze názvy u jednoznačných pozic disk + skladba. |
+| iTunes | Interpret nebo album a jeho vydání. Název, žánr, u alba také datum a interpret. | Počet a výpis skladeb jsou pro porovnání. Bez audioukázek. |
+| TheAudioDB | Původ, aktivita, životopis, žánr a styl interpreta. Popis, datum, štítek a kredity alba. | Pole bez vrácené hodnoty nelze vybrat. |
+| MusicBrainz | ID interpreta, skupiny vydání, vydání a nahrávky. Vybraná pole včetně osobních rolí podle typu. | Jen při povoleném adaptéru. |
+| Wikidata | Strukturované údaje po ověření typu položky. | Rozlišení cíle a zdroje před zápisem. |
+| Wikipedia a Commons | Jazyková varianta úvodu a fotografie s uvedením zdroje a licence. | Odkaz na záznam a lokální soubor patří k sobě. |
+| LRCLIB | Náhled textu skladby na vyžádání. | Automatické ukládání vzdáleného textu se nezavádí. |
+
+Výběr se ověřuje proti krátkodobému náhledu, cílové identitě a revizi. Šestihodinová životnost se týká dočasných údajů Discogs. Výslovně potvrzená fakta zůstávají i po restartu. Automatická obnova nesmí přepsat uživatelem vymazané pole. Ruční oprava cizího textu zachovává dostupnou atribuci. UI odlišuje chybějící údaje a nepodporované položky u tří srovnávaných adaptérů.
+
+EN · Explicitly selected fields persist independently of temporary provider responses. Offline fixtures exercise the application contract. No live entitlement, completeness or redistribution rights were verified.

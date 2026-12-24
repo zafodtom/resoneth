@@ -19,6 +19,6 @@ Previous version 0.5.0 · [Sokar Touch and optional Ambient](docs/SOKAR_TOUCH.md
 
 Stable baseline 0.6.0 · [Windows Player](docs/WINDOWS.md) — Windows x64. Functional acceptance completed; see [acceptance and deferred tests](docs/ACCEPTANCE_0.6.md).
 
-Vývoj / Development · [0.9.0-alpha.10 · Stabilization & Performance · test a obnova / acceptance and recovery](docs/ACCEPTANCE_0.7-0.9.md) · [Roadmap](ROADMAP.md) · [Approved scope](docs/ALPHA10.md)
+Vývoj / Development · [0.9.0-alpha.11 · Data & Experience Refinement · test a obnova / acceptance and recovery](docs/ACCEPTANCE_0.7-0.9.md) · [Roadmap](ROADMAP.md) · [FIX-01–81](docs/ALPHA11.md)
 
-Alpha.9 is a development candidate, not an accepted release. See [UI scope](docs/UI_ALPHA9_V01-V11.md) and acceptance evidence before deployment.
+Před prvním otevřením v6 vytvořte úplnou zálohu dat Core a ověřte obnovu do nového adresáře. Po migraci proveďte úplnou indexaci. / Take and verify an independent snapshot before upgrading. Keep media read-only and rescan all tags once after migration.
