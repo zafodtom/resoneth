@@ -1,6 +1,6 @@
 # Current approved roadmap
 
-**Aktuální rozsah / Current scope** · [0.9.0-alpha.12 · E00–E06](docs/ALPHA12.md) · dev only; implementation pending. Earlier conflicting targets are historical.
+**Aktuální rozsah / Current scope** · [0.9.0-alpha.12 · E00–E06](docs/ALPHA12.md) · dev only; implementation candidate; CI and acceptance pending. Earlier conflicting targets are historical.
 
 
 **dev · 0.9.0-alpha.11** · SQLite v6, identity a role, multidisk, encyklopedie, Studio, kontrola, historie, vyhledávání a Player. Po FIX-06/07/22/79 zbývají částečné FIX-14/18/20/42. Další krok je [praktická akceptace](docs/ACCEPTANCE_0.7-0.9.md) na kopii knihovny. / Development candidate, owner validation pending.
@@ -57,7 +57,7 @@ Deferred UI-010: group queue save-as-playlist and clear buttons at right of queu
 
 ### Osiris LCD · dev
 [Implementace LCD](docs/OSIRIS_LCD.md) připravena k ověření na Osirisu. Tlačítko zůstává samostatným krokem.
-Display implementation pending on-device acceptance. GPIO remains separate.
+Display implementation candidate; CI and acceptance pending on-device acceptance. GPIO remains separate.
 
 ### Osiris OS-08B · dev
 [Volitelné GPIO Play/Pause](docs/OSIRIS_GPIO.md) a ochrana přesunu fronty připraveny pro následnou akceptaci. Dlouhý stisk pro random/replace odložen. Nejprve kompatibilní Core, následně opt-in Agent pouze na vybraném zařízení. LCD beze změny. / GPIO and transfer fencing implementation; on-device acceptance and deployment pending.
