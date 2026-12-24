@@ -142,7 +142,7 @@ export function Playback({studio,player,players,run,busy,onTransferred}:{studio:
   },[queue,queueLoading,offset,base,online,degraded,now.revision,now.cursor,now.state,now.queue_unlocked,entry,viewport]);
 
   useEffect(()=>{let done=false;const generation=moveState.current.generation;if(moveState.current.active)return;setQueueLoading(true);loadQueue().then(q=>{
-    if(!done&&!moveState.current.active&&generation===moveState.current.generation){showQueue(q);}
+    if(!done&&!moveState.current.active&&generation===moveState.current.generation){showQueue(q);setMoveError("");}
   }).catch(e=>{if(!done)setMoveError(String(e));}).finally(()=>{if(!done)setQueueLoading(false);});return()=>{done=true;};},[base,now.revision,now.total,refresh]);
   useEffect(()=>{
     if(tab!=="search")return;
@@ -300,12 +300,13 @@ export function Playback({studio,player,players,run,busy,onTransferred}:{studio:
     <div className="panels">
       <section className="panel queue-panel">
         <div className="panel-head"><h2>Fronta <small>{queue.total.toLocaleString("cs")}</small></h2>
-          <button className="sample" title="100 náhodných skladeb" aria-label="100 náhodných skladeb" disabled={queueDisabled}
+          <div className="queue-head-actions"><button className="sample" title="100 náhodných skladeb" aria-label="100 náhodných skladeb" disabled={queueDisabled}
             onClick={async()=>{if(!queue.total||await confirmAction("Nahradit frontu až 100 náhodnými skladbami bez spuštění?"))void run("queue.sample",()=>update({operation:"replace",scope:"random_sample",start:false}));}}>100</button>
           <button title="Uložit frontu jako playlist" aria-label="Uložit frontu jako playlist" disabled={busy||moving||queueLoading||!queue.total} className="queue-save-button" onClick={()=>{setSavedList("");setSaveError("");setDestination("");keepDuplicates(false);setChoices([]);setSaveList({revision:queue.revision,total:queue.total,name:""});}}><Icon name="save"/></button>
           {queueLoading&&<small role="status">Načítám…</small>}
           <small className="queue-saving" role="status" style={{visibility:moving?"visible":"hidden"}}>Ukládám…</small>
           <button title="Vyprázdnit frontu" aria-label="Vyprázdnit frontu" disabled={disabled||!queue.total} onClick={async()=>{if(await confirmAction("Vyprázdnit frontu a zastavit přehrávání?"))void run("queue.clear",async()=>{await update({operation:"clear"});});}}><Icon name="trash"/></button>
+          </div>
         </div>
         {moveError&&<p className="warning" role="alert">{moveError}</p>}
 
@@ -333,11 +334,9 @@ export function Playback({studio,player,players,run,busy,onTransferred}:{studio:
           playing={playing&&online&&!degraded&&!transition} seek={!disabled&&duration&&(playing||now.state==="pause")?position=>send("seek",{position}):undefined}/>:tab==="track"?<div className="rows info-content">
           <div className="info-title"><h2>{track.title}</h2>{actions}</div><p className="muted">{track.artist} · {track.album}</p>
           <Article reload={revision} direct reading key={track.id} track={track.id}/>
-          {artist&&<details><summary>Interpret · {artist}</summary><Article reload={revision} track={track.id} direct reading initialKind="artist"/></details>}
           <details><summary>Technické údaje</summary><dl><dt>Formát souboru</dt><dd>{sourceFormat(track)}</dd><dt>Délka</dt><dd>{clock(track.duration)}</dd><dt>Žánr</dt><dd>{track.genre||"—"}</dd><dt>Disk / skladba</dt><dd>{track.disc||"—"} / {track.track||"—"}</dd><dt>Dynamický rozsah</dt><dd>{track.dr||"—"}</dd><dt>Výstup ALSA</dt><dd>{format||"—"}</dd></dl></details>
         </div>:<div className="rows info-content">
           <div className="info-title"><h2>{tab==="artist"?artist:album}</h2>{actions}</div><Article reload={revision} reading key={track.id+tab} track={track.id} direct initialKind={tab}/>
-          {tab==="album"&&albumArtist&&<details><summary>Interpret alba · {albumArtist}</summary><Article reload={revision} track={"credit-"+track.id} direct reading initialKind="artist"/></details>}
           {tab==="album"&&<details><summary>Vydání</summary><Article reload={revision} track={track.id} direct reading initialKind="release"/></details>}
           <details className="related"><summary>{tab==="artist"?"Alba v knihovně":"Skladby alba"}</summary>
           <div className="panel-head info-head"><Pager page={infoPage} total={tab==="artist"?albums.total:albumTracks.total} size={size} onChange={setInfoPage}/></div>
