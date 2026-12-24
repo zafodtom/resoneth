@@ -17,7 +17,7 @@ type Row={medium?:string;catalog_number?:string;label?:string;compilation?:numbe
 type Item=Row&{kind:Kind};
 type Place={scope?:Scope;root:Root;path:Item[];q:string;letter:string;offset:number;sort:string;desc:boolean;focus:string};
 type Page={items:Row[];total:number};
-type Props={entry?:Context;overview:{artists:number;albums:number;releases:number;tracks:number}|null;index:string;revision:number;update:()=>void;
+type Props={reviewAt:(review:NonNullable<Context["review"]>)=>void;backToChecks:()=>void;entry?:Context;overview:{artists:number;albums:number;releases:number;tracks:number}|null;index:string;revision:number;update:()=>void;
   leave:(to:"home"|"manage"|"genres"|"tracks")=>void};
 const start=(root:Root,path:Item[]=[]):Place=>({root,path,q:"",letter:"",offset:0,sort:"",desc:false,focus:""});
 const limit=50;
@@ -41,7 +41,7 @@ const artwork=(r:Row)=>{const id=r.cover||r.covers?.split(",")[0];return id?"/ap
 const fields={year:"Rok vydání",title:"Název",artist:"Interpret",album:"Album",album_artist:"Interpret alba",genre:"Žánr",disc:"Disk",track:"Číslo skladby",composer:"Skladatel",lyricist:"Textař",conductor:"Dirigent",orchestra:"Orchestr",soloist:"Sólista",producer:"Producent"};
 type Field=keyof typeof fields;
 type Detail=Track&{composer?:string;lyricist?:string;conductor?:string;orchestra?:string;soloist?:string;producer?:string;size:number;year?:string;issues?:string};
-function TrackForm({row,done,dirty}:{row:Detail;done:()=>void;dirty:(v:boolean)=>void}){
+function TrackForm({row,done,dirty,highlight}:{highlight?:string;row:Detail;done:()=>void;dirty:(v:boolean)=>void}){
   const [changes,change]=useState<Partial<Record<Field,string>>>({});
   const [busy,wait]=useState(false),[error,say]=useState("");
   const original=(k:Field)=>String(row[k]??"");
@@ -60,7 +60,7 @@ function TrackForm({row,done,dirty}:{row:Detail;done:()=>void;dirty:(v:boolean)=
   }
   return <form onSubmit={e=>{e.preventDefault();void save();}}>
     <h3>Základní metadata</h3>
-    {(Object.keys(fields) as Field[]).map(k=><label key={k}>{fields[k]}<input list={k==="genre"?"studio-genres":undefined} maxLength={300} disabled={busy} value={changes[k]??original(k)}
+    {(Object.keys(fields) as Field[]).map(k=><label className={highlight===k?"finding":""} key={k}>{fields[k]}<input list={k==="genre"?"studio-genres":undefined} maxLength={300} disabled={busy} value={changes[k]??original(k)}
       onChange={e=>{const next={...changes,[k]:e.target.value};if(next[k]===original(k))delete next[k];change(next);dirty(!!Object.keys(next).length);}}/></label>)}
     {(Object.keys(changes) as Field[]).map(k=><p key={k}>{fields[k]} · {original(k)||"—"} → <b>{changes[k]||"—"}</b></p>)}
     {error&&<p role="alert">{error}</p>}
@@ -161,8 +161,12 @@ function ArtistBranch({artist,scope,path,revision,move}:{
       render={r=><button key={r.id} aria-current={path.at(-1)?.id===r.id} onClick={()=>open([target,{...r,kind:"album"}])}>{r.name}</button>}/></section>}
   </div>;
 }
-export function Workspace({entry,overview,index,revision,update,leave}:Props){
+export function Workspace({entry,overview,index,revision,update,leave,reviewAt,backToChecks}:Props){
+  const review=entry?.review;
+  const issue=review?.items[review.index];
   const [here,set]=useState<Place>(()=>{
+    if(issue)return {...start("releases",[{id:issue.release_id,name:issue.album,kind:"release",artist:issue.artist,duration:0}]),
+      offset:Math.floor((issue.pos||0)/limit)*limit,focus:issue.id};
     if(entry?.kind==="track")return {...start("tracks"),focus:entry.track};
     if(entry?.row){
       const root=entry.kind==="artist"?"artists":entry.kind==="album"?"albums":"releases";
@@ -187,6 +191,7 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
   const scroll=useRef<HTMLDivElement>(null);
   useEffect(()=>{lastPlace=here;},[here]);
   const [detailVersion,renew]=useState(0);
+  const repaired=useRead<{total:number}>(issue&&issue.field!=="duplicate"?"/manage/review?"+new URLSearchParams({track:issue.id,field:issue.field}):"",revision+detailVersion);
   useEffect(()=>{
     function before(e:BeforeUnloadEvent){if(dirty.current||articleDirty.current){e.preventDefault();e.returnValue=true;}}
     function protect(e:MouseEvent){
@@ -300,6 +305,10 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
   const navigate=(dest:Parameters<Props["leave"]>[0])=>{if(allow())leave(dest);};
   return <section className="ws" aria-label="Editor knihovny">
     <div className="ws-bar ws-mainbar">
+      {review&&issue&&<>
+        <button onClick={()=>{if(allow())backToChecks();}}>Zpět ke kontrole</button>
+        {[-1,1].map(delta=><button key={delta} disabled={!review.items[review.index+delta]} onClick={()=>{if(allow())reviewAt({...review,index:review.index+delta});}}>{delta<0?"Předchozí":"Další"} nález</button>)}
+      </>}
       <button onClick={()=>navigate("home")}><Icon name="left"/>Přehled</button>
       <button onClick={()=>move(start("tracks"))}>Všechny skladby</button>
       <strong>Studio <span> / Editor knihovny</span></strong>
@@ -394,6 +403,11 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
           release={releaseId||resolved.value?.release_id} close={closeSources} onArticle={()=>{catalogChanged.current=true;refreshArticle(n=>n+1);}}/>)}
     </div>
     <div className="ws-inspector" aria-label="Inspektor">
+      {issue&&<div className="finding" role="status"><strong>{repaired.value?.total===0?"Vyřešeno":issue.reason}</strong>
+        <p>{issue.title} · {issue.album}</p>
+        <button onClick={()=>{if(allow()){pick([...new Set(review!.items.filter(r=>r.release_id===issue.release_id&&r.field===issue.field).map(r=>r.id))]);}}}>Upravit shodné nálezy na stránce</button>
+        {issue.field==="cover"&&<Editor ids={[issue.id]} edition artworkOnly done={saved}/>}
+      </div>}
       {(renaming||(kind==="album"&&current?.editions===1&&!!header?.n&&header.n<=200&&!picked.length&&!focus))&&current&&header?<AlbumForm key={current.id+":"+detailVersion} album={current} summary={header} dirty={v=>dirty.current=v}
         close={()=>{dirty.current=false;rename(false);renew(n=>n+1);}}
         saved={changes=>{
@@ -407,7 +421,7 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
         {detail.value?.artist&&<details><summary>Interpret · {detail.value.artist}</summary>
           <button onClick={()=>{if(allow())setPerson({track:focus,name:detail.value!.artist});}}>Získat údaje pro interpreta · {detail.value.artist}</button>
           <Article track={focus} key={focus+"artist"} direct reading initialKind="artist" reload={articleVersion}/></details>}
-        {detail.value&&<TrackForm key={focus+":"+detailVersion} row={detail.value} dirty={v=>dirty.current=v} done={saved}/>}
+        {detail.value&&<TrackForm highlight={issue?.id===focus?(["gap","collision"].includes(issue.field)?"track":issue.field):undefined} key={focus+":"+detailVersion} row={detail.value} dirty={v=>dirty.current=v} done={saved}/>}
         <Article track={focus} key={focus} direct initialKind="track" reload={articleVersion} edit
           onDirty={v=>articleDirty.current=v} onSaved={()=>{articleDirty.current=false;say("Uloženo v Core");}}/>
       </>:<>{!current&&<><h2>{roots[root]}</h2><p>{data?.total??"—"} položek</p></>}

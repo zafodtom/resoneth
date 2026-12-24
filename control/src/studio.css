@@ -221,3 +221,8 @@ progress{accent-color:var(--gold)}
 .area-library .s-content>.s-tools{gap:5px;margin-block:0;padding-block:2px}
 .area-library .s-head h1{font-size:1.15rem;margin:0}
 .area-library .s-tools :is(button,input,select){min-height:30px;padding-block:4px}
+
+.review article,.review h3,.finding{border-top:1px solid var(--line);padding:12px 0;margin-top:8px}
+.review small{overflow-wrap:anywhere}
+.review input[type=search]{flex:1;min-width:12em}
+.ws .finding{border-left:3px solid var(--gold);background:#ad852221;padding:10px}

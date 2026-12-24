@@ -31,8 +31,9 @@ export type Row={id:string;name:string;artist:string;album:string;duration:numbe
 type Detail=Track&{path:string;size:number;year:string;edition:string;raw_tags:Record<string,string>|null;genres:Genre[];
   issues:string;events:number;last:number;listened:number;since:number};
 type Kind="artist"|"album"|"release"|"track";
-export type Context={track:string;kind:Kind;name?:string;row?:Row};
-type Props={navigate:(path:string)=>void;openPlayer:(p:Player)=>void;area:"overview"|"library"|"studio"|"tools"|"playlists"|"history"|"system";library:boolean;editor?:Context;onEdit:(track:string,kind:Kind,row?:Row)=>void;onClose:()=>void;visible:boolean;selected?:Player;players:Player[];run:Action;busy:boolean};
+export type Review={items:import("./Management").Finding[];index:number};
+export type Context={review?:Review;track:string;kind:Kind;name?:string;row?:Row};
+type Props={navigate:(path:string)=>void;openPlayer:(p:Player)=>void;area:"overview"|"library"|"studio"|"tools"|"playlists"|"history"|"system";library:boolean;editor?:Context;onEdit:(track:string,kind:Kind,row?:Row,review?:Review)=>void;onClose:()=>void;visible:boolean;selected?:Player;players:Player[];run:Action;busy:boolean};
 type Location={section:Section;mark:Bookmark;label?:string;params:Record<string,string>};
 const initial=(section:Section,label?:string,params:Record<string,string>={}):Location=>({section,label,mark:bookmark(),params});
 
@@ -225,7 +226,7 @@ export default function Studio(props:Props){
       onClick={async()=>{if(selected&&await confirmAction("Nahradit frontu a spustit na "+selected.name+"?"))enqueue("playlist",l.id,{playlist_revision:l.revision,start:true,mode},"replace",selected);}}>
       <Icon name={mode==="random"?"shuffle":"play"}/>{mode==="random"?"Náhodně":"Přehrát"}</button>)}
       {add(l.name,(op,target)=>enqueue("playlist",l.id,{playlist_revision:l.revision},op,target),!l.n,undefined,true)}</>}/>;
-  if(!library&&section==="workspace"&&!entity)return <Workspace entry={props.editor} overview={info} revision={refresh} update={update}
+  if(!library&&section==="workspace"&&!entity)return <Workspace key={props.editor?.review?.index} backToChecks={()=>props.navigate("/tools")} reviewAt={review=>props.onEdit(review.items[review.index].id,"track",undefined,review)} entry={props.editor} overview={info} revision={refresh} update={update}
     index={error?"Chyba spojení s Core":recent?"Indexace · "+(states[recent.state]||recent.state):"Bez indexace"}
     leave={dest=>{
       if(dest==="tracks")go(initial("tracks"));
@@ -301,7 +302,7 @@ export default function Studio(props:Props){
         <button onClick={()=>switchArea("library",initial("tracks","Bez DR",{status:"no_dr"}))}>Zobrazit bez DR ({num(info.tracks-info.dr)})</button></section>}
       {section==="communication"&&<Communication key={refresh}/>}
       {section==="discovery"&&<Discovery mode={props.area==="system"?"settings":props.area==="tools"?"batch":"both"}/>}
-      {(section==="manage"||section==="duplicates")&&<Management edit={id=>props.onEdit(id,"track")} key={section+refresh} duplicates={section==="duplicates"}/>}
+      {(section==="manage"||section==="duplicates")&&<Management swap={()=>go(initial(section==="manage"?"duplicates":"manage"))} edit={(items,index)=>props.onEdit(items[index].id,"track",undefined,{items,index})} key={section+refresh} duplicates={section==="duplicates"}/>}
       {section==="system"&&<CoreSettings busy={busy} run={run}/>}
       {section==="devices"&&<Devices {...props}/>}
       {section==="jobs"&&<>

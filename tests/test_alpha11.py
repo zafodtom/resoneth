@@ -116,3 +116,24 @@ class Refinement(unittest.TestCase):
         self.assertEqual(self.client.put(url,json=body).status_code,200)
         self.assertEqual(self.client.put(url,json=body).status_code,409)
         self.assertFalse(self.client.get(url).json()['selected_fields'])
+
+    def test_decisions_and_revalidation(self):
+        for i in (1,3):
+            (self.music/f'{i}.flac').write_bytes(b'same')
+        self.start()
+        self.index()
+        base='/api/v1/manage/'
+        self.assertEqual(self.client.get(base+'review?field=gap').json()['total'],1)
+        self.assertEqual(self.client.get(base+'coverage').json()['missing'],1)
+        g=self.client.get(base+'groups').json()['items'][0]
+        decision=dict(accept=True,groups={g['digest']:g['stamp']})
+        self.assertEqual(self.client.put(base+'groups',json=decision).status_code,200)
+        self.start()
+        self.assertEqual(self.client.get(base+'groups').json()['total'],0)
+        self.assertEqual(self.client.get(base+'groups?status=accepted').json()['total'],1)
+        (self.music/'2.flac').write_bytes(b'same')
+        self.index()
+        self.assertEqual(self.client.get(base+'review?field=gap').json()['total'],0)
+        self.assertEqual(self.client.get(base+'groups?status=changed').json()['total'],1)
+        self.assertEqual(self.client.put(base+'groups',json=decision).status_code,409)
+        self.assertEqual(len(list(self.music.iterdir())),3)

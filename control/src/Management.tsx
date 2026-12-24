@@ -44,46 +44,92 @@ export function Editor({ids,done,edition=false,expanded=false,artworkOnly=false}
     {error&&<p role="alert">{error}</p>}</details>;
 }
 
-type Duplicate={id:string;path:string;title:string;artist:string;album:string;year:string;edition:string;codec:string;dr:string;digest:string;since:number|null};
-export function Management({duplicates,edit}:{duplicates:boolean;edit:(id:string)=>void}){
-  const [rows,setRows]=useState<Duplicate[]>(),[msg,setMsg]=useState("");
-  type Issue={id:string;title:string;artist:string;album:string;path:string;problems:string};
-  const [quality,report]=useState<Issue[]>();
-  const [q,find]=useState(""),[group,by]=useState<"problems"|"artist"|"album">("problems");
-  const normalize=(value:string)=>value.normalize("NFD").replace(/\p{Diacritic}/gu,"").toLowerCase();
-  const matches=(r:Pick<Issue,"title"|"artist"|"album"|"path">)=>normalize([r.title,r.artist,r.album,r.path].join(" ")).includes(normalize(q.trim()));
-  const groups=new Map<string,Issue[]>();
-  for(const row of quality?.filter(matches)||[]){
-    for(const key of group==="problems"?row.problems.split(", "):[row[group]||"Neuvedeno"]){
-      if(!groups.has(key))groups.set(key,[]);
-      groups.get(key)!.push(row);
-    }
-  }
+export type Finding={id:string;title:string;artist:string;album:string;path:string;release_id:string;pos:number;
+  field:string;reason:string;severity:number;track:number;disc:number;codec:string;dr:string;bits:number;sample_rate:number;
+  year:string;edition:string;size:number;duration:number;genre:string;since?:number};
+type Group={digest:string;stamp:string;status:string;reason:string;items:Finding[]};
+type Page<T>={total:number;items:T[]};
+const levels=["Všechny závažnosti","Chyba","Varování","Doporučení"];
+const states:Record<string,string>={pending:"K posouzení",accepted:"Ponecháno",changed:"Změněné",all:"Vše"};
+const defaults=()=>({q:"",severity:"0",offset:0,status:"pending",anchor:""});
+const saved=[defaults(),defaults()];
+export function Management({duplicates,edit,swap}:{duplicates:boolean;edit:(rows:Finding[],index:number)=>void;swap:()=>void}){
+  const key=Number(duplicates);
+  const [filter,set]=useState(saved[key]),[msg,say]=useState(""),[revision,refresh]=useState(0);
+  const [checked,mark]=useState<string[]>([]),[busy,wait]=useState(false);
+  const [issues,show]=useState<Page<Finding>>(),[groups,list]=useState<Page<Group>>();
+  const [stats,count]=useState<{editions:number;multi:number;missing:number}>();
+  const {offset,q,severity,status}=filter;
+  const change=(patch:Partial<typeof filter>)=>{
+    saved[key]={...filter,offset:0,anchor:"",...patch};set(saved[key]);mark([]);
+  };
   useEffect(()=>{
-    let active=true;
-    setMsg("");setRows(undefined);report(undefined);
-    const request=duplicates?api<Duplicate[]>("/manage/duplicates").then(data=>{if(active)setRows(data);}):api<Issue[]>("/manage/quality").then(data=>{if(active)report(data);});
-    request.catch(e=>{if(active)setMsg(String(e));});
-    return ()=>{active=false;};
-  },[duplicates]);
-  return <section className="panel studio-panel">
+    let live=true;
+    api<typeof stats>("/manage/coverage").then(x=>{if(live)count(x);}).catch(e=>{if(live)say(String(e));});
+    return ()=>{live=false;};
+  },[revision]);
+  useEffect(()=>{
+    let live=true;
+    show(undefined);list(undefined);say("");
+    const id=setTimeout(async()=>{
+      try{
+        const params=new URLSearchParams({q,offset:String(offset),limit:"25",severity,status});
+        const data=await api<Page<Finding>|Page<Group>>("/manage/"+(duplicates?"groups":"review")+"?"+params);
+        if(!live)return;
+        if(!data.items.length&&offset){change({offset:offset-25});return;}
+        if(duplicates)list(data as Page<Group>);else show(data as Page<Finding>);
+      }catch(e){if(live)say(String(e));}
+    },180);
+    return ()=>{live=false;clearTimeout(id);};
+  },[q,offset,severity,status,revision,duplicates]);
+  useEffect(()=>{
+    if(filter.anchor&&(issues||groups))document.getElementById(filter.anchor)?.scrollIntoView({block:"center"});
+  },[issues,groups]);
+  async function act(path:string,body?:object){
+    wait(true);
+    try{await api(path,body?"PUT":"POST",body);mark([]);refresh(v=>v+1);}
+    catch(e){say(String(e));}finally{wait(false);}
+  }
+  const decide=(items:Group[],accept:boolean)=>act("/manage/groups",{accept,groups:Object.fromEntries(items.map(g=>[g.digest,g.stamp]))});
+  const total=(groups||issues)?.total;
+  const selected=groups?.items.filter(g=>checked.includes(g.digest))||[];
+  const open=(rows:Finding[],i:number,anchor:string)=>{saved[key].anchor=anchor;edit(rows,i);};
+  return <section className="panel studio-panel review">
+    <div className="s-tools"><h2>{duplicates?"Shodné otisky":"Kontrola knihovny"}</h2>
+      <button onClick={swap}>{duplicates?"Zkontrolovat knihovnu":"Prověřit duplicity"}</button></div>
+    {stats&&<p>Vydání · {stats.editions}  /  Jeden disk · {stats.editions-stats.multi}  /  Více disků · {stats.multi}  /  Bez obalu · {stats.missing}</p>}
+    <div className="s-tools"><input type="search" maxLength={200} placeholder="Hledat skladbu, album, interpreta nebo cestu" value={q} onChange={e=>change({q:e.target.value})}/>
+      {duplicates?<select value={status} aria-label="Stav rozhodnutí" onChange={e=>change({status:e.target.value})}>
+        {Object.entries(states).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select>:
+      <select value={severity} aria-label="Závažnost" onChange={e=>change({severity:e.target.value})}>
+        {levels.map((n,i)=><option key={n} value={i}>{n}</option>)}</select>}
+      <button disabled={!offset} onClick={()=>change({offset:offset-25})}>Předchozí</button>
+      <span>{total===undefined?"Načítám…":q?"Odpovídá filtru: "+total:total?(offset+1)+"–"+Math.min(offset+25,total)+" / "+total:"Bez nálezů"}</span>
+      <button disabled={!total||offset+25>=total} onClick={()=>change({offset:offset+25})}>Další</button>
+    </div>
     {msg&&<p role="alert">{msg}</p>}
-    {!msg&&!(duplicates?rows:quality)&&<p role="status">Načítám výsledky…</p>}
-    {q.trim()&&(duplicates?rows?.length:quality?.length)?<p role="status">Odpovídá filtru: {(duplicates?rows:quality)?.filter(matches).length}</p>:null}
-    <div className="s-tools"><input type="search" placeholder="Hledat skladbu, album, interpreta nebo cestu" value={q} onChange={e=>find(e.target.value)}/>
-      {!duplicates&&<select aria-label="Seskupit podle" value={group} onChange={e=>by(e.target.value as typeof group)}>
-        <option value="problems">Typ problému</option><option value="artist">Interpret</option><option value="album">Album</option></select>}</div>
-    {!duplicates?<><h2>Kontrola po ručních úpravách · prvních 100 chyb</h2>
-      {quality?.length===0&&<p>Bez zjištěných chyb.</p>}
-      {Array.from(groups,([key,items])=><details key={key} open={groups.size<5}><summary>{key} ({items.length})</summary>
-        {items.map(r=><p key={r.id}><button onClick={()=>edit(r.id)}>Studio · {r.title||r.path}</button> {r.artist} · {r.album} · {r.problems}<small>{r.path}</small></p>)}</details>)}
-    </>:<>
-    <h2>Shodné otisky</h2><p>Prvních 100 skupin, nejvýše 500 položek. Soubory zůstávají beze změny.</p>
-    {rows?.length===0&&<p>Žádné shody v indexovaných souborech.</p>}
-    <div className="data-wrap"><table className="data-grid"><thead><tr>{["Skladba","Interpret","Album","Vydání","Formát","DR"].map(h=><th key={h}>{h}</th>)}</tr></thead>
-    <tbody>{rows?.filter(matches).map((r,i,visible)=><tr className={visible[i-1]?.digest!==r.digest?"new-group":""} key={r.path}>
-      <td><details><summary>{r.title}</summary>{r.path}<button onClick={()=>edit(r.id)}>Studio</button></details>{r.since&&"Nedostupné"}</td><td>{r.artist}</td><td>{r.album}</td>
-      <td>{[r.year,r.edition].filter(Boolean).join(" · ")||"—"}</td><td>{r.codec}</td><td>{r.dr||"—"}</td></tr>)}</tbody></table></div>
-    </>}
+    {issues?.items.map((r,i)=>{
+      const prev=issues.items[i-1],anchor="finding-"+r.id+r.field;
+      const value=({collision:r.track,gap:r.track,track:r.track,disc:r.disc,genre:r.genre,album:r.album,title:r.title,artist:r.artist,duration:r.duration} as Record<string,unknown>)[r.field];
+      return <div key={anchor} id={anchor}>
+        {(prev?.field!==r.field||prev?.release_id!==r.release_id)&&<h3>{levels[r.severity]} · {r.reason} <small>{r.album} · {r.artist} · {r.release_id?.slice(0,8)}</small></h3>}
+        <button onClick={()=>open(issues.items,i,anchor)}>Studio · {r.title||r.path}</button> <span>Hodnota · {String(value||"—")}</span>
+        {r.field==="duration"&&<button disabled={busy} onClick={()=>act("/manage/technical/"+r.id)}>Načíst technické údaje</button>}
+        <small>{r.path}</small>
+      </div>;
+    })}
+    {groups&&<><p>Shodný otisk může patřit více vydáním. Rozhodnutí lze vrátit. Soubory zůstávají beze změny.</p>
+      <div className="s-tools"><button onClick={()=>mark(groups.items.map(g=>g.digest))}>Vybrat stránku</button>
+        <button disabled={busy||!selected.length} onClick={()=>decide(selected,true)}>Ponechat vybrané ({selected.length})</button>
+        <button disabled={busy||!selected.length} onClick={()=>decide(selected,false)}>Vrátit vybrané ke kontrole</button></div>
+      {groups.items.map(g=><article key={g.digest} id={g.stamp}>
+        <h3><input type="checkbox" aria-label="Vybrat skupinu" checked={checked.includes(g.digest)} onChange={e=>mark(e.target.checked?[...checked,g.digest]:checked.filter(d=>d!==g.digest))}/>
+          {g.reason} · {states[g.status]} · {g.items.length}×</h3>
+        {g.items.map((r,i)=><div key={r.id}>
+          <button onClick={()=>open(g.items.map(x=>({...x,field:"duplicate",reason:g.reason})),i,g.stamp)}>{r.title}</button> {r.artist} · {r.album} · {r.year} {r.edition}
+          <small>{r.codec} · {r.bits||"—"} bit · {r.sample_rate||"—"} Hz · DR {r.dr||"—"} · {Math.round(r.size/1024)} KiB · {r.path} {r.since?"(nedostupné)":""}</small>
+        </div>)}
+        <button disabled={busy} onClick={()=>decide([g],g.status!=="accepted")}>{g.status==="accepted"?"Vrátit ke kontrole":"V pořádku – ponechat"}</button>
+      </article>)}</>}
   </section>;
 }

@@ -108,6 +108,8 @@ def retain_group(c, ids, changes):
 
 def router(store,music=None):
     api = APIRouter(prefix='/api/v1/manage')
+    from .review import register
+    register(api,store,music)
 
     @api.post('/edit')
     def edit(body:Patch):

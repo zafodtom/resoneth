@@ -71,7 +71,7 @@ function App(){
 <button aria-label="Zavřít" onClick={()=>setNotice("")}><Icon name="close"/></button>
 </div>}
   {view!=="player"&&<React.Suspense fallback="Načítám…"><Studio key={view} area={view} visible library={library} selected={selected} run={run} busy={busy} players={players}
-    navigate={move} openPlayer={p=>target(p,true)} editor={studio?editor:undefined} onEdit={(track,kind,row)=>{edit({track,kind,row});move("/studio");}} onClose={()=>edit(undefined)}/></React.Suspense>}
+    navigate={move} openPlayer={p=>target(p,true)} editor={studio?editor:undefined} onEdit={(track,kind,row,review)=>{edit({track,kind,row,review});move("/studio");}} onClose={()=>edit(undefined)}/></React.Suspense>}
   {view==="player"&&(selected?<Playback studio={track=>{edit({track,kind:"track"});move("/studio");}} key={selected.id} player={selected} players={players} run={run} busy={busy} onTransferred={(target,warning)=>{setSlug(target.slug);history.replaceState(null,"",location.pathname+"?player="+encodeURIComponent(target.slug));if(warning)setNotice(warning);}}/>:<section className="empty">
 <h1>Žádný přehrávač</h1>
 <p>Nejprve připojte Player Agent pomocí párovacího kódu v části Systém → Zařízení.</p>

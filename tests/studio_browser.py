@@ -260,15 +260,21 @@ def check(page):
     nav.get_by_role('link',name='Nástroje',exact=True).click()
     tab("Duplicity")
     page.get_by_text("Shodné otisky",exact=True).wait_for()
-    page.route("**/api/v1/manage/quality",lambda route:route.fulfill(json=[
-        dict(id="1",title="Příliš žluťoučký",artist="Test",album="Album",path="1.flac",problems="Žánr"),
-        dict(id="2",title="Other",artist="Test",album="Album",path="2.flac",problems="Žánr")]))
+    def issues(route):
+        from urllib.parse import urlparse,parse_qs
+        query=parse_qs(urlparse(route.request.url).query).get('q',[''])[0]
+        rows=[dict(id="1",title="Příliš žluťoučký",artist="Test",album="Album",path="1.flac",field="genre",reason="Žánr",severity=2),
+              dict(id="2",title="Other",artist="Test",album="Album",path="2.flac",field="genre",reason="Žánr",severity=2)]
+        if query=='prilis zlutoucky':
+            rows=rows[:1]
+        route.fulfill(json=dict(total=len(rows),items=rows))
+    page.route("**/api/v1/manage/review?*",issues)
     tab("Kontrola knihovny")
     page.get_by_role("button",name="Studio · Příliš žluťoučký",exact=True).wait_for()
     page.get_by_placeholder("Hledat skladbu, album, interpreta nebo cestu").fill("prilis zlutoucky")
     page.get_by_text("Odpovídá filtru: 1",exact=True).wait_for()
     assert page.get_by_role("button",name="Studio · Other",exact=True).count()==0
-    page.unroute("**/api/v1/manage/quality")
+    page.unroute("**/api/v1/manage/review?*")
 
 
 def main(root):
