@@ -51,9 +51,10 @@ function App(){
     void load();return()=>{cancelled=true;clearTimeout(timer);};
   },[titlePlayer]);
   const [notice,setNotice]=useState("");
+  const [noticePlayer,setNoticePlayer]=useState<string|undefined>();
   const [busy,setBusy]=useState(false);
   const busyRef=useRef(false);
-  const run:Action=async(name,fn)=>{if(busyRef.current)return;busyRef.current=true;setBusy(true);setNotice("");record(name,studio?"studio":"playback",selected?.id);try{await fn();}catch(e){setNotice(e instanceof Error?e.message:String(e));}finally{busyRef.current=false;setBusy(false);}};
+  const run:Action=async(name,fn)=>{if(busyRef.current)return;busyRef.current=true;setBusy(true);setNotice("");setNoticePlayer(studio?undefined:selected?.id);record(name,studio?"studio":"playback",selected?.id);try{await fn();}catch(e){setNotice(e instanceof Error?e.message:String(e));}finally{busyRef.current=false;setBusy(false);}};
   const suffix=slug?"?player="+encodeURIComponent(slug):"";
   const move=(path:string)=>{history.pushState(null,"",path+suffix);setView(route());};
   const navigate=(e:React.MouseEvent<HTMLAnchorElement>,path:string)=>{if(e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();if(location.pathname!==path)move(path);};
@@ -93,7 +94,7 @@ function App(){
 {(library||view==="player"||view==="overview"||view==="playlists")&&<Target players={players} selected={selected} change={target} error={connectionError}/>}
 </header>
   <main className={view!=="player"?"studio-main":"playback-main"}>{connectionError&&<div role="alert" className="alert">Core je nedostupný. {connectionError}
-</div>}{notice&&<div role="alert" className="alert">
+</div>}{notice&&(!noticePlayer||noticePlayer===selected?.id)&&<div role="alert" className="alert">
 <span>{notice}
 </span>
 <button aria-label="Zavřít" onClick={()=>setNotice("")}><Icon name="close"/></button>
@@ -111,7 +112,7 @@ function App(){
       edit({track,kind,row});
     }
     move("/studio");
-  })} key={selected.id} player={selected} players={players} run={run} busy={busy} onTransferred={(target,warning)=>{setSlug(target.slug);history.replaceState(null,"",location.pathname+"?player="+encodeURIComponent(target.slug));if(warning)setNotice(warning);}}/>:<section className="empty">
+  })} key={selected.id} player={selected} players={players} run={run} busy={busy} onTransferred={(target,warning)=>{setSlug(target.slug);history.replaceState(null,"",location.pathname+"?player="+encodeURIComponent(target.slug));if(warning){setNoticePlayer(target.id);setNotice(warning);}}}/>:<section className="empty">
 <h1>Žádný přehrávač</h1>
 <p>Nejprve připojte Player Agent pomocí párovacího kódu v části Systém → Zařízení.</p>
 <a className="primary" href="/system" onClick={e=>navigate(e,"/system")}>Otevřít Systém</a>
