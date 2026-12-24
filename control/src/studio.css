@@ -233,3 +233,14 @@ progress{accent-color:var(--gold)}
 .find-hit{display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--line);padding:4px 0;flex-wrap:wrap}
 .find-title{flex:1 1 50%;text-align:left;background:transparent;border-color:transparent;overflow-wrap:anywhere}
 .find-title:focus{outline:2px solid var(--gold)}
+
+/* Alpha.12 overview and history */
+.s-home-top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:stretch}
+.s-home-top>.panel{min-width:0;margin:0}
+@media(max-width:760px){.s-home-top{grid-template-columns:1fr}}
+.s-stream .s-history-table table{min-width:850px;table-layout:fixed}
+.s-stream .s-history-table td,.s-stream .s-history-table th{padding:4px 8px;overflow-wrap:anywhere;vertical-align:middle}
+.s-history-table .s-title{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.s-history-table small{display:block;overflow-wrap:anywhere}
+.s-history-table .day-row th{position:static;width:auto;text-align:left}
+.random-sample-icon{border:2px dashed currentColor;border-radius:4px;font-size:11px;font-weight:bold;padding:2px;line-height:1}
