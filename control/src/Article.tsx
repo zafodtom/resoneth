@@ -157,7 +157,7 @@ function Page({reading,notesOnly,track,elapsed,edit,kind,onMatched,reload,manual
         <p key={i} className={line===lines[active]?"":"muted"}>{line===lines[active]?<strong>{line.text}</strong>:line.text}</p>)}</div>:
         <p style={{whiteSpace:"pre-wrap"}}>{lines.length?lines.map(x=>x.text).join("\n"):text}</p>}</>}
     {result&&!text&&!Object.keys(merged).some(k=>!["mbid","external","notes","matched"].includes(k))&&!result.selected_fields?.length&&!result.cached_fields?.length&&<p>Článek zatím není uložen. Použijte Získat údaje.</p>}
-    {sources}
+    {!reading&&sources}
     {(credit||merged.wiki||(!reading&&!!result?.rows.length))&&<footer><details><summary>Zdroje a licence</summary>{credit&&<p className="muted"><a href={credit.source} target="_blank" rel="noreferrer">Externí obrázek</a> · {credit.author} {credit.link?<a href={credit.link} target="_blank" rel="noreferrer">{credit.license}</a>:credit.license} · zmenšeno do JPEG, místní obrázek má přednost</p>}
     {merged.wiki&&<p><a href={merged.wiki} target="_blank" rel="noreferrer">Wikipedia · autoři a historie článku</a> · zkrácený úvod · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a></p>}
     {!reading&&result?.rows.map(r=><p key={r.source+r.language} className="muted">{r.source==="manual"?"Ručně":r.source} · {r.language} · {new Date(r.updated*1000).toLocaleString("cs")}</p>)}
