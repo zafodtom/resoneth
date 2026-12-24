@@ -76,8 +76,24 @@ def structured_facts(item,kind):
     return result
 
 
-def clear_field(c,kind,entity,lang,field):
+def clear_field(c,kind,entity,lang,field,modified=False):
     """Retire only the replaced value. Retain source credits for modified text."""
+    c.execute('DELETE FROM suppressed_fields WHERE kind=? AND entity=? AND language=? AND field=?',(kind,entity,lang,field))
+    key=f'provenance:{kind}:{entity}:{lang}:{field}'
+    if not modified:
+        c.execute('DELETE FROM settings WHERE key=?',(key,))
+    elif lang=='und':
+        prior=c.execute('SELECT provider,external_id,updated FROM selected_facts WHERE kind=? AND entity=? AND field=?',(kind,entity,field)).fetchone()
+        if prior:
+            source,external_id,fetched=prior
+            page={'artist':'artist','album':'master'}.get(kind,'release')
+            url={'iTunes':'https://itunes.apple.com/lookup?id=',
+                 'TheAudioDB':'https://www.theaudiodb.com/'+('artist' if kind=='artist' else 'album')+'/',
+                 'Discogs':'https://www.discogs.com/'+page+'/'}.get(source)
+            if url:
+                meta=dict(provider=source,source=source,external_id=external_id,fetched=fetched,
+                          url=url+external_id,license='',origin='modified')
+                c.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',(key,json.dumps(meta)))
     if lang=='und':
         c.execute('DELETE FROM selected_facts WHERE kind=? AND entity=? AND field=?',(kind,entity,field))
     rows=c.execute("SELECT source,data FROM articles WHERE kind=? AND entity=? AND language=? AND source!='pending'",(kind,entity,lang)).fetchall()

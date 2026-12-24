@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from .db import Store, uid
 from . import touch, ambient
-from .library import scan, search
+from .library import scan, search, embedded_covers
 from .models import Pair, QueueChange, Transport, Transfer, Preference, AnalyticsSetting, ActionEvent
 from .players import Players
 from .transfer import handoff
@@ -162,11 +162,18 @@ def create_app(db_path=None,music_root=None,web_root=None):
 
     @app.get("/api/v1/library")
     def library(q:str=Query("",max_length=200),offset:int=Query(0,ge=0),limit:int=Query(40,ge=1,le=200),
-                artist:str|None=None,album:str|None=None,genre:str|None=None):
-        return search(store,q,offset,limit,artist,album,genre)
+                artist:str|None=None,album:str|None=None,genre:str|None=None,edition_track:str|None=None):
+        return search(store,q,offset,limit,artist,album,genre,edition_track)
 
     @app.get("/api/v1/library/albums")
-    def artist_albums(artist:str,offset:int=Query(0,ge=0),limit:int=Query(30,ge=1,le=200)):
+    def artist_albums(artist:str,offset:int=Query(0,ge=0),limit:int=Query(30,ge=1,le=200),by_release:bool=False):
+        if by_release:
+            items=store.all("""SELECT album,album_artist,min(t.id) anchor,min(c.year) year,min(c.edition) edition,
+                count(*) tracks,count(*) OVER () total FROM tracks t JOIN catalog c ON t.id=c.track_id
+                WHERE (artist=? OR album_artist=?) AND t.id NOT IN (SELECT track_id FROM unavailable)
+                GROUP BY c.release_id ORDER BY album COLLATE NOCASE,album_artist COLLATE NOCASE,year,c.release_id LIMIT ? OFFSET ?""",
+                (artist,artist,limit,offset))
+            return {"total":items[0]["total"] if items else 0,"items":items}
         total=store.one("SELECT count(*) n FROM (SELECT album,album_artist FROM tracks WHERE (artist=? OR album_artist=?) AND id NOT IN (SELECT track_id FROM unavailable) GROUP BY album,album_artist)",(artist,artist))["n"]
         items=store.all("SELECT album,album_artist,count(*) tracks FROM tracks WHERE (artist=? OR album_artist=?) AND id NOT IN (SELECT track_id FROM unavailable) "
                         "GROUP BY album,album_artist ORDER BY album COLLATE NOCASE,album_artist COLLATE NOCASE LIMIT ? OFFSET ?",(artist,artist,limit,offset))
@@ -220,17 +227,13 @@ def create_app(db_path=None,music_root=None,web_root=None):
         siblings=store.all("""SELECT t.artwork,t.path FROM catalog a JOIN catalog b USING(release_id)
             JOIN tracks t ON t.id=b.track_id LEFT JOIN unavailable u ON u.track_id=t.id
             WHERE a.track_id=? AND t.id<>? AND u.track_id IS NULL
-            ORDER BY t.artwork IS NULL,t.disc,t.track,t.id LIMIT 2""",(original_id,id))
+            ORDER BY coalesce((SELECT embedded FROM media_info WHERE track_id=t.id),0) DESC,t.artwork IS NULL,t.disc,t.track,t.id LIMIT 2""",(original_id,id))
         for candidate in [row,*siblings]:
             try:
                 import mutagen
                 audio=mutagen.File(media_path(music,candidate["path"]))
-                pictures=getattr(audio,"pictures",[])
-                if not pictures and audio and audio.tags:
-                    pictures=[v for k,v in audio.tags.items() if str(k).startswith("APIC")]
-                for pic in pictures:
-                    if getattr(pic,"type",3) in (0,3) and pic.mime in ("image/jpeg","image/png","image/webp") and len(pic.data)<=16*1024*1024:
-                        return Response(pic.data,media_type=pic.mime,headers={"Cache-Control":"private, no-cache"})
+                for data,mime in embedded_covers(audio):
+                    return Response(data,media_type=mime,headers={"Cache-Control":"private, no-cache"})
             except ImportError:
                 pass
             except (ValueError,OSError,mutagen.MutagenError,AttributeError):
@@ -413,7 +416,11 @@ def create_app(db_path=None,music_root=None,web_root=None):
                     if body.scope=="artist":
                         where.append("(artist=? OR album_artist=?)");args.extend([body.value,body.value])
                     elif body.scope=="album":
-                        where.extend(["album=?","album_artist=?"]);args.extend([body.value,body.album_artist])
+                        if body.edition_track:
+                            where.append("t.id IN (SELECT track_id FROM catalog WHERE release_id=(SELECT release_id FROM catalog WHERE track_id=?))")
+                            args.append(body.edition_track)
+                        else:
+                            where.extend(["album=?","album_artist=?"]);args.extend([body.value,body.album_artist])
                     elif body.scope=="genre":
                         where.append("genre=?");args.append(body.value)
                     if body.mode=="random": where.append("COALESCE(p.value,0)!=-1")

@@ -21,6 +21,21 @@ def number(value):
     match = re.match(r"\s*(\d+)", str(value or ""))
     return int(match[1]) if match else 0
 
+def embedded_covers(audio):
+    """Use the same bounded front-cover selection in the scanner and the artwork endpoint."""
+    tags=getattr(audio,'tags',None) or {}
+    pictures=getattr(audio,'pictures',[]) or [v for k,v in tags.items() if str(k).startswith('APIC')]
+    for pic in sorted(pictures,key=lambda p:getattr(p,'type',3)!=3):
+        if getattr(pic,'type',3) in (0,3) and getattr(pic,'mime','') in ('image/jpeg','image/png','image/webp') and 0<len(pic.data)<=16*1024*1024:
+            yield pic.data,pic.mime
+    for pic in tags.get('covr',[]) or []:
+        if isinstance(pic,bytes) and 0<len(pic)<=16*1024*1024:
+            if pic.startswith(b'\xff\xd8\xff'):
+                yield bytes(pic),'image/jpeg'
+            elif pic.startswith(b'\x89PNG\r\n\x1a\n'):
+                yield bytes(pic),'image/png'
+
+
 def read_tags(file, relative):
     import mutagen
     audio = mutagen.File(file)
@@ -28,7 +43,7 @@ def read_tags(file, relative):
         raise ValueError("Unsupported audio")
     tags = audio.tags or {}
     aliases={
-         "disctotal":("totaldiscs","TXXX:TOTALDISCS"),"orchestra":("TXXX:ORCHESTRA",),
+        "disctotal":("totaldiscs","TXXX:TOTALDISCS"),"orchestra":("TXXX:ORCHESTRA",),
         "soloist":("TXXX:SOLOIST",),"producer":("TXXX:PRODUCER",),"composer":("TCOM","©wrt"),"lyricist":("TEXT",),"conductor":("TPE3",),
         "date":("TDRC","TYER","©day"),"compilation":("TCMP","cpil"),
         "label":("LABEL","TPUB","publisher"),"catalognumber":("CATALOGNUMBER","catalogno","TXXX:CATALOGNUMBER"),"media":("MEDIA","TMED"),
@@ -36,6 +51,8 @@ def read_tags(file, relative):
         "albumartist":("TPE2","aART"),"genre":("TCON","©gen"),"discnumber":("TPOS","disk"),
         "tracknumber":("TRCK","trkn"),"DYNAMIC RANGE":("TXXX:DYNAMIC RANGE",),
         "ALBUM DYNAMIC RANGE":("TXXX:ALBUM DYNAMIC RANGE",)}
+    for role in ('artist','albumartist',*CREDITS):
+        aliases['musicbrainz_'+role+'id']=('TXXX:MusicBrainz '+('Album Artist' if role=='albumartist' else role.title())+' Id',)
     def tag(*keys, default=""):
         for key in keys:
             for candidate in (key,*aliases.get(key,())):
@@ -53,14 +70,20 @@ def read_tags(file, relative):
         return default
     parts = Path(relative).parts
     artist = tag("artist",default=parts[0] if len(parts)>2 else "")
+    # A guest credit is not a new cover artist. Only use the directory when
+    # a performer credit explicitly starts with that same name.
+    album_credit=tag("albumartist")
+    if not album_credit and len(parts)>2:
+        first=re.split(r"(?i)\s+(?:feat\.?|featuring|ft\.?)\s+|;",artist,1)[0].strip()
+        if first.casefold()==parts[0].casefold():
+            album_credit=parts[0]
     info = audio.info
     raw={k:tag(k) for k in aliases}
-    pictures=getattr(audio,"pictures",[]) or [v for k,v in tags.items() if str(k).startswith("APIC")]
-    embedded=any(getattr(pic,"type",3) in (0,3) and getattr(pic,"mime","") in ("image/jpeg","image/png","image/webp") and len(pic.data)<=16*1024*1024 for pic in pictures)
+    embedded=next(embedded_covers(audio),None) is not None
     discs=number(tag("disctotal")) or number(tag("discnumber").partition("/")[2])
     return dict(raw_tags=raw,embedded=embedded,discs=discs,title=tag("title",default=file.stem),artist=artist,
         album=tag("album",default=parts[1] if len(parts)>2 else file.parent.name),
-        album_artist=tag("albumartist",default=artist),genre=tag("genre"),
+        album_artist=album_credit or artist,genre=tag("genre"),
         disc=number(tag("discnumber")),track=number(tag("tracknumber",default=file.stem)),
         duration=getattr(info,"length",None),sample_rate=getattr(info,"sample_rate",None),
         bits=getattr(info,"bits_per_sample",None),channels=getattr(info,"channels",None),
@@ -113,6 +136,8 @@ def scan(store, root, job_id, read=read_tags, full=False):
                     extra=json.loads(row['raw_tags'] or '{}')
                     tags=t.get('raw_tags')
                     for k in locked:
+                        if tags is not None:
+                            tags.pop('musicbrainz_'+k.replace('_','')+'id',None)
                         if k in CREDITS:
                             if tags is None:
                                 t['raw_tags']=tags={}
@@ -279,8 +304,11 @@ def scan(store, root, job_id, read=read_tags, full=False):
         store.execute("UPDATE jobs SET state='failed',ended=?,message=? WHERE id=?",
                       (time.time(),"Indexace přerušena. Zkontrolujte dostupnost a práva složky s hudbou.",job_id))
 
-def search(store,q,offset,limit,artist=None,album=None,genre=None):
+def search(store,q,offset,limit,artist=None,album=None,genre=None,edition_track=None):
     conditions=["t.id NOT IN (SELECT track_id FROM unavailable)"]; args=[]
+    if edition_track:
+        conditions.append("t.id IN (SELECT track_id FROM catalog WHERE release_id=(SELECT release_id FROM catalog WHERE track_id=?))")
+        args.append(edition_track)
     source="tracks t"
     terms=re.findall(r"[^\W_]+",q,flags=re.UNICODE)
     if terms:

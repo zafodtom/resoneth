@@ -175,16 +175,23 @@ def migrate(c, path, schema, version):
         for field,value in c.execute('SELECT field,value FROM edits WHERE track_id=?',(t['id'],)):
             if field in CREDITS:
                 tags[field]=json.loads(value)
+            tags.pop('musicbrainz_'+field.replace('_','')+'id',None)
         c.execute('UPDATE catalog SET raw_tags=? WHERE track_id=?',(extra_tags(tags),t['id']))
         roles(c,t,tags)
     c.execute('ALTER TABLE sources DROP COLUMN original')
     c.execute('ALTER TABLE edits DROP COLUMN value')
+    consolidate(c)
     c.execute('PRAGMA user_version=6')
     validate(c)
 
 
 V6 = """
+CREATE TABLE IF NOT EXISTS selected_facts(
+ kind TEXT NOT NULL, entity TEXT NOT NULL, provider TEXT NOT NULL,
+ external_id TEXT NOT NULL, field TEXT NOT NULL, value TEXT NOT NULL,
+ updated REAL NOT NULL, PRIMARY KEY(kind,entity,provider,field));
 CREATE TABLE contributors(id TEXT PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE contributor_links(mbid TEXT PRIMARY KEY,person TEXT UNIQUE REFERENCES contributors(id));
 CREATE TABLE aliases(person TEXT REFERENCES contributors(id), name TEXT NOT NULL, PRIMARY KEY(person,name));
 CREATE TABLE roles(track_id TEXT REFERENCES tracks(id), role TEXT NOT NULL,
  person TEXT REFERENCES contributors(id), position INTEGER NOT NULL, PRIMARY KEY(track_id,role,position));
@@ -217,9 +224,22 @@ def roles(c,t,tags):
                 continue
             name=key(person)
             known=c.execute('SELECT artist_id FROM artist_names WHERE name=?',(name,)).fetchone()
-            ident=known[0] if known else identity('artist',name)
+            reserved=c.execute("SELECT value FROM settings WHERE key=?",('artist-key:'+name,)).fetchone()
+            ident=known[0] if known else reserved[0] if reserved else identity('artist',name)
+            external=(tags.get('musicbrainz_'+role.replace('_','')+'id') or '').split(';')
+            mbid=external[pos].strip().lower() if pos<len(external) else ''
+            if re.fullmatch(r'[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}',mbid):
+                target=c.execute('SELECT person FROM contributor_links WHERE mbid=?',(mbid,)).fetchone()
+                if target:
+                    ident=target[0]
+                elif c.execute("SELECT 1 FROM contributor_links WHERE person=? UNION ALL SELECT 1 FROM external_links WHERE kind='artist' AND provider='MusicBrainz' AND entity=? AND external_id<>? AND state IN ('manual','automatic')",(ident,ident,mbid)).fetchone():
+                    ident=identity('artist-mbid',mbid)
+            else:
+                mbid=''
             c.execute('INSERT OR IGNORE INTO artist_names VALUES(?,?)',(name,ident))
             c.execute('INSERT INTO contributors VALUES(?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name WHERE name<>excluded.name',(ident,person))
+            if mbid:
+                c.execute('INSERT OR IGNORE INTO contributor_links VALUES(?,?)',(mbid,ident))
             c.execute('INSERT OR IGNORE INTO aliases VALUES(?,?)',(ident,person))
             c.execute('INSERT INTO roles VALUES(?,?,?,?)',(t['id'],role,ident,pos))
 
@@ -234,3 +254,31 @@ def disc_folder(folder):
     rest=' '.join(DISC_MARK.sub(' ',folder.name).strip(' -_.').split())
     # Keep year, mastering and format in the edition key.
     return (folder.parent/rest if rest else folder.parent),int(match[1])
+
+
+def consolidate(c):
+    """Collapse overlapping fields once using v5 display precedence, scoped by language."""
+    taken=set()
+    for rowid,kind,entity,language,payload in c.execute("""SELECT rowid,kind,entity,language,data
+            FROM articles WHERE source!='pending'
+            ORDER BY source='manual' DESC,source='selected' DESC,updated DESC,rowid DESC""").fetchall():
+        data=json.loads(payload)
+        if not isinstance(data,dict):
+            raise ValueError('Invalid article')
+        before=len(data)
+        for field in list(data):
+            if field in ('mbid','matched','wiki'):
+                continue
+            field_id=(kind,entity,language,field)
+            if field_id in taken:
+                del data[field]
+            elif data[field]:
+                taken.add(field_id)
+        if len(data)!=before:
+            c.execute('UPDATE articles SET data=? WHERE rowid=?',(json.dumps(data),rowid))
+    for rowid,kind,entity,field in c.execute("""SELECT rowid,kind,entity,field FROM selected_facts
+            ORDER BY updated DESC,rowid DESC""").fetchall():
+        field_id=(kind,entity,'und',field)
+        if field_id in taken:
+            c.execute('DELETE FROM selected_facts WHERE rowid=?',(rowid,))
+        taken.add(field_id)

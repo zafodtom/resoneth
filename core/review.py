@@ -14,15 +14,18 @@ RULES={
     'track':(2,'Doplňte číslo skladby.','track<1'),
     'collision':(1,'Stejné číslo na disku. Porovnejte skladby.','track>0 AND copies>1'),
     'gap':(2,'Mezera v číslování. Zkontrolujte pořadí.','track>previous+1'),
-    'disc':(2,'Nesouhlasí počet disků. Ověřte vydání.','expected>0 AND expected<>last_disc AND pos=0'),
+    'disc':(2,'Nesouhlasí počet disků. Ověřte vydání.','pos=0 AND (expected>1 OR last_disc>1) AND (coalesce(expected,0)>0 AND expected<>last_disc OR distinct_discs<>last_disc)'),
     'genre':(3,'Doplňte žánr.',"trim(genre)=''"),
     'title':(2,'Doplňte název.',"trim(title)='' OR instr(','||issues||',',',title,')>0"),
     'artist':(2,'Doplňte interpreta.',"trim(artist)=''"),
     'album':(2,'Doplňte album.',"trim(album)=''"),
     'cover':(3,'Chybí obal vydání. Vyberte obrázek.',"has_art=0 AND pos=0")
 }
-SOURCE="""WITH items AS (
- SELECT t.id,t.title,t.artist,t.album,t.path,t.duration,t.disc,t.track,t.genre,x.issues,x.release_id,
+SOURCE="""WITH sets AS (
+ SELECT x.release_id,count(DISTINCT t.disc) distinct_discs FROM tracks t JOIN catalog x ON t.id=x.track_id
+ WHERE t.disc>0 AND t.id NOT IN (SELECT track_id FROM unavailable) GROUP BY x.release_id
+), items AS (
+ SELECT t.id,t.title,t.artist,t.album,t.path,t.duration,t.disc,t.track,t.genre,x.issues,x.release_id,coalesce(sets.distinct_discs,0) distinct_discs,
  row_number() OVER (PARTITION BY x.release_id ORDER BY t.disc,t.track,t.id)-1 pos,
  lag(t.track,1,0) OVER (PARTITION BY x.release_id,t.disc ORDER BY t.track,t.id) previous,
  count(*) OVER (PARTITION BY x.release_id,t.disc,t.track) copies,
@@ -31,7 +34,7 @@ SOURCE="""WITH items AS (
  max(t.artwork IS NOT NULL OR coalesce(m.embedded,0) OR EXISTS
  (SELECT 1 FROM settings WHERE key IN ('cover:'||x.release_id,'info-image:release:'||x.release_id))
  OR EXISTS (SELECT 1 FROM illustrations WHERE release_id=x.release_id)) OVER (PARTITION BY x.release_id) has_art
- FROM catalog x JOIN tracks t ON t.id=x.track_id LEFT JOIN media_info m ON m.track_id=t.id
+ FROM catalog x JOIN tracks t ON t.id=x.track_id LEFT JOIN media_info m ON m.track_id=t.id LEFT JOIN sets ON sets.release_id=x.release_id
  WHERE NOT EXISTS(SELECT 1 FROM unavailable WHERE track_id=t.id)
 ), findings AS ("""+" UNION ALL ".join(
     f"SELECT *,{level} severity,'{key}' field FROM items WHERE {expr}"
@@ -52,7 +55,23 @@ class Decision(BaseModel):
 def register(api,store,music):
     @api.get('/review')
     def review(q:str=Query('',max_length=200),severity:int=Query(0,ge=0,le=3),field:str='',
-               offset:int=Query(0,ge=0),track:str='',limit:int=Query(30,ge=1,le=100)):
+               offset:int=Query(0,ge=0),track:str='',limit:int=Query(30,ge=1,le=100),
+               step:int=Query(0,ge=-1,le=1),pivot:str=Query('',max_length=2000)):
+        if step:
+            try:
+                key=json.loads(pivot)
+                if not (isinstance(key,list) and len(key)==5 and type(key[0]) is int and
+                        all(isinstance(s,str) for s in key[1:4]) and type(key[4]) is int):
+                    raise ValueError()
+                # Anchor the next live page to the old sort key, even after resolving the finding.
+                op='<' if step<0 else '<='
+                row=store.one(SOURCE+f''' SELECT count(*) n FROM findings
+                    WHERE (?=0 OR severity=?) AND (?='' OR field=?) AND (?='' OR id=?) AND (?='' OR instr(sort_text(title||' '||artist||' '||album||' '||path),sort_text(?)))
+                    AND (severity,field,album,release_id,pos) {op} (?,?,?,?,?)''',(severity,severity,field,field,track,track,q,q,*key))
+                target=row['n']-int(step<0)
+                offset=max(0,target//limit*limit)
+            except (ValueError,OverflowError):
+                raise HTTPException(422,'Neplatná pozice nálezu.') from None
         sql=SOURCE+""" SELECT *,count(*) OVER () total FROM findings
             WHERE (?=0 OR severity=?) AND (?='' OR field=?) AND (?='' OR id=?)
             AND (?='' OR instr(sort_text(title||' '||artist||' '||album||' '||path),sort_text(?)))
@@ -60,7 +79,7 @@ def register(api,store,music):
         items=store.all(sql,(severity,severity,field,field,track,track,q,q,limit,offset))
         for item in items:
             item['reason']=RULES[item['field']][1]
-        return dict(total=items[0]['total'] if items else 0,items=items)
+        return dict(total=items[0]['total'] if items else 0,items=items,offset=offset,index=target-offset if step else 0)
 
     @api.get('/coverage')
     def coverage():
@@ -122,6 +141,10 @@ def register(api,store,music):
                     reason='Různá vydání' if len({r['release_id'] for r in items})>1 else 'Shoda uvnitř vydání'
                     if any(r['compilation'] for r in items):
                         reason='Možná kompilace'
+                    if len({(r['release_id'],r['disc'],r['track']) for r in items if r['track']})<sum(bool(r['track']) for r in items):
+                        reason='Kolize čísel uvnitř vydání'
+                    elif len({(r['bits'],r['sample_rate'],r['duration']) for r in items})>1:
+                        reason='Shodný otisk s odlišnými technickými údaji'
                     if any(r['since'] for r in items):
                         reason='Prověřit nedostupnou kopii'
                     result.append(dict(digest=digest,stamp=stamp,status=state,items=items,reason=reason))

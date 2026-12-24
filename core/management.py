@@ -15,7 +15,6 @@ def project(c, t):
     c.execute("UPDATE tracks SET title=?,artist=?,album=?,album_artist=?,genre=?,disc=?,track=? WHERE id=?",
               (*[t[k] for k in FIELDS], t['id']))
     index_track(c,t)
-    roles(c,t,t.get('raw_tags') or {})
     if 'year' in t:
         c.execute('UPDATE catalog SET year=? WHERE track_id=?',(t['year'],t['id']))
     album,release = c.execute("""SELECT r.album_id,r.id FROM catalog x JOIN releases r
@@ -24,6 +23,11 @@ def project(c, t):
     reserved=c.execute('SELECT value FROM settings WHERE key=?',('artist-key:'+name,)).fetchone()
     c.execute('INSERT OR IGNORE INTO artist_names VALUES(?,?)',(name,reserved[0] if reserved else identity('artist',name)))
     artist = c.execute('SELECT artist_id FROM artist_names WHERE name=?',(name,)).fetchone()[0]
+    roles(c,t,t.get('raw_tags') or {})
+    if ';' not in t['artist']:
+        linked=c.execute("SELECT person FROM roles WHERE role='artist' AND track_id=?",(t['id'],)).fetchone()
+        if linked:
+            artist=linked[0]
     c.execute('INSERT OR REPLACE INTO identities VALUES(?,?,?,?)',(t['id'],artist,album,release))
 
 
@@ -176,6 +180,8 @@ def router(store,music=None):
                             c.execute('DELETE FROM edits WHERE track_id=? AND field=?',(track,k))
                         else:
                             c.execute('INSERT OR REPLACE INTO edits VALUES(?,?,?)',(track,k,time.time()))
+                    for k in after:
+                        tags.pop('musicbrainz_'+k.replace('_','')+'id',None)
                     tags.update({k:v for k,v in after.items() if k in CREDITS})
                     current=dict(row)
                     current.update(after)

@@ -238,7 +238,7 @@ export default function Studio(props:Props){
       onClick={async()=>{if(selected&&await confirmAction("Nahradit frontu a spustit na "+selected.name+"?"))enqueue("playlist",l.id,{playlist_revision:l.revision,start:true,mode},"replace",selected);}}>
       <Icon name={mode==="random"?"shuffle":"play"}/>{mode==="random"?"Náhodně":"Přehrát"}</button>)}
       {add(l.name,(op,target)=>enqueue("playlist",l.id,{playlist_revision:l.revision},op,target),!l.n,undefined,true)}</>}/>;
-  if(!library&&section==="workspace"&&!entity)return <Workspace key={props.editor?.review?.index} backToChecks={()=>props.navigate("/tools")} reviewAt={review=>props.onEdit(review.items[review.index].id,"track",undefined,review)} entry={props.editor} overview={info} revision={refresh} update={update}
+  if(!library&&section==="workspace"&&!entity)return <Workspace key={props.editor?.review?JSON.stringify([props.editor.track,props.editor.review.index,props.editor.review.items[props.editor.review.index].field]):undefined} backToChecks={()=>props.navigate("/tools")} reviewAt={review=>props.onEdit(review.items[review.index].id,"track",undefined,review)} entry={props.editor} overview={info} revision={refresh} update={update}
     index={error?"Chyba spojení s Core":recent?"Indexace · "+(states[recent.state]||recent.state):"Bez indexace"}
     leave={dest=>{
       if(dest==="tracks")go(initial("tracks"));
@@ -352,7 +352,7 @@ export default function Studio(props:Props){
                 catch(error){acceptInfo(info);throw error;}
               });
             }}/> Znovu číst tagy i u nezměněných souborů</label>
-          <p className="muted">Hudba je pouze pro čtení. Úplná indexace doplní původní tagy u skladeb z verze 0.2.</p></details>
+          <p className="muted">Hudba je pouze pro čtení. Po přechodu na alpha.11 spusťte úplnou indexaci pro doplnění disků, rolí a obalů. Ruční úpravy zůstanou zachované. Potom tuto volbu vypněte.</p></details>
         </section>
         {jobs.length>1&&<details><summary>Historie indexace ({jobs.length-1})</summary>{jobs.slice(1).map(j=><section className="panel s-job" key={j.id}><b>{states[j.state]}</b> · {date(j.started)}
           <ScanProgress job={j}/></section>)}</details>}

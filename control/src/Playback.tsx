@@ -13,7 +13,8 @@ const blankNow:Now={online:false,track:null,cursor:0,total:0,mode:"sequential"};
 const tabs=["artist","album","track","lyrics","search"] as const;
 type Tab=typeof tabs[number];
 type Scope="all"|"artist"|"album"|"genre"|"selection";
-type Quick={scope:Scope;value:string;artist?:string;track?:Track;addOnly?:boolean};
+type Edition={album:string;album_artist:string;tracks:number;anchor?:string;year?:string;edition?:string};
+type Quick={anchor?:string;scope:Scope;value:string;artist?:string;track?:Track;addOnly?:boolean};
 type Page<T>={items:T[];total:number};
 const emptyPage={items:[],total:0};
 const labels={artist:"Interpret",album:"Album",track:"Skladba",lyrics:"Text",search:"Hledat"};
@@ -100,7 +101,7 @@ export function Playback({studio,player,players,run,busy,onTransferred}:{studio:
     }finally{setStateRefresh(n=>n+1);}
   });
   const [infoPage,setInfoPage]=useState(0);
-  const [albums,setAlbums]=useState<Page<{album:string;album_artist:string;tracks:number}>>(emptyPage);
+  const [albums,setAlbums]=useState<Page<Edition>>(emptyPage);
   const [albumTracks,setAlbumTracks]=useState<Page<Track>>(emptyPage);
   const [infoError,setInfoError]=useState("");
   const [infoLoading,setInfoLoading]=useState(false);
@@ -159,11 +160,11 @@ export function Playback({studio,player,players,run,busy,onTransferred}:{studio:
     if(!artist||!track)return;
     let done=false;setInfoLoading(true);setInfoError("");
     const params=new URLSearchParams({artist:tab==="artist"?artist:albumArtist,limit:String(size),offset:String(infoPage*size)});
-    const request=tab==="artist"?api<Page<{album:string;album_artist:string;tracks:number}>>("/library/albums?"+params).then(v=>{if(!done)setAlbums(v);}):
-      api<Page<Track>>("/library?"+params+"&album="+encodeURIComponent(album)).then(v=>{if(!done)setAlbumTracks(v);});
+    const request=tab==="artist"?api<Page<Edition>>("/library/albums?by_release=true&"+params).then(v=>{if(!done)setAlbums(v);}):
+      api<Page<Track>>("/library?limit="+size+"&offset="+infoPage*size+"&edition_track="+encodeURIComponent(track.id)).then(v=>{if(!done)setAlbumTracks(v);});
     request.catch(e=>{if(!done)setInfoError(String(e));}).finally(()=>{if(!done)setInfoLoading(false);});
     return()=>{done=true;};
-  },[tab,artist,albumArtist,album,infoPage]);
+  },[tab,artist,albumArtist,album,infoPage,track?.id]);
   useEffect(()=>{
     if(!quick)return;
     const onKey=(e:KeyboardEvent)=>{if(e.key==="Escape"&&!busy)setQuick(null);};
@@ -267,7 +268,7 @@ export function Playback({studio,player,players,run,busy,onTransferred}:{studio:
       <div className="now">
         <h1 title={track?.title}>{track?.title??"Připraveno k přehrávání"}</h1>
         <h2>{track?<button className="text-button" disabled={disabled||!artist} title="Quick Play interpreta" onClick={()=>openQuick({scope:"artist",value:artist})}>{track.artist||artist}</button>:"Vyberte hudbu z knihovny"}</h2>
-        {track&&<p className="album"><button className="text-button" disabled={disabled||!album||!albumArtist} title="Quick Play alba" onClick={()=>openQuick({scope:"album",value:album,artist:albumArtist})}>{album}</button>
+        {track&&<p className="album"><button className="text-button" disabled={disabled||!album||!albumArtist} title="Quick Play alba" onClick={()=>openQuick({scope:"album",value:album,artist:albumArtist,anchor:track.id})}>{album}</button>
           {track.genre&&<> · <button className="text-button" disabled={disabled} title="Quick Play žánru" onClick={()=>openQuick({scope:"genre",value:track.genre})}>{track.genre}</button></>}</p>}
         <div className="audio-info">{track&&<span>{sourceFormat(track)}</span>}
         <div className="statusline"><span className={"dot "+(degraded?"degraded":online?"online":"")}/>
@@ -340,7 +341,7 @@ export function Playback({studio,player,players,run,busy,onTransferred}:{studio:
           {tab==="album"&&<details><summary>Vydání</summary><Article track={track.id} direct initialKind="release"/></details>}
           <details className="related"><summary>{tab==="artist"?"Alba v knihovně":"Skladby alba"}</summary>
           <div className="panel-head info-head"><Pager page={infoPage} total={tab==="artist"?albums.total:albumTracks.total} size={size} onChange={setInfoPage}/></div>
-          <div className="rows">{infoError?<p className="warning">{infoError}</p>:infoLoading?<p className="placeholder muted">Načítání…</p>:tab==="artist"?albums.items.map(a=><div className="track-row" key={a.album+"\u0000"+a.album_artist}><div className="track-main"><span><b>{a.album||"Bez názvu"}</b><small>{a.album_artist} · {a.tracks} skladeb interpreta</small></span></div><button title="Přidat album do fronty" aria-label={"Přidat album "+a.album} disabled={disabled||!a.album} onClick={()=>openQuick({scope:"album",value:a.album,artist:a.album_artist},true)}><Icon name="plus"/></button></div>):albumTracks.items.map(searchRow)}</div></details>
+          <div className="rows">{infoError?<p className="warning">{infoError}</p>:infoLoading?<p className="placeholder muted">Načítání…</p>:tab==="artist"?albums.items.map(a=><div className="track-row" key={a.anchor||a.album+"\u0000"+a.album_artist}><div className="track-main"><span><b>{a.album||"Bez názvu"}</b><small>{a.album_artist} {[a.year,a.edition].filter(Boolean).join(" · ")} · {a.tracks} skladeb interpreta</small></span></div><button title="Přidat album do fronty" aria-label={"Přidat album "+a.album} disabled={disabled||!a.album} onClick={()=>openQuick({scope:"album",value:a.album,artist:a.album_artist,anchor:a.anchor},true)}><Icon name="plus"/></button></div>):albumTracks.items.map(searchRow)}</div></details>
         </div>}
       </section>
     </div>
@@ -360,7 +361,7 @@ export function Playback({studio,player,players,run,busy,onTransferred}:{studio:
     {quick&&<div className="overlay" onClick={()=>{if(!busy)setQuick(null);}}>
       <form className="dialog" role="dialog" aria-modal="true" aria-label="Přidat do fronty" onClick={e=>e.stopPropagation()} onSubmit={e=>{e.preventDefault();void run("queue.quick_play",async()=>{
         const t=quick.track;
-        const body=quick.scope==="selection"&&t?{track_ids:[t.id]}:{scope:quick.scope,value:quick.value,album_artist:quick.artist??""};
+        const body=quick.scope==="selection"&&t?{track_ids:[t.id]}:{scope:quick.scope,value:quick.value,album_artist:quick.artist??"",edition_track:quick.scope==="album"?quick.anchor||t?.id:undefined};
         if(!players.some(p=>p.id===target&&p.online))throw Error("Cílový přehrávač je nedostupný.");
         if(target!==player.id){
           const dest=endpoint(target)+"/queue";

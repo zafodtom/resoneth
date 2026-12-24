@@ -327,6 +327,15 @@ def studio_router(store):
         row['raw_tags'] = json.loads(row['raw_tags'] or 'null')
         row.update({k:(row['raw_tags'] or {}).get(k,'') for k in CREDITS})
         row['raw_tags']=dict(row['raw_tags'] or {},**{k:row[k] for k in ('title','artist','album','album_artist','genre','disc','track','year')})
+        row['cover_source']=store.one("""SELECT CASE
+            WHEN EXISTS(SELECT 1 FROM settings WHERE key='cover:'||x.release_id) THEN 'vlastní obrázek'
+            WHEN EXISTS(SELECT 1 FROM illustrations WHERE release_id=x.release_id) THEN 'vybraná skladba'
+            WHEN m.embedded THEN 'vložený obrázek'
+            WHEN t.artwork IS NOT NULL THEN t.artwork
+            WHEN EXISTS(SELECT 1 FROM media_info other JOIN catalog a USING(track_id) WHERE a.release_id=x.release_id AND other.embedded) THEN 'jiná skladba vydání'
+            WHEN EXISTS(SELECT 1 FROM settings WHERE key='info-image:release:'||x.release_id) THEN 'encyklopedie'
+            ELSE 'nezjištěn' END source FROM tracks t JOIN catalog x ON t.id=x.track_id
+            LEFT JOIN media_info m ON m.track_id=t.id WHERE t.id=?""",(id,))['source']
         row['roles']=store.all('SELECT role,person,name FROM roles JOIN contributors ON person=id WHERE track_id=? ORDER BY role,position',(id,))
         row['genres'] = store.all('SELECT main,sub FROM genre_map JOIN track_genres USING(alias) WHERE track_id=?',(id,))
         row.update(store.one('SELECT count(*) events,max(ended) last,sum(elapsed) listened FROM history WHERE track_id=?',(id,)))
@@ -336,9 +345,14 @@ def studio_router(store):
     def playlists():
         return store.all("""SELECT p.*,count(i.id) n,coalesce(s.value,'') description,
             EXISTS(SELECT 1 FROM settings WHERE key='playlist-cover:'||p.id) custom_cover,
-            (SELECT group_concat(track_id) FROM (SELECT x.track_id FROM playlist_items x
-             JOIN catalog g ON g.track_id=x.track_id WHERE x.playlist_id=p.id
-             GROUP BY g.release_id ORDER BY min(x.position) LIMIT 4)) covers
+            (SELECT group_concat(track_id) FROM (
+             SELECT coalesce(min(x.track_id) FILTER (WHERE t.artwork IS NOT NULL OR m.embedded),min(x.track_id)) track_id
+             FROM playlist_items x JOIN catalog g ON g.track_id=x.track_id
+             JOIN tracks t ON t.id=x.track_id LEFT JOIN media_info m ON m.track_id=t.id
+             JOIN releases r ON r.id=g.release_id WHERE x.playlist_id=p.id
+             GROUP BY r.album_id ORDER BY max(t.artwork IS NOT NULL OR coalesce(m.embedded,0)
+                OR EXISTS (SELECT 1 FROM settings WHERE key IN ('cover:'||r.id,'info-image:release:'||r.id))
+                OR EXISTS (SELECT 1 FROM illustrations WHERE release_id=r.id)) DESC,min(x.position) LIMIT 4)) covers
             FROM playlists p LEFT JOIN settings s ON s.key='playlist-description:'||p.id LEFT JOIN playlist_items i
             ON p.id=i.playlist_id GROUP BY p.id ORDER BY sort_text(p.name),p.id""")
 

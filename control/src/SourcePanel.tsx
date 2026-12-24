@@ -5,10 +5,10 @@ import {fields,labels as names} from "./Article";
 import {labels,ProviderCandidates} from "./Discovery";
 
 type Kind="artist"|"album"|"release";
-type Info={selected_fields?:{field:string;value:string}[];release_id?:string;cached_fields?:{field:string;value:string;expires:number}[];musicbrainz:boolean;external_ids:{provider:string;external_id:string}[];
+type Info={stamp?:string;selected_fields?:{field:string;value:string}[];release_id?:string;cached_fields?:{field:string;value:string;expires:number}[];musicbrainz:boolean;external_ids:{provider:string;external_id:string}[];
   rows:{language:string;updated:number;source:string;data:Record<string,string>}[]};
 type Pair={id:string;disc:number;track:number;before:string;after:string;delta:number|null;similarity:number;edited:number|null;strong:boolean};
-type Preview={tracks?:Pair[];token?:string;eligible?:string[];edition?:boolean;provider:string;url?:string;state:string;retry?:number;data?:Record<string,string>};
+type Preview={missing?:string[];unsupported?:string[];tracks?:Pair[];token?:string;eligible?:string[];edition?:boolean;provider:string;url?:string;state:string;retry?:number;data?:Record<string,string>};
 type Props={query:string;provider:string;track:string;editionTrack?:string;release?:string;kind:Kind;name:string;request:number;onArticle:()=>void};
 
 function readable(text:string){
@@ -127,18 +127,20 @@ function Comparison({source,info,name,url,updated}:{source:Preview;info?:Info;na
   }
   return <section>
     <div className="ws-bar">
-      <button onClick={()=>pick(missing.filter(k=>source.eligible?.includes(k)))}>Jen chybějící</button>
-      <button onClick={()=>pick(source.eligible||[])}>Vše ze zdroje</button>
-      <button onClick={()=>pick([])}>Ponechat místní</button>
+      <button disabled={busy||saved} onClick={()=>pick(missing.filter(k=>source.eligible?.includes(k)))}>Jen chybějící</button>
+      <button disabled={busy||saved} onClick={()=>pick(source.eligible||[])}>Vše ze zdroje</button>
+      <button disabled={busy||saved} onClick={()=>pick([])}>Ponechat místní</button>
     </div>
     <div className="compare-fields">
       <strong>Pole</strong><strong>V knihovně</strong><strong>{source.provider}</strong>
       {keys.map(k=><div key={k} className="compare-row">
-        <small>{labels[k]||k} · {saved&&picked.includes(k)?"uloženo":!values[k]?"chybí":!source.eligible?.includes(k)?"jen náhled":local(k)===values[k]?"shoda":"k výběru"}</small>
-        <button aria-pressed={!picked.includes(k)} onClick={()=>pick(picked.filter(x=>x!==k))}>{local(k)||"—"}</button>
-        <button disabled={!source.eligible?.includes(k)} aria-pressed={picked.includes(k)} onClick={()=>pick([...new Set([...picked,k])])}>{readable(String(values[k]))}</button>
+        <small>{labels[k]||k} · {saved&&allowed.includes(k)?"uloženo":!values[k]?"chybí":!source.eligible?.includes(k)?"jen náhled":local(k)===values[k]?"shoda":"k výběru"}</small>
+        <button disabled={busy||saved} aria-pressed={!picked.includes(k)} onClick={()=>pick(picked.filter(x=>x!==k))}>{local(k)||"—"}</button>
+        <button disabled={busy||saved||!source.eligible?.includes(k)} aria-pressed={picked.includes(k)} onClick={()=>pick([...new Set([...picked,k])])}>{readable(String(values[k]))}</button>
       </div>)}
     </div>
+    {!!source.missing?.length&&<p>Zdroj nevrátil · {source.missing.map(k=>labels[k]||k).join(", ")}</p>}
+    {!!source.unsupported?.length&&<p>Adaptér nepodporuje · {source.unsupported.map(k=>labels[k]||k).join(", ")}</p>}
     {!!source.tracks?.length&&<details open><summary>Porovnat názvy podle disku a čísla skladby</summary>
       <p>Jen jednoznačné pozice. Změny názvů vyberte jednotlivě. Uloží se pouze v Core.</p>
       {source.tracks.map(t=><label key={t.id} style={{display:"block"}}>
@@ -175,7 +177,9 @@ export function SourceDialog({close,kind,...props}:DialogProps){
   const epoch=useRef(0),previews=useRef<Record<string,Draft>>({});
   const manual=info?.rows.find(r=>r.source==="manual"&&r.language===language);
   const value=(field:string,l:string)=>info?.rows.find(r=>(r.language===l||r.language==="und"||l==="und")&&r.data[field])?.data[field];
-  const local=(k:string)=>value(k,draft?.values[k]?.language||language);
+  const stored=(k:string,l:string)=>info?.rows.find(r=>r.language===l&&r.data[k])?.data[k]||
+    (l==="und"?info?.selected_fields?.find(f=>f.field===k)?.value:"")||"";
+  const local=(k:string)=>draft&&!draft.token?stored(k,language):value(k,draft?.values[k]?.language||language)||stored(k,"und");
   function reset(){
     epoch.current++;setDraft(undefined);list([]);say("");select("");pick([]);wait(false);
   }
@@ -224,7 +228,7 @@ export function SourceDialog({close,kind,...props}:DialogProps){
   function write(){
     select("manual");
     setDraft({values:Object.fromEntries(fields[kind].filter(k=>!["translation","line_map"].includes(k)||language==="cs").map(k=>[k,{
-      language,source:"Ručně",value:manual?.data[k]||""
+      language,source:"Ručně",value:stored(k,language)
     }]))});
   }
   async function save(){
@@ -232,8 +236,8 @@ export function SourceDialog({close,kind,...props}:DialogProps){
     wait(true);say("");
     try{
       if(draft.token)await api(endpoint+"/select","POST",{token:draft.token,fields:picked});
-      else await api(endpoint,"PUT",{language,revision:manual?.updated||0,data:{
-        ...manual?.data,...Object.fromEntries(picked.map(k=>[k,draft.values[k].value]))
+      else await api(endpoint,"PUT",{language,revision:manual?.updated||0,stamp:info?.stamp,data:{
+        ...(info?.stamp?{}:manual?.data),...Object.fromEntries(picked.map(k=>[k,draft.values[k].value]))
       }});
       props.onArticle();close();
     }catch(e){say(String(e));}finally{wait(false);}
@@ -250,7 +254,7 @@ export function SourceDialog({close,kind,...props}:DialogProps){
           {info.musicbrainz&&<button disabled={!query.trim()} onClick={()=>load("MusicBrainz")}>MusicBrainz</button>}
           {kind!=="track"&&<button onClick={()=>{reset();searchOther(query===props.name?"":query.trim());select("other");retry(n=>n+1);}}>Další zdroje</button>}
           <select aria-label="Jazyk zápisu" value={language} onChange={e=>lang(e.target.value)}>
-            {["cs","en","de","fr","es","it","pl","sk","ja"].map(l=><option key={l}>{l}</option>)}</select>
+            {["cs","und","en","de","fr","es","it","pl","sk","ja"].map(l=><option key={l}>{l}</option>)}</select>
           <button onClick={()=>{reset();write();}}>Ruční zápis</button>
         </div>
         {!provider&&Object.entries(automatic).map(([src,items])=><div key={src}><strong>{src}</strong> · {typeof items==="string"?items:items.map(h=>
@@ -262,21 +266,21 @@ export function SourceDialog({close,kind,...props}:DialogProps){
       </>}
       {draft&&<>
         {draft.warnings?.map(w=><p key={w}>{w}</p>)}
-        {draft.token&&<button onClick={()=>pick(Object.keys(draft.values).filter(k=>!local(k)&&k!=="photo"))}>Jen chybějící</button>}
-        {draft.token&&<><button onClick={()=>pick(Object.keys(draft.values))}>Vše ze zdroje</button>
-          <button onClick={()=>pick([])}>Ponechat místní</button></>}
+        {draft.token&&<button disabled={busy} onClick={()=>pick(Object.keys(draft.values).filter(k=>!local(k)&&k!=="photo"))}>Jen chybějící</button>}
+        {draft.token&&<><button disabled={busy} onClick={()=>pick(Object.keys(draft.values))}>Vše ze zdroje</button>
+          <button disabled={busy} onClick={()=>pick([])}>Ponechat místní</button></>}
         <div className="compare-fields">
           <strong>Pole</strong><strong>V knihovně</strong><strong>{provider==="manual"?"Ruční zápis":provider}</strong>
           {(Object.keys(draft.values)).map(k=>{
             const v=draft.values[k],checked=picked.includes(k);
             return <div key={k} className="compare-row">
-              <label><input type="checkbox" checked={checked} disabled={busy||!v.value.trim()} onChange={()=>pick(checked?picked.filter(x=>x!==k):[...picked,k])}/>
-                {names[k]||k} · {v.language}</label>
+              <label><input type="checkbox" checked={checked} disabled={busy||(!v.value.trim()&&(!!draft.token||!stored(k,language)))} onChange={()=>pick(checked?picked.filter(x=>x!==k):[...picked,k])}/>
+                {names[k]||k} · {v.language}{checked&&!v.value.trim()?" · vymazat":""}</label>
               <span>{local(k)||"—"}</span>
               <div>{!draft.token?<textarea aria-label={names[k]||k} value={v.value} onChange={e=>{
                 const next=e.target.value;
                 setDraft({...draft,values:{...draft.values,[k]:{...v,value:next}}});
-                pick([...picked.filter(x=>x!==k),...(next.trim()&&next!==manual?.data[k]?[k]:[])]);
+                pick([...picked.filter(x=>x!==k),...(next.trim()!==stored(k,language)?[k]:[])]);
               }}/>:<p style={{whiteSpace:"pre-wrap"}}>{v.value}</p>}
               {k==="photo"&&<img alt="Náhled fotografie" src={"data:image/jpeg;base64,"+draft.image}/>}
               {v.url&&<a href={v.url} target="_blank" rel="noreferrer">{v.source} · {v.license}</a>}</div>

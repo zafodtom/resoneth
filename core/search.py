@@ -10,7 +10,8 @@ SECTIONS={
         WHERE n.name<>'' GROUP BY n.name""",
     'albums':"""SELECT a.id,a.title name,a.artist detail,a.artist related,
         coalesce(min(r.id) FILTER(WHERE r.id=h.release_id),min(r.id)) release
-        FROM albums a JOIN releases r ON a.id=r.album_id LEFT JOIN choices h ON a.id=h.album_id GROUP BY a.id""",
+        FROM albums a JOIN releases r ON a.id=r.album_id LEFT JOIN choices h ON a.id=h.album_id
+        WHERE EXISTS(SELECT 1 FROM catalog WHERE release_id=r.id) GROUP BY a.id""",
     'tracks':"""SELECT t.id,t.title name,t.artist||' · '||t.album detail,
         t.artist||' '||t.album||' '||t.album_artist related, x.release_id release,t.rowid rid
         FROM tracks t JOIN catalog x ON x.track_id=t.id WHERE t.id NOT IN (SELECT track_id FROM unavailable)""",
@@ -48,7 +49,7 @@ def register(router,store):
                 sql=f"""WITH candidates AS ({query}),
                     labels AS MATERIALIZED (SELECT *,sort_text(name) folded FROM candidates),
                     scored AS (SELECT *,CASE WHEN folded=? THEN 0 WHEN instr(folded,?)=1 THEN 1
-                      WHEN instr(folded,?)>0 THEN 2 WHEN {related} THEN 3 END relevance FROM labels)
+                      WHEN instr(folded,?)>0 THEN 2 WHEN {related} THEN {3 if name in ("artists","people","genres") else 4} END relevance FROM labels)
                     SELECT *,count(*) OVER () total FROM scored WHERE relevance IS NOT NULL
                     ORDER BY relevance,folded,id LIMIT ? OFFSET ?"""
                 rows=[dict(r) for r in c.execute(sql,(*args,limit,offset))]

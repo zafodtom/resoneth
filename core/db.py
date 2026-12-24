@@ -83,11 +83,11 @@ class Store:
             migrate(c, self.path, SCHEMA, version)
             from .overview import install
             install(c)
-            # Additive extension to v5. Never promote unconfirmed cache entries.
-            c.execute("""CREATE TABLE IF NOT EXISTS selected_facts(
-                kind TEXT NOT NULL, entity TEXT NOT NULL, provider TEXT NOT NULL,
-                external_id TEXT NOT NULL, field TEXT NOT NULL, value TEXT NOT NULL,
-                updated REAL NOT NULL, PRIMARY KEY(kind,entity,provider,field))""")
+            c.execute("""CREATE TABLE IF NOT EXISTS suppressed_fields(
+                kind TEXT,entity TEXT,language TEXT,field TEXT,PRIMARY KEY(kind,entity,language,field))""")
+            c.execute("""CREATE TABLE IF NOT EXISTS contributor_links(
+                mbid TEXT PRIMARY KEY,person TEXT UNIQUE REFERENCES contributors(id))""")
+            c.execute("CREATE INDEX IF NOT EXISTS contributor_name ON contributors(name)")
             c.execute("CREATE INDEX IF NOT EXISTS selected_entity ON selected_facts(entity)")
             c.execute("DELETE FROM articles WHERE source='pending'")
             c.execute("UPDATE jobs SET state='interrupted',ended=? WHERE state IN ('running','cancelling')", (time.time(),))

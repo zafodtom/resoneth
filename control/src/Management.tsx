@@ -27,7 +27,7 @@ export function Editor({ids,done,edition=false,expanded=false,artworkOnly=false}
       {Object.entries(labels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
       <input list={field==="genre"?"studio-genres":undefined} placeholder="Nová hodnota" value={value} disabled={reset||busy} onChange={e=>{setValue(e.target.value);setPreview(undefined);}}/>
       <label><input type="checkbox" checked={reset} disabled={busy} onChange={e=>{setReset(e.target.checked);setPreview(undefined);}}/> Obnovit ze souboru</label>
-      <button disabled={busy||(!reset&&!value.trim())} onClick={()=>submit()}>{preview?"Potvrdit změny":"Náhled"}</button></div>
+      <button disabled={busy||(!reset&&!value.trim()&&["title","artist","album","album_artist"].includes(field))} onClick={()=>submit()}>{preview?"Potvrdit změny":"Náhled"}</button></div>
       {preview&&<div style={{maxHeight:240,overflow:"auto"}}>{preview.rows.map(r=><p key={r.id}>{r.title} · {r.manual[field]?"ručně":"zdroj"} · {r.before[field]} → <b>{r.after[field]}</b></p>)}</div>}</>}
     {edition&&<div className="s-tools"><button disabled={busy} onClick={()=>submit("prefer")}>Preferovat vydání</button>
       <button disabled={busy} onClick={()=>submit("unprefer")}>Zrušit preferenci vydání</button>
@@ -51,8 +51,18 @@ type Group={digest:string;stamp:string;status:string;reason:string;items:Finding
 type Page<T>={total:number;items:T[]};
 const levels=["Všechny závažnosti","Chyba","Varování","Doporučení"];
 const states:Record<string,string>={pending:"K posouzení",accepted:"Ponecháno",changed:"Změněné",all:"Vše"};
-const defaults=()=>({q:"",severity:"0",offset:0,status:"pending",anchor:""});
+const defaults=()=>({q:"",severity:"0",offset:0,index:0,status:"pending",anchor:""});
 const saved=[defaults(),defaults()];
+export function rememberFinding(items:Finding[],index:number,offset=saved[0].offset){
+  const r=items[index];
+  if(r.field!=="duplicate")saved[0]={...saved[0],offset,index,anchor:"finding-"+r.id+r.field};
+  return {items,index};
+}
+export function adjacent(r:Finding,step:number){
+  const {q,severity}=saved[0];
+  const pivot=JSON.stringify([r.severity,r.field,r.album,r.release_id,r.pos]);
+  return "/manage/review?"+new URLSearchParams({step:String(step),q,severity,pivot,limit:"25"});
+}
 export function Management({duplicates,edit,swap}:{duplicates:boolean;edit:(rows:Finding[],index:number)=>void;swap:()=>void}){
   const key=Number(duplicates);
   const [filter,set]=useState(saved[key]),[msg,say]=useState(""),[revision,refresh]=useState(0);
@@ -83,7 +93,9 @@ export function Management({duplicates,edit,swap}:{duplicates:boolean;edit:(rows
     return ()=>{live=false;clearTimeout(id);};
   },[q,offset,severity,status,revision,duplicates]);
   useEffect(()=>{
-    if(filter.anchor&&(issues||groups))document.getElementById(filter.anchor)?.scrollIntoView({block:"center"});
+    if(!filter.anchor||!(issues||groups))return;
+    const fallback=issues?.items[Math.min(filter.index,issues.items.length-1)];
+    (document.getElementById(filter.anchor)||(fallback&&document.getElementById("finding-"+fallback.id+fallback.field)))?.scrollIntoView({block:"center"});
   },[issues,groups]);
   async function act(path:string,body?:object){
     wait(true);
@@ -93,7 +105,7 @@ export function Management({duplicates,edit,swap}:{duplicates:boolean;edit:(rows
   const decide=(items:Group[],accept:boolean)=>act("/manage/groups",{accept,groups:Object.fromEntries(items.map(g=>[g.digest,g.stamp]))});
   const total=(groups||issues)?.total;
   const selected=groups?.items.filter(g=>checked.includes(g.digest))||[];
-  const open=(rows:Finding[],i:number,anchor:string)=>{saved[key].anchor=anchor;edit(rows,i);};
+  const open=(rows:Finding[],i:number,anchor:string)=>{if(duplicates)saved[key].anchor=anchor;else rememberFinding(rows,i);edit(rows,i);};
   return <section className="panel studio-panel review">
     <div className="s-tools"><h2>{duplicates?"Shodné otisky":"Kontrola knihovny"}</h2>
       <button onClick={swap}>{duplicates?"Zkontrolovat knihovnu":"Prověřit duplicity"}</button></div>

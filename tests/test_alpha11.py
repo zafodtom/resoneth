@@ -55,6 +55,19 @@ class Refinement(unittest.TestCase):
             c.execute("INSERT INTO sources VALUES('t',NULL,'{}')")
             c.executemany("INSERT INTO edits VALUES('t',?,?,1)",[('genre',json.dumps('Jazz')),('composer',json.dumps('Composer'))])
             c.execute("INSERT INTO preferences VALUES('t',1)")
+            artist=catalog.identity('artist','band')
+            album,release=c.execute("SELECT album_id,id FROM releases").fetchone()
+            c.execute("INSERT INTO identities VALUES('t',?,?,?)",(artist,album,release))
+            c.execute("INSERT INTO artist_names VALUES('band',?)",(artist,))
+            c.execute("INSERT INTO articles VALUES('artist',?,'manual','cs',1,?)",(artist,json.dumps(dict(biography='Local'))))
+            c.execute("INSERT INTO articles VALUES('artist',?,'selected','cs',2,?)",(artist,json.dumps(dict(biography='Old',origin='CZ'))))
+            c.execute("INSERT INTO external_links VALUES('artist',?,'Discogs','42','manual',1)",(artist,))
+            c.execute("INSERT INTO devices VALUES('d','fixture','Fixture','fixture',1)")
+            c.execute("INSERT INTO queues(device_id,revision) VALUES('d',3)")
+            c.execute("INSERT INTO queue_entries VALUES('e','d',0,'t')")
+            c.execute("INSERT INTO history VALUES('h','d','t','e',3,1,45,44,44,'completed')")
+            c.execute("INSERT INTO playlists VALUES('p','Fixture',4)")
+            c.execute("INSERT INTO playlist_items VALUES('item','p','t',0)")
         with patch('core.catalog.roles',side_effect=RuntimeError):
             with self.assertRaises(RuntimeError):
                 Store(self.path)
@@ -72,6 +85,29 @@ class Refinement(unittest.TestCase):
         row=self.client.get('/api/v1/studio/tracks/t').json()
         self.assertEqual([row[k] for k in ('genre','year','composer','track','preference')],['','','',0,1])
         self.assertEqual(self.store.all("PRAGMA foreign_key_check"),[])
+        self.assertEqual(tuple(self.store.one("SELECT artist_id,album_id,release_id FROM identities WHERE track_id='t'").values()),(artist,album,release))
+        for table in ('history','queue_entries','playlist_items'):
+            self.assertEqual(self.store.all(f"SELECT track_id FROM {table}"),[dict(track_id='t')])
+        self.assertEqual(self.store.one("SELECT revision FROM queues")['revision'],3)
+        self.assertEqual(self.store.one("SELECT revision FROM playlists")['revision'],4)
+        profile=self.client.get('/api/v1/info/t/artist').json()
+        self.assertEqual(profile['external_ids'][0]['external_id'],'42')
+        self.assertEqual([x['data'] for x in profile['rows']],[{'biography':'Local'},{'origin':'CZ'}])
+        self.assertEqual((self.music/'1.flac').read_bytes(),b'test')
+        from core.backup import snapshot,restore
+        snapshot(self.path,self.root/'snapshot')
+        restore(self.root/'snapshot',self.root/'restored')
+        restored=Store(self.root/'restored'/'resoneth.sqlite')
+        self.assertEqual(restored.one('PRAGMA integrity_check')['integrity_check'],'ok')
+        self.assertEqual(restored.one('SELECT count(*) n FROM edits')['n'],4)
+        self.assertEqual(restored.one('SELECT track_id FROM queue_entries')['track_id'],'t')
+        # Read-only client contract after migration, including an offline player.
+        api='/api/v1/players/fixture/'
+        self.assertEqual(self.client.get(api+'status').json()['queue_revision'],3)
+        now=self.client.get(api+'now-playing').json()
+        self.assertEqual((now['total'],now['cursor'],now['track']['preference']),(1,0,1))
+        self.assertTrue({'id','title','artist','album','codec','duration','bits','sample_rate'}<=now['track'].keys())
+        self.assertEqual(self.client.get(api+'queue').json()['items'][0]['entry_id'],'e')
 
     def test_two_discs_and_editions(self):
         for year in (1999,2010):
@@ -93,7 +129,20 @@ class Refinement(unittest.TestCase):
             discs=self.client.get('/api/v1/studio/discs/'+release).json()
             self.assertEqual([(d['disc'],d['n'],d['seconds']) for d in discs],[(1,12,2520),(2,6,1260)])
         self.assertFalse(self.store.one('SELECT 1 FROM tracks WHERE artwork IS NULL'))
+        albums=self.client.get('/api/v1/library/albums?artist=Band&by_release=true').json()
+        self.assertEqual(albums['total'],2)
+        for album in albums['items']:
+            tracks=self.client.get('/api/v1/library',params=dict(edition_track=album['anchor'])).json()
+            self.assertEqual([r['disc'] for r in tracks['items']],[1]*12+[2]*6)
         self.assertEqual(len(self.store.all("SELECT DISTINCT person FROM roles WHERE role IN ('composer','conductor')")),1)
+
+    def test_embedded_front_over_back(self):
+        from types import SimpleNamespace
+        from core.library import embedded_covers
+        tags={'covr':[b'\x89PNG\r\n\x1a\nfixture']}
+        pics=[SimpleNamespace(type=n,mime='image/jpeg',data=bytes([n])) for n in (4,0,3)]
+        self.assertEqual(list(embedded_covers(SimpleNamespace(tags=tags,pictures=pics))),
+                         [(bytes([3]),'image/jpeg'),(bytes([0]),'image/jpeg'),(tags['covr'][0],'image/png')])
 
     def test_itunes_selected_fields_and_clear(self):
         from core.metadata_manager import Result
@@ -112,10 +161,17 @@ class Refinement(unittest.TestCase):
         current=self.client.get(url).json()
         self.assertEqual(current['selected_fields'][0]['value'],'Jazz')
         self.assertEqual(current['selected_fields'][0]['provider'],'iTunes')
+        self.assertIn('biography',preview['unsupported'])
+        self.assertNotIn('genres',preview['missing'])
+        body=dict(language='und',data={'genres':'Fusion'},stamp=current['stamp'])
+        self.assertEqual(self.client.put(url,json=body).status_code,200)
+        current=self.client.get(url).json()
+        self.assertEqual(current['provenance']['und:genres']['external_id'],'99')
         body=dict(language='und',data={'genres':''},stamp=current['stamp'])
         self.assertEqual(self.client.put(url,json=body).status_code,200)
         self.assertEqual(self.client.put(url,json=body).status_code,409)
         self.assertFalse(self.client.get(url).json()['selected_fields'])
+        self.assertNotIn('und:genres',self.client.get(url).json()['provenance'])
 
     def test_decisions_and_revalidation(self):
         for i in (1,3):
@@ -155,3 +211,77 @@ class Refinement(unittest.TestCase):
         self.store.execute("INSERT INTO history VALUES('h','dev',?,'entry',1,5,20,15,210,'skip')",(row['id'],))
         for query,n in [('device=dev&reason=skip&after=19',1),('before=20',0),('device=other',0),('reason=stop',0)]:
             self.assertEqual(self.client.get(base+'catalog?view=history&'+query).json()['total'],n)
+
+    def test_shared_profiles_and_distinct_homonyms(self):
+        for i in (1,2):
+            (self.music/f'{i}.flac').write_bytes(bytes([i]))
+        self.start()
+        self.index()
+        rows=self.store.all("SELECT * FROM tracks ORDER BY track")
+        from core.management import project
+        from core.discovery import available_fields
+        ids=[uid(),uid()]
+        with self.store.connect() as c:
+            for i,row in enumerate(rows):
+                project(c,dict(row,raw_tags={'musicbrainz_artistid':ids[i],'musicbrainz_albumartistid':ids[i]}))
+        base='/api/v1/info/'
+        a,b=[r['id'] for r in rows]
+        first=base+a+'/artist'
+        credit=base+'credit-'+a+'/artist'
+        self.assertEqual(self.client.put(first,json={'data':{'biography':'Profile A'}}).status_code,200)
+        data=self.client.get(credit).json()
+        self.assertEqual(data['rows'][0]['data']['biography'],'Profile A')
+        self.assertFalse(self.client.get(base+b+'/artist').json()['rows'])
+        self.assertEqual(self.client.get(base+'resolve?kind=artist&value=Band').status_code,409)
+        self.assertEqual(self.client.put(credit,json={'stamp':data['stamp'],'data':{'biography':''}}).status_code,200)
+        person=self.store.one("SELECT artist_id FROM identities WHERE track_id=?",(a,))['artist_id']
+        with self.store.connect() as c:
+            self.assertEqual(available_fields(c,'artist',person,'cs',dict(biography='stale')),{})
+
+    def test_mosaic_and_technical_refresh(self):
+        for i in range(1,9):
+            directory=self.music/str(i)
+            directory.mkdir()
+            (directory/f'{i}.flac').write_bytes(bytes([i]))
+            if i>=5:
+                (directory/'folder.jpg').write_bytes(b'fixture')
+        self.start()
+        self.index()
+        for row in self.store.all('SELECT id,track FROM tracks'):
+            self.edit([row['id']],album='Album '+str(row['track']))
+        r=self.client.get('/api/v1/studio/catalog?view=artists').json()['items'][0]
+        ids=r['covers'].split(',')
+        self.assertEqual(len(set(ids)),4)
+        for track in ids:
+            self.assertTrue(self.store.one('SELECT artwork FROM tracks WHERE id=?',(track,))['artwork'])
+        with self.store.connect() as c:
+            c.execute("INSERT INTO playlists VALUES('m','Mosaic',1)")
+            c.execute("INSERT INTO playlist_items SELECT id,'m',id,track FROM tracks")
+        self.assertEqual(set(self.client.get('/api/v1/studio/playlists').json()[0]['covers'].split(',')),set(ids))
+        self.store.execute("UPDATE tracks SET duration=0 WHERE id=?",(track,))
+        self.edit([track],genre='Edited')
+        self.assertEqual(self.client.get('/api/v1/manage/review?field=duration').json()['total'],1)
+        with patch('core.library.read_tags',return_value=dict(duration=71,sample_rate=48000,bits=24,channels=2)):
+            self.assertEqual(self.client.post('/api/v1/manage/technical/'+track,json={}).status_code,200)
+        self.assertEqual(self.client.get('/api/v1/manage/review?field=duration').json()['total'],0)
+        self.assertEqual(self.store.one('SELECT genre,duration FROM tracks WHERE id=?',(track,)),dict(genre='Edited',duration=71))
+
+    def test_paged_review_is_accent_insensitive(self):
+        self.start()
+        with self.store.connect() as c:
+            c.execute("INSERT INTO albums VALUES('a','Album','Band')")
+            c.execute("INSERT INTO releases VALUES('r','a','path')")
+            for i in range(132):
+                c.execute("""INSERT INTO tracks VALUES(?,?,'Příliš','Band','Album','Band','',1,?,120,44100,16,2,'FLAC',NULL,NULL,NULL,0,1)""",(str(i),str(i),i+1))
+                c.execute("INSERT INTO catalog VALUES(?,'r',NULL,'genre',NULL,NULL,0,0)",(str(i),))
+        page=self.client.get('/api/v1/manage/review?offset=100&q=PRILIS&field=genre&limit=50').json()
+        self.assertEqual((len(page['items']),page['total']),(32,132))
+        url='/api/v1/manage/review'
+        params=dict(step=1,pivot=json.dumps([3,'genre','Album','r',24]),field='genre',q='prilis',limit=25)
+        page=self.client.get(url,params=params).json()
+        self.assertEqual((page['offset'],page['index'],page['items'][0]['id']),(25,0,'25'))
+        self.store.execute("UPDATE tracks SET genre='Jazz' WHERE id='24'")
+        for step,expected in [(1,'25'),(-1,'23')]:
+            page=self.client.get(url,params=dict(params,step=step)).json()
+            self.assertEqual(page['items'][page['index']]['id'],expected)
+        self.assertEqual(self.client.get(url,params=dict(params,pivot='{}')).status_code,422)

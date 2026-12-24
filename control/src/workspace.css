@@ -146,3 +146,5 @@
 .ws .branch-node>div>button:first-child{width:20px;min-width:20px}
 .ws .branch-node>div>button+button{min-width:0;text-align:left}
 .ws .ws-tree .branch-node>section button{padding-inline-start:27px}
+
+.ws .disc-header td{color:var(--gold);font-weight:600;background:var(--panel);padding-block:8px}

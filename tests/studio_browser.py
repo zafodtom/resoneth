@@ -291,6 +291,22 @@ def check(page):
     page.get_by_text("Odpovídá filtru: 1",exact=True).wait_for()
     assert page.get_by_role("button",name="Studio · Other",exact=True).count()==0
     page.unroute("**/api/v1/manage/review?*")
+    page.get_by_placeholder("Hledat skladbu, album, interpreta nebo cestu").fill("")
+    page.locator(".review").get_by_text("1–25 / 100",exact=True).wait_for()
+    last=page.locator(".review button").filter(has_text="Studio ·").nth(24)
+    name=last.inner_text().split(" · ",1)[1]
+    last.click()
+    status=page.locator(".ws-inspector .finding[role=status] p")
+    status.filter(has_text=name+" ·").wait_for()
+    hit("Další nález")
+    page.locator(".ws-inspector .finding[role=status] p").filter(has_text=name+" ·").wait_for(state="hidden")
+    hit("Zpět ke kontrole")
+    page.locator(".review").get_by_text("26–50 / 100",exact=True).wait_for()
+    page.locator(".review button").filter(has_text="Studio ·").first.click()
+    hit("Předchozí nález")
+    status.filter(has_text=name+" ·").wait_for()
+    hit("Zpět ke kontrole")
+    page.locator(".review").get_by_text("1–25 / 100",exact=True).wait_for()
 
 
 def main(root):

@@ -122,7 +122,7 @@ function Page({reading,notesOnly,track,elapsed,edit,kind,onMatched,reload,manual
       <option value="">Preferovat češtinu</option>{variants.map(l=><option key={l}>{l}</option>)}</select>}
     {kind==="artist"&&result&&<img key={credit?.updated||0} src={"/api/v1/info/"+track+"/photo/local?v="+(credit?.updated||0)} style={{maxWidth:"100%",maxHeight:180}} alt="" onError={e=>e.currentTarget.hidden=true}/>}
     {kind==="release"&&credit&&<img src={"/api/v1/tracks/"+track+"/artwork?v="+credit.updated} style={{maxWidth:"100%",maxHeight:180}} alt="Obal vydání"/>}
-    {Object.entries(merged).filter(([k,v])=>typeof v==="string"&&v.trim()&&fields[kind].includes(k)&&!["lyrics","translation","line_map","wiki","listing"].includes(k)&&(!reading||!["mbid","external","notes","matched"].includes(k))).map(([k,v])=>
+    {Object.entries(merged).filter(([k,v])=>typeof v==="string"&&v.trim()&&(fields[kind].includes(k)||["name","styles","genres","realname"].includes(k))&&!["lyrics","translation","line_map","wiki","listing"].includes(k)&&(!reading||!["mbid","external","notes","matched"].includes(k))).map(([k,v])=>
       ["members","discography"].includes(k)?<details key={k}><summary>{labels[k]}</summary><p style={{whiteSpace:"pre-line"}}>{v}</p></details>:
       <section key={k}><b>{labels[k]||k}</b><p style={{whiteSpace:"pre-wrap"}}>{v.slice(0,excerpt(v))}</p>
       {v.length>excerpt(v)&&<details><summary>Číst dál</summary><p style={{whiteSpace:"pre-wrap"}}>{v.slice(excerpt(v))}</p></details>}</section>)}

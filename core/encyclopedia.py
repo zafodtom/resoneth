@@ -4,7 +4,7 @@ import hashlib
 import re
 import secrets
 import threading
-from .discovery import CACHEABLE_DISCOGS
+from .discovery import CACHEABLE_DISCOGS, available_fields
 import time
 from pathlib import PurePosixPath
 from typing import Literal
@@ -125,6 +125,10 @@ def router(store,music,manager=None):
     @api.get('/resolve')
     def resolve(kind:Literal['artist','album','release'],value:str):
         if kind=='artist':
+            variants=store.one("""SELECT count(DISTINCT r.person) n FROM roles r JOIN tracks t ON t.id=r.track_id
+                WHERE (r.role='artist' AND t.artist=? OR r.role='album_artist' AND t.album_artist=?) AND r.position=0""",(value,value))
+            if variants['n']>1:
+                raise HTTPException(409,'Více identit stejného jména. Otevřete profil u konkrétní skladby.')
             row=store.one("""SELECT CASE WHEN t.artist=? THEN id ELSE 'credit-'||id END track,i.release_id
                 FROM tracks t JOIN identities i ON i.track_id=t.id
                 WHERE t.artist=? OR t.album_artist=? ORDER BY t.artist=? DESC,t.id LIMIT 1""",(value,)*4)
@@ -136,7 +140,15 @@ def router(store,music,manager=None):
         return row
 
     def context(track,kind):
+        if track.startswith('person-') and kind=='artist':
+            person=track[7:]
+            if not store.one("SELECT 1 FROM contributors WHERE id=?",(person,)):
+                raise HTTPException(404)
+            return person,None
         if track.startswith('credit-') and kind=='artist':
+            role=store.one("SELECT person FROM roles WHERE track_id=? AND role='album_artist' AND position=0",(track[7:],))
+            if role and not store.one("SELECT 1 FROM roles WHERE track_id=? AND role='album_artist' AND position=1",(track[7:],)):
+                return role['person'],None
             row=store.one('SELECT album_artist FROM tracks WHERE id=?',(track[7:],))
             if not row or not row['album_artist']:
                 raise HTTPException(404)
@@ -288,6 +300,7 @@ def router(store,music,manager=None):
                 c.execute("INSERT OR REPLACE INTO edits VALUES(?, 'title', ?)",
                           (track_id,time.time()))
                 c.execute("UPDATE tracks SET title=? WHERE id=?",(pair['after'],track_id))
+                selection.clear_field(c,'track',track_id,'und','name')
                 c.execute("""INSERT OR REPLACE INTO selected_facts VALUES('track',?,'Discogs',?,'name',?,?)""",
                           (track_id,link,pair['after'],time.time()))
             for field in set(body.fields):
@@ -340,10 +353,16 @@ def router(store,music,manager=None):
             if result.state=='ready' and isinstance(result.value,dict):
                 entry['data']={k:v for k,v in result.value.items() if k!='_positions'}
                 if provider in ('Discogs','iTunes','TheAudioDB'):
-                    eligible={'name','realname','members','biography','origin','activity','genres','styles'} if kind=='artist' else (CACHEABLE_DISCOGS-{'listing'}) | {'genres','styles','history'}
-                    if provider=='iTunes':
-                        eligible &= {'name','genres','date','credits'}
+                    artist_fields={'Discogs':{'name','realname','members','biography'},
+                        'TheAudioDB':{'name','genres','styles','origin','activity','biography'},'iTunes':{'name','genres'}}
+                    album_fields={'Discogs':(CACHEABLE_DISCOGS-{'listing'}) | {'genres','styles'},
+                        'TheAudioDB':{'name','date','genres','styles','history','credits','label'},
+                        'iTunes':{'name','genres','date','credits'}}
+                    fields=artist_fields if kind=='artist' else album_fields
+                    eligible=fields[provider]
+                    entry['unsupported']=sorted(set.union(*(set(v) for v in fields.values()))-eligible)
                     entry['data']={{'genre':'genres','style':'styles'}.get(k,k):v for k,v in entry['data'].items()}
+                    entry['missing']=sorted(eligible-entry['data'].keys())
                     facts={k:v[:12000] for k,v in entry['data'].items()
                            if k in eligible and isinstance(v,str) and v.strip()}
                     pairs={}
@@ -426,8 +445,12 @@ def router(store,music,manager=None):
             ORDER BY provider""",(kind,entity))
         selected=store.all("""SELECT provider,external_id,field,value,updated FROM selected_facts
             WHERE kind=? AND entity=? ORDER BY field""",(kind,entity))
-        cached_fields=store.all("SELECT provider,field,value,updated,expires FROM external_fields WHERE kind=? AND entity=? AND provider='Discogs' AND state='ready' AND value IS NOT NULL AND expires>? ORDER BY field",(kind,entity,time.time()))
+        # A temporary provider response is never a fallback for a cleared catalogue field.
+        cached_fields=store.all("SELECT provider,field,value,updated,expires FROM external_fields WHERE kind=? AND entity=? AND provider='Discogs' AND state='ready' AND value IS NOT NULL AND expires>? AND NOT EXISTS (SELECT 1 FROM suppressed_fields b WHERE b.kind=external_fields.kind AND b.entity=external_fields.entity AND b.field=external_fields.field) ORDER BY field",(kind,entity,time.time()))
         identity_row=store.one('SELECT release_id FROM identities WHERE track_id=?',(track.removeprefix('credit-'),))
+        with store.connect() as c:
+            if stamp_for(c,kind,entity)!=stamp:
+                raise HTTPException(409,'Záznam se během načítání změnil. Obnovte detail.')
         return dict(stamp=stamp,release_id=identity_row['release_id'] if identity_row else None,musicbrainz='MusicBrainz' in manager.adapters,selected_fields=selected,cached_fields=cached_fields,rows=rows,local=local,candidates=allowed(kind,entity,json.loads(candidates['value'])) if candidates else [],automatic=False,provenance=provenance,credit=json.loads(credit['value']) if credit else None,
                     external_ids=external_ids,lyrics=local_lyrics(music,path) if kind=='track' else None)
 
@@ -454,8 +477,10 @@ def router(store,music,manager=None):
                 if body.stamp!=stamp_for(c,kind,entity):
                     raise HTTPException(409,'Novější zápis. Znovu otevřete detail.')
                 for field,value in body.data.items():
-                    selection.clear_field(c,kind,entity,body.language,field)
-                    if value.strip():
+                    selection.clear_field(c,kind,entity,body.language,field,modified=bool(value.strip()))
+                    if not value.strip():
+                        c.execute('INSERT OR IGNORE INTO suppressed_fields VALUES(?,?,?,?)',(kind,entity,body.language,field))
+                    else:
                         prior=c.execute("SELECT data FROM articles WHERE kind=? AND entity=? AND source=? AND language=?",args).fetchone()
                         data=json.loads(prior[0]) if prior else {}
                         data[field]=value.strip()
@@ -513,6 +538,6 @@ def router(store,music,manager=None):
             c.execute("DELETE FROM settings WHERE key=?",(auto_key(kind,entity),))
             c.execute("DELETE FROM articles WHERE kind=? AND entity=? AND source='pending'",(kind,entity))
             c.execute("INSERT OR REPLACE INTO articles VALUES(?,?,'MusicBrainz','und',?,?)",
-                      (kind,entity,body.confirm,json.dumps(old[3])))
+                      (kind,entity,body.confirm,json.dumps(available_fields(c,kind,entity,'und',old[3]))))
         return {'ok':True}
     return api

@@ -13,6 +13,18 @@ from .metadata_adapters import configured_manager
 from .matching import score_candidate
 from .edition_evidence import local_record, brainz_record
 
+
+
+def available_fields(c,kind,entity,language,data):
+    """An automatic refresh cannot undo an intentional blank or a selected field."""
+    args=(kind,entity,language)
+    protected={row[0] for row in c.execute("SELECT field FROM suppressed_fields WHERE kind=? AND entity=? AND language=?",args)}
+    for row in c.execute("SELECT data FROM articles WHERE kind=? AND entity=? AND language=? AND source IN ('manual','selected')",args):
+        protected.update(json.loads(row[0]))
+    if language=='und':
+        protected.update(r[0] for r in c.execute("SELECT field FROM selected_facts WHERE kind=? AND entity=?",args[:2]))
+    return {k:v for k,v in data.items() if k not in protected}
+
 JOB = 'info-batch'
 REVIEW = 'info-review:'
 FIELDS = """SELECT t.id,t.title,t.artist,t.album,t.album_artist,t.duration,t.disc,t.track,
@@ -294,7 +306,8 @@ def enrich_wikidata(store,kind,entity,mode='incremental',batch=False):
         if article:
             lang,text,url=article
             data={'biography' if kind=='artist' else 'history':text,'wiki':url}
-            c.execute("DELETE FROM articles WHERE kind=? AND entity=? AND source='Wikipedia'",(kind,entity))
+            data=available_fields(c,kind,entity,lang,data)
+            c.execute("DELETE FROM articles WHERE kind=? AND entity=? AND source='Wikipedia' AND language=?",(kind,entity,lang))
             c.execute("INSERT INTO articles VALUES(?,?,'Wikipedia',?,?,?)",(kind,entity,lang,time.time(),json.dumps(data)))
     if batch:
         return 'linked' if article else 'skipped'
@@ -349,7 +362,8 @@ def enrich(store,kind,entity,batch=False,mode='missing'):
         if article:
             lang,text,url = article
             data = {'biography' if kind=='artist' else 'history':text,'wiki':url}
-            c.execute("DELETE FROM articles WHERE kind=? AND entity=? AND source='Wikipedia'",args)
+            data=available_fields(c,kind,entity,lang,data)
+            c.execute("DELETE FROM articles WHERE kind=? AND entity=? AND source='Wikipedia' AND language=?",(*args,lang))
             c.execute("INSERT INTO articles VALUES(?,?,'Wikipedia',?,?,?)",
                       (*args,lang,time.time(),json.dumps(data)))
             notices.append('Článek uložen')
@@ -454,6 +468,7 @@ def identify(store,release,automatic,manager=None,order=None):
             if kind=='release':
                 data.update(date=remote.get('date'),credits=artist['name'],
                             label=', '.join(x['label']['name'] for x in remote.get('label-info',[]) if x.get('label')))
+            data=available_fields(c,kind,entity,'und',data)
             inserted=c.execute("INSERT OR IGNORE INTO articles VALUES(?,?,'MusicBrainz','und',?,?)",
                                (kind,entity,time.time(),json.dumps(data)))
             if inserted.rowcount:
