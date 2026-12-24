@@ -205,12 +205,15 @@ export function Discovery({mode:area="both"}:{mode?:"settings"|"batch"|"both"}){
   const [chosen,select]=useState(""),[mode,setMode]=useState("incremental");
   const [orderKind,setOrderKind]=useState<EntityKind>('release');
   const [orders,setOrders]=useState<Record<EntityKind,string[]>>({artist:['MusicBrainz','Discogs','TheAudioDB'],album:['Discogs','MusicBrainz','TheAudioDB','iTunes'],release:['Discogs','MusicBrainz','iTunes']});
+  const [orderBusy,setOrderBusy]=useState(false);
   async function moveProvider(index:number,delta:number){
+    if(orderBusy)return;
     const order=orders[orderKind]||[];const target=index+delta;if(target<0||target>=order.length)return;
-    const next=[...order];[next[index],next[target]]=[next[target],next[index]];
+    const next=[...order];next.splice(target,0,next.splice(index,1)[0]);
+    setOrderBusy(true);
     setOrders(current=>({...current,[orderKind]:next}));
     try{await api('/discovery/providers/order/'+orderKind,'PUT',{order:next});}
-    catch(e){setOrders(current=>({...current,[orderKind]:order}));say(String(e));}
+    catch(e){setOrders(current=>({...current,[orderKind]:order}));say(String(e));}finally{setOrderBusy(false);}
   }
   const mb=providers.some(p=>p.name==="MusicBrainz"&&p.enabled);
   return <section className="panel studio-panel">
@@ -219,25 +222,22 @@ export function Discovery({mode:area="both"}:{mode?:"settings"|"batch"|"both"}){
     {area!=="batch"&&<section className="provider-settings">
       <h3>Nastavení poskytovatelů</h3>
       <p className="muted">Přístupové údaje zůstávají v konfiguraci Core. Test odešle pouze pevný kontrolní dotaz, ne údaje z knihovny.</p>
-      {providers.map(provider=><div className="provider-setting" key={provider.name}>
-        <strong>{provider.name}</strong><span>{!provider.configured?"Chybí konfigurace Core":provider.enabled?"Zapnuto":"Vypnuto"}</span>
-        {provider.configured&&<button disabled={busy||job?.active||!!testing} onClick={()=>void toggleProvider(provider)}>{provider.enabled?"Vypnout":"Zapnout"} {provider.name}</button>}
-        <span>{!provider.enabled?"Vypnuto":probes[provider.name]?providerStates[probes[provider.name].state]||probes[provider.name].state:"Netestováno"}</span>
-        <button disabled={!provider.enabled||testing!==""} onClick={()=>void probe(provider.name)}>{testing===provider.name?"Pracuji…":"Otestovat"}</button>
-        {completeness.find(item=>item.provider===provider.name)&&<small className="provider-completeness">
-          Evidence · {completeness.find(item=>item.provider===provider.name)?.ready||0} úplných · {completeness.find(item=>item.provider===provider.name)?.missing||0} chybí · {completeness.find(item=>item.provider===provider.name)?.failed||0} chyb
-        </small>}
-      </div>)}
+      <div className="data-wrap"><table className="data-grid"><thead><tr><th>Poskytovatel</th><th>Zapnuto</th><th>Test</th><th>Evidence (úplné / chybí / chyby)</th></tr></thead><tbody>
+      {providers.map(provider=>{const counts=completeness.find(item=>item.provider===provider.name);return <tr key={provider.name}>
+        <th scope="row">{provider.name}</th><td><input type="checkbox" aria-label={"Zapnout "+provider.name} checked={provider.enabled} disabled={!provider.configured||busy||job?.active||!!testing} onChange={()=>void toggleProvider(provider)}/>{!provider.configured&&<small>Chybí konfigurace Core</small>}</td>
+        <td><button disabled={!provider.enabled||testing!==""} onClick={()=>void probe(provider.name)}>{testing===provider.name?"Pracuji…":"Otestovat"}</button> <small>{!provider.enabled?"Vypnuto":probes[provider.name]?providerStates[probes[provider.name].state]||probes[provider.name].state:"Netestováno"}</small></td>
+        <td>{counts?[counts.ready,counts.missing,counts.failed].join(" / "):"—"}</td></tr>;})}
+      </tbody></table></div>
       <div className="data-wrap"><table className="data-grid"><thead><tr><th>Poskytovatel</th><th>Aktuální stav</th><th>Selhání</th><th>Čekání</th></tr></thead><tbody>{liveProviders.map(p=><tr key={p.provider}><td>{p.provider}</td><td>{!providers.find(item=>item.name===p.provider)?.enabled?"Vypnuto":p.disabled?"Chyba autentizace":p.active?"Pracuje":p.retry>0?"Čeká":"Připraven"}</td><td>{p.failures}</td><td>{Math.ceil(p.retry)} s</td></tr>)}</tbody></table></div>
       {deferred&&<p>Odložené: {deferred.pending} · chyby: {deferred.failed} · vyčerpané pokusy: {deferred.exhausted} <button disabled={job?.active||busy} onClick={async()=>{try{await api('/discovery/deferred-reset','POST');refresh(x=>x+1);}catch(e){say(String(e));}}}>Obnovit pokusy</button> Opakování spustíte ručně v Nástrojích.</p>}
       <CoverageReport revision={revision+(job?.active?1:0)}/>
       <div className="provider-order">
-        <label>Pořadí kandidátů pro <select value={orderKind} onChange={e=>setOrderKind(e.target.value as EntityKind)}>
+        <label>Pořadí kandidátů pro <select disabled={orderBusy} value={orderKind} onChange={e=>setOrderKind(e.target.value as EntityKind)}>
           {Object.entries(entityLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}
         </select></label>
-        <ol>{(orders[orderKind]||[]).map((name,index)=><li key={name}><span>{index+1}. {name}</span>
-          <button type="button" aria-label={"Posunout "+name+" výš"} disabled={index===0} onClick={()=>void moveProvider(index,-1)}>↑</button>
-          <button type="button" aria-label={"Posunout "+name+" níž"} disabled={index===orders[orderKind].length-1} onClick={()=>void moveProvider(index,1)}>↓</button>
+        <ol>{(orders[orderKind]||[]).map((name,index)=><li key={name} draggable={!orderBusy} onDragStart={e=>{e.dataTransfer.setData("text/plain",String(index));e.dataTransfer.effectAllowed="move";}} onDragOver={e=>{if(!orderBusy)e.preventDefault();}} onDrop={e=>{e.preventDefault();const raw=e.dataTransfer.getData("text/plain");const from=Number(raw);if(raw&&Number.isInteger(from)&&from>=0&&from<orders[orderKind].length&&from!==index)void moveProvider(from,index-from);}}><span style={{cursor:"grab"}}>⠿ {index+1}. {name}</span>
+          <button type="button" aria-label={"Posunout "+name+" výš"} disabled={orderBusy||index===0} onClick={()=>void moveProvider(index,-1)}>↑</button>
+          <button type="button" aria-label={"Posunout "+name+" níž"} disabled={orderBusy||index===orders[orderKind].length-1} onClick={()=>void moveProvider(index,1)}>↓</button>
         </li>)}</ol>
         <small>Pořadí ovlivňuje hledání kandidátů. Automatické potvrzení zůstává vyhrazené MusicBrainz.</small>
       </div>
