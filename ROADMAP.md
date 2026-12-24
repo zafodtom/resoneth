@@ -1,6 +1,6 @@
 # Current approved roadmap
 
-**Aktuální rozsah / Current scope** · [0.9.0-alpha.11 · E00–E10](docs/ALPHA11.md) · dev only. Earlier conflicting targets below are historical.
+**Aktuální rozsah / Current scope** · [0.9.0-alpha.12 · E00–E06](docs/ALPHA12.md) · dev only; implementation pending. Earlier conflicting targets are historical.
 
 
 **dev · 0.9.0-alpha.11** · SQLite v6, identity a role, multidisk, encyklopedie, Studio, kontrola, historie, vyhledávání a Player. Po FIX-06/07/22/79 zbývají částečné FIX-14/18/20/42. Další krok je [praktická akceptace](docs/ACCEPTANCE_0.7-0.9.md) na kopii knihovny. / Development candidate, owner validation pending.
