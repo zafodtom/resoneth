@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0-alpha.12 · GUI Refinement & Stabilization · dev
+
+- Queue controls, playlist dialog review, lyrics search and reader cleanup.
+- Dynamic title, favicon, shared random sample icon and player-scoped errors.
+- Compact overview and history, provider priority drag ordering, contextual Studio entry.
+- Browser regression assertions added; CI and owner acceptance pending. SQLite v6 and API v1 unchanged.
+
 ## 0.9.0-alpha.11 · Data & Experience Refinement · dev
 
 - Edice ve společné složce, řízené sloučení CD ve Studiu se zálohou, původ a ochrana změn importovaných polí, sjednocení kontextových tlačítek.
