@@ -608,7 +608,7 @@ def main(root):
             actions=page.locator(".queue-head-actions")
             actions.get_by_role("button",name="100 náhodných skladeb").wait_for()
             assert actions.locator("button").count()==3
-            assert actions.locator("svg text").inner_text()=="100"
+            assert actions.locator("svg text").text_content()=="100"
             seeks=[]
             page.route("**/info/*/track",lambda r:r.fulfill(json={"rows":[
                 {"language":"cs","data":{"translation":"Volný překlad"}},
