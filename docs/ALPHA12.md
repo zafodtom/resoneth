@@ -1,6 +1,6 @@
 # Resoneth 0.9.0-alpha.12 — GUI Refinement & Stabilization
 
-Approved scope, implementation pending. Baseline alpha.11 08a52ca. Dev only; no deployment, merge, tag or release. Trimenor applies. Preserve SQLite v6, API v1, read-only audio, playback, queue, history, ratings, playlists and client compatibility.
+Implementation candidate committed; regression and acceptance pending. Baseline alpha.11 08a52ca. Dev only; no deployment, merge, tag or release. Trimenor applies. Preserve SQLite v6, API v1, read-only audio, playback, queue, history, ratings, playlists and client compatibility.
 
 ## Requirements
 
