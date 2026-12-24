@@ -7,7 +7,7 @@ import {Discovery} from "./Discovery";
 import {Communication} from "./Communication";
 import {System} from "./System";
 import {Article} from "./Article";
-import {Editor,Management} from "./Management";
+import {Management} from "./Management";
 import React,{useCallback,useEffect,useLayoutEffect,useRef,useState} from "react";
 import {api,clock,endpoint,record,type Player,type Queue,type Job,type Track} from "./api";
 import {Genres,title,type Genre} from "./Genres";
@@ -22,6 +22,7 @@ import "./studio.css";
 const sections = {find:"Vyhledávání",tools:"Nástroje",dr:"Dynamický rozsah",home:"Přehled",workspace:"Editor knihovny",artists:"Interpreti",albums:"Alba",releases:"Vydání",tracks:"Skladby",
   genres:"Žánry",selection:"Výběr hudby",history:"Historie",playlists:"Playlisty",jobs:"Indexace",devices:"Zařízení",discovery:"Externí zdroje",manage:"Kontrola knihovny",duplicates:"Duplicity",system:"Systém",communication:"Diagnostika komunikace",statistics:"Statistiky poslechu"};
 type Section=keyof typeof sections;
+type SelectionKind="track"|"artist"|"release"|"person"|"genre"|"playlist";
 type Overview={tracks:number;artists:number;albums:number;releases:number;seconds:number;dr:number;problems:number;
   missing:number;events:number;listened:number;favorites:number;full:boolean;listening:{name:string;reason:string;n:number;seconds:number}[];formats:{codec:string;n:number}[]};
 
@@ -56,7 +57,7 @@ export default function Studio(props:Props){
   const initialSection:Section=({overview:"home",library:"albums",studio:"workspace",tools:"tools",playlists:"playlists",history:"history",system:"system"} as const)[props.area];
   const previous=props.area==="studio"?undefined:memory.get(props.area);
   const [entity,inspect]=useState<Context|undefined>();
-  const [toList,openList]=useState<{ids:string[];kind:"track"|"artist"|"release"}|null>(null);
+  const [toList,openList]=useState<{ids:string[];kind:SelectionKind}|null>(null);
   const close=()=>{inspect(undefined);if(!library)props.onClose();};
   const [loc,setLoc]=useState(previous?.loc??initial(initialSection));
   const [stack,setStack]=useState<Location[]>(previous?.stack??[]);
@@ -210,7 +211,7 @@ export default function Studio(props:Props){
     {recent&&<><b>{states[recent.state]}</b><ScanProgress job={recent}/></>}</div>;
 
   const selectionKind=section==="artists"?"artist":grouped?"release":"track";
-  const addSelection=(ids:string[],kind:"track"|"artist"|"release")=>{
+  const addSelection=(ids:string[],kind:SelectionKind)=>{
     if(!list||!ids.length)return;
     const dest=list;
     void act("playlist.append",async()=>{
@@ -218,12 +219,17 @@ export default function Studio(props:Props){
       const epoch=selectionEpoch.current;
       if(kind==="track")tracks.push(...ids);
       else for(const id of ids){
-        const filter:Record<string,string>=kind==="artist"?{artist:id}:{release:id};
+        const filter:Record<string,string>={[kind]:id};
+        let revision:number|undefined;
         for(let offset=0;;offset+=100){
           const args=new URLSearchParams({view:"tracks",status:"available",sort:"disc",...genreContext,...filter,limit:"100",offset:String(offset)});
-          const page=await api<Page<Row>>("/studio/catalog?"+args);
+          const page=await api<Page<Row>&{revision?:number}>(kind==="playlist"?"/studio/playlists/"+id+"?limit=100&offset="+offset:"/studio/catalog?"+args);
+          if(kind==="playlist"){
+            if(!offset)revision=page.revision;
+            if(revision!==page.revision)throw Error("Zdrojový playlist se změnil.");
+          }
           if(epoch!==selectionEpoch.current)throw Error("Výběr se změnil.");
-          tracks.push(...page.items.map(r=>r.id));
+          tracks.push(...page.items.filter(r=>!r.since).map(r=>r.id));
           if(!page.items.length||offset+page.items.length>=page.total)break;
         }
       }
@@ -312,10 +318,10 @@ export default function Studio(props:Props){
         });
       }} actions={(k,r)=>{
         const id=k==="albums"?r.release!:r.id;
-        if(k==="people")return null;
-        const scope=k==="artists"?"catalog_artist":k==="albums"?"release":k==="tracks"?"selection":k==="genres"?"mapped_genre":"playlist";
+        const kind:SelectionKind=({artists:"artist",albums:"release",tracks:"track",genres:"genre",people:"person",playlists:"playlist"} as const)[k];
+        const scope=({artist:"catalog_artist",release:"release",track:"selection",genre:"mapped_genre",person:"person",playlist:"playlist"} as const)[kind];
         return add(r.name,(op,target)=>enqueue(scope,id,k==="tracks"?{track_ids:[id]}:k==="playlists"?{playlist_revision:r.revision}:{},op,target),false,
-          k==="artists"||k==="albums"||k==="tracks"?()=>openList({ids:[id],kind:k==="artists"?"artist":k==="albums"?"release":"track"}):undefined,true);
+          ()=>openList({ids:[id],kind}),true);
       }}/>}
       {section==="selection"&&<section className="panel studio-panel"><h2>Náhodný výběr</h2><p>Vybere až 100 různých dostupných skladeb z knihovny bez automatického spuštění.</p><div className="s-tools">100 skladeb {add("Náhodný výběr",(operation,target)=>enqueue("random_sample","",{},operation,target))}</div></section>}
       {(section==="system"||section==="statistics")&&<System key={section+refresh} stats={section==="statistics"}/>}
@@ -409,9 +415,8 @@ export default function Studio(props:Props){
         </div>}
       {toList&&<Modal title="Přidat výběr do playlistu" close={()=>openList(null)}>{listSelect}<button disabled={busy||!list||!toList.ids.length} onClick={()=>{const selection=toList;openList(null);addSelection(selection.ids,selection.kind);}}>Přidat výběr</button></Modal>}
       {entity&&<Modal title={entity.name||"Hudební encyklopedie"} close={close}>
-        <Article track={entity.track} initialKind={entity.kind} direct edit={!library}/>
-        {library?<button onClick={()=>props.onEdit(entity.track,entity.kind,entity.row)}>Upravit ve Studiu</button>:
-          (entity.kind==="release"||entity.kind==="track")&&<Editor ids={[entity.track]} edition artworkOnly={entity.kind==="release"} done={()=>{close();update();}}/>}
+        <Article track={entity.track} initialKind={entity.kind} direct reading/>
+        <button onClick={()=>props.onEdit(entity.track,entity.kind,entity.row)}>Upravit ve Studiu</button>
       </Modal>}
       {url&&<Stream<Row> key={url+":"+refresh+":"+grid} url={url} mark={loc.mark} header={!grid?<div className="s-table"><table>{columns}<thead><tr>{bulkTracks&&<th aria-label="Výběr"/>}{!grouped&&!playlist&&<th className="s-track-number">{sortHead("disc","#")}</th>}<th>{sortHead("name",grouped?"Název":"Skladba")}</th>{section!=="artists"&&<th>{sortHead("artist","Interpret")}</th>}<th>{grouped?sortHead("count","Obsah"):history?sortHead("recent","Poslech"):sortHead("album","Album")}</th><th>{sortHead("duration","Délka")}</th>{!grouped&&<th>{playlist?"Pořadí":sortHead("codec","Formát")}</th>}{!grouped&&!playlist&&<th>{sortHead("dr","DR")}</th>}<th>{library?"Fronta":"Detail"}</th></tr></thead></table></div>:undefined} render={data=><>
         {!data.total?<p className="muted">Žádné položky.</p>:grid?<div className="s-tiles">
@@ -457,10 +462,8 @@ export default function Studio(props:Props){
           "Poslech":detail.events+"× · "+duration(detail.listened),"Naposledy":detail.last&&date(detail.last)
         }).map(([k,v])=><React.Fragment key={k}><dt>{k}</dt><dd>{v||"—"}</dd></React.Fragment>)}</dl>
         {message&&<small>{message}</small>}
-        <Article key={"info"+detail.id} track={detail.id} edit={!library}/>
-        {library?<button onClick={()=>props.onEdit(detail.id,"track")}>Upravit ve Studiu</button>:<><Editor key={detail.id} ids={[detail.id]} edition done={()=>{show(null);update();}}/>
-        <details><summary>Aktuální údaje</summary>{detail.raw_tags?<dl>{Object.entries(detail.raw_tags).map(([k,v])=>
-          <React.Fragment key={k}><dt>{k}</dt><dd>{v||"—"}</dd></React.Fragment>)}</dl>:<p>Pro doplnění spusťte úplnou indexaci.</p>}</details></>}
+        <Article key={"info"+detail.id} track={detail.id} reading/>
+        <button onClick={()=>props.onEdit(detail.id,"track")}>Upravit ve Studiu</button>
       </section>}
     </div>
   </div>;

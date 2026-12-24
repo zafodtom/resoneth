@@ -432,7 +432,13 @@ def main(root):
             page.route("**/info/*/release",lambda r:r.fulfill(json={
                 "external_ids":[{"provider":"iTunes","external_id":"123"}],"rows":[]}))
             page.route("**/info/*/release/external",lambda r:r.fulfill(json={
-                "sources":[{"provider":"iTunes","state":"ready","data":{"name":"Edition fixture"}}]}))
+                "sources":[{"provider":"iTunes","state":"ready","data":{"name":"Edition fixture","genres":"Jazz fixture"},
+                            "token":"edition-preview","eligible":["genres"]}]}))
+            selections=[]
+            def save_fields(route):
+                selections.append(route.request.post_data_json)
+                route.fulfill(json={"ok":True})
+            page.route("**/info/*/release/external/select",save_fields)
             center.get_by_role("button",name="Získat údaje",exact=True).click()
             modal=center.get_by_role('dialog',name='Získat údaje')
             modal.get_by_label('Vyhledávací dotaz').wait_for()
@@ -447,6 +453,13 @@ def main(root):
             center.get_by_role("button",name="Získat údaje",exact=True).click()
             buttons=center.get_by_role("button",name="Potvrdit ID",exact=True)
             center.get_by_text("Edition fixture",exact=True).wait_for()
+            genre=modal.get_by_role("button",name="Jazz fixture",exact=True)
+            genre.click()
+            if genre.get_attribute("aria-pressed")!="true":
+                genre.click()
+            modal.get_by_role("button",name="Uložit vybrané údaje (1)",exact=True).click()
+            modal.get_by_text("Uloženo do knihovny. Výběr byl potvrzen.",exact=True).wait_for()
+            assert selections==[dict(token="edition-preview",fields=["genres"],titles=[])]
             modal.locator(".source-list summary").filter(has_text="Discogs").first.click()
             buttons.first.click()
             center.get_by_text("Discogs · Propojeno",exact=True).wait_for()

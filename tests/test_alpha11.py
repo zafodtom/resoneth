@@ -206,6 +206,10 @@ class Refinement(unittest.TestCase):
             self.assertEqual(result[k]['items'][0]['name'],'Příliš')
         person=self.client.get(base+'find?q=petr').json()['people']['items'][0]
         self.assertIn('composer',person['detail'])
+        from core.main import studio_selection
+        from core.models import QueueChange
+        request=QueueChange(scope='person',value=person['id'],revision=0)
+        self.assertEqual(studio_selection(self.store,request),[row['id']])
         self.assertEqual(self.client.get(base+'catalog?role=composer&person='+person['id']).json()['total'],1)
         self.store.execute("INSERT INTO devices VALUES('dev','zone','Test','fixture',0)")
         self.store.execute("INSERT INTO history VALUES('h','dev',?,'entry',1,5,20,15,210,'skip')",(row['id'],))

@@ -456,14 +456,14 @@ export function Workspace({entry,overview,index,revision,update,leave,reviewAt,b
           onDirty={v=>articleDirty.current=v} onSaved={()=>{articleDirty.current=false;say("Uloženo v Core");}}/>
       </>:<>{!current&&<><h2>{roots[root]}</h2><p>{data?.total??"—"} položek</p></>}
         {current&&<><h2>{current.name}</h2><p>{[header?.artist,header?.year,header?.label,header?.catalog_number,header?.genre].filter(Boolean).join(" · ")}</p>
-          {kind==="album"&&track&&current.artist&&<details><summary>Interpret alba · {current.artist}</summary>
-            <button onClick={()=>{if(allow())setPerson({track:"credit-"+track,name:current.artist!});}}>Získat údaje pro interpreta · {current.artist}</button>
-            <Article track={"credit-"+track} direct reading initialKind="artist" reload={articleVersion}/></details>}
           {kind==="artist"&&<p>{[bio.origin,bio.activity,bio.genres,bio.members].filter(Boolean).join(" · ")}</p>}
           <p>{kind==="artist"?"Alba":"Skladby"} · {data?.total??"—"} {current.editions?" · Vydání "+current.editions:""}</p>
           </>}
       </>}
       {!focus&&!picked.length&&current&&current.kind!=="genre"&&track&&<>
+          {kind==="album"&&track&&current.artist&&<details><summary>Interpret alba · {current.artist}</summary>
+            <button onClick={()=>{if(allow())setPerson({track:"credit-"+track,name:current.artist!});}}>Získat údaje pro interpreta · {current.artist}</button>
+            <Article track={"credit-"+track} direct reading initialKind="artist" reload={articleVersion}/></details>}
         {kind==="album"&&activeRelease&&<button onClick={()=>getData(true)}>Vyhledat konkrétní edici</button>}
         <Article track={track} key={current.id} initialKind={current.kind} direct edit manualOnly
           reload={articleVersion} onDirty={v=>articleDirty.current=v} onSaved={()=>{articleDirty.current=false;say("Uloženo v Core");refreshArticle(n=>n+1);}}/>

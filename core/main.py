@@ -49,6 +49,9 @@ def studio_selection(store,body):
             args=[]
             if body.scope=='catalog_artist':
                 clause='(t.artist IN (SELECT value FROM selected_values) OR a.artist IN (SELECT value FROM selected_values))'
+            elif body.scope=='person':
+                clause='t.id IN (SELECT track_id FROM roles WHERE person=?)'
+                args.append(body.value)
             elif body.scope=='release':
                 clause='r.id IN (SELECT value FROM selected_values)'
             else:
@@ -409,7 +412,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
                     raise HTTPException(409,"Cannot move current or completed entries")
             else:
                 ids=body.track_ids
-                if body.scope in ("catalog_artist","release","mapped_genre","playlist","random_sample"):
+                if body.scope in ("catalog_artist","release","mapped_genre","person","playlist","random_sample"):
                     ids=await asyncio.to_thread(studio_selection,store,body)
                 elif body.scope!="selection":
                     where=["t.id NOT IN (SELECT track_id FROM unavailable)"]; args=[]
