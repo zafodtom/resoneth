@@ -20,7 +20,7 @@ from .transfer import handoff
 from .studio import studio_router, full_scan
 from protocol.messages import media_path, MAX_QUEUE, VERSION
 
-APP_VERSION="0.9.0-alpha.10"
+APP_VERSION="0.9.0-alpha.11"
 def studio_selection(store,body):
     """Expand a Studio shortcut using one read snapshot, retaining playlist duplicates."""
     play_list = body.scope=='playlist' and body.operation=='replace' and body.start
@@ -74,7 +74,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
     metadata_manager=configured_manager(store)
     app.include_router(studio_router(store))
     from .management import router as management_router
-    app.include_router(management_router(store))
+    app.include_router(management_router(store,music))
     from .encyclopedia import router as info_router
     app.include_router(info_router(store,music,metadata_manager))
     from .discovery import batch_router, purge_expired_external_values
@@ -222,13 +222,6 @@ def create_app(db_path=None,music_root=None,web_root=None):
             WHERE a.track_id=? AND t.id<>? AND u.track_id IS NULL
             ORDER BY t.artwork IS NULL,t.disc,t.track,t.id LIMIT 2""",(original_id,id))
         for candidate in [row,*siblings]:
-            if candidate["artwork"]:
-                try:
-                    path=media_path(music,candidate["artwork"])
-                    if path.suffix.lower() in (".jpg",".jpeg",".png",".webp"):
-                        return FileResponse(path,headers={"Cache-Control":"private, no-cache"})
-                except (ValueError,OSError):
-                    pass
             try:
                 import mutagen
                 audio=mutagen.File(media_path(music,candidate["path"]))
@@ -236,12 +229,19 @@ def create_app(db_path=None,music_root=None,web_root=None):
                 if not pictures and audio and audio.tags:
                     pictures=[v for k,v in audio.tags.items() if str(k).startswith("APIC")]
                 for pic in pictures:
-                    if pic.mime in ("image/jpeg","image/png","image/webp") and len(pic.data)<=16*1024*1024:
+                    if getattr(pic,"type",3) in (0,3) and pic.mime in ("image/jpeg","image/png","image/webp") and len(pic.data)<=16*1024*1024:
                         return Response(pic.data,media_type=pic.mime,headers={"Cache-Control":"private, no-cache"})
             except ImportError:
-                continue
+                pass
             except (ValueError,OSError,mutagen.MutagenError,AttributeError):
-                continue
+                pass
+            if candidate["artwork"]:
+                try:
+                    path=media_path(music,candidate["artwork"])
+                    if path.suffix.lower() in (".jpg",".jpeg",".png",".webp"):
+                        return FileResponse(path,headers={"Cache-Control":"private, no-cache"})
+                except (ValueError,OSError):
+                    pass
         fallback=store.one("""SELECT value FROM settings JOIN catalog ON key='info-image:release:'||release_id
             WHERE track_id=?""",(original_id,))
         if fallback:

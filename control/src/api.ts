@@ -24,12 +24,12 @@ async function request<T>(path:string,method="GET",body:unknown={}):Promise<T>{
   return response.json();
 }
 export const endpoint=(id:string)=>"/players/"+encodeURIComponent(id);
-export function clock(seconds:number|null|undefined){const n=Math.max(0,Math.floor(seconds??0));return Math.floor(n/60)+":"+String(n%60).padStart(2,"0");}
+export function clock(seconds:number|null|undefined){const n=Math.max(0,Math.floor(seconds??0));return (n>=3600?Math.floor(n/3600)+":"+String(Math.floor(n/60)%60).padStart(2,"0"):Math.floor(n/60))+":"+String(n%60).padStart(2,"0");}
 function id(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");}
 const session=id();
 export function record(action:string,screen:"playback"|"studio",playerId?:string){
   // No network or local identifier until opt-in. Events have fixed action names, no user text.
   if(localStorage.getItem("resoneth.analytics")!=="1")return;
   let client=localStorage.getItem("resoneth.client");if(!client){client=id();localStorage.setItem("resoneth.client",client);}
-  void api("/analytics/events","POST",[{id:id(),timestamp:Date.now()/1000,client_id:client,session_id:session,player_id:playerId??null,action,screen,ui_version:"0.9.0-alpha.10"}]).catch(()=>{});
+  void api("/analytics/events","POST",[{id:id(),timestamp:Date.now()/1000,client_id:client,session_id:session,player_id:playerId??null,action,screen,ui_version:"0.9.0-alpha.11"}]).catch(()=>{});
 }

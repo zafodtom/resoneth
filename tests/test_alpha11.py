@@ -1,0 +1,96 @@
+"""Offline v5 upgrade, catalogue and interaction fixtures."""
+import json
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from core import catalog
+from core.db import Store, SCHEMA, uid
+from core.library import scan
+from core.main import create_app
+
+class Refinement(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root=Path(tmp.name)
+        self.path=self.root/'core.sqlite'
+        self.music=self.root/'music'
+        self.music.mkdir()
+
+    def start(self):
+        app=create_app(self.path,self.music)
+        self.store=app.state.store
+        self.client=TestClient(app,headers={'X-Resoneth':'1'})
+        self.addCleanup(self.client.close)
+
+    def index(self):
+        job=uid()
+        self.store.execute("INSERT INTO jobs(id,state,started) VALUES(?,'running',1)",(job,))
+        def read(f,path):
+            return dict(title='Song '+f.stem,artist='Band',album_artist='Band',album='Record',
+                genre='Pop',disc=0,track=int(f.stem),duration=210,codec='FLAC',discs=2,
+                raw_tags=dict(artist='Band',album='Record',title=f.stem,tracknumber=f.stem,
+                              genre='Pop',composer='Petr',conductor='Petr',date='1999'))
+        scan(self.store,self.music,job,read,full=True)
+        self.assertEqual(self.store.one('SELECT state FROM jobs WHERE id=?',(job,))['state'],'completed')
+
+    def edit(self,ids,**changes):
+        path='/api/v1/manage/edit'
+        body=dict(ids=ids,changes=changes)
+        token=self.client.post(path,json=body).json()['token']
+        self.assertEqual(self.client.post(path,json=dict(body,confirm=token)).status_code,200)
+
+    def test_v5_upgrade_and_blank(self):
+        (self.music/'1.flac').write_bytes(b'test')
+        with sqlite3.connect(self.path) as c:
+            c.row_factory=sqlite3.Row
+            c.executescript(SCHEMA+catalog.V2+catalog.V3+catalog.V4+catalog.V5+'PRAGMA user_version=5;')
+            c.execute("INSERT INTO tracks VALUES('t','1.flac','Title','Band','Record','Band','Jazz',1,1,44,44100,16,2,'FLAC','12','11',NULL,0,1)")
+            catalog.index_track(c,dict(c.execute('SELECT * FROM tracks').fetchone()))
+            c.execute("INSERT INTO sources VALUES('t',NULL,'{}')")
+            c.executemany("INSERT INTO edits VALUES('t',?,?,1)",[('genre',json.dumps('Jazz')),('composer',json.dumps('Composer'))])
+            c.execute("INSERT INTO preferences VALUES('t',1)")
+        with patch('core.catalog.roles',side_effect=RuntimeError):
+            with self.assertRaises(RuntimeError):
+                Store(self.path)
+        with sqlite3.connect(self.path) as c:
+            self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],5)
+            self.assertEqual(c.execute('SELECT count(*) FROM edits').fetchone()[0],2)
+        self.start()
+        self.assertEqual(len(list(self.root.glob('core.sqlite.v5-*.sqlite'))),2)
+        self.index()
+        self.assertEqual(self.store.one('SELECT genre FROM tracks')['genre'],'Jazz')
+        self.assertEqual(self.client.get('/api/v1/studio/tracks/t').json()['composer'],'Composer')
+        self.edit(['t'],genre='',year='',composer='',track='')
+        self.index()
+        self.start()
+        row=self.client.get('/api/v1/studio/tracks/t').json()
+        self.assertEqual([row[k] for k in ('genre','year','composer','track','preference')],['','','',0,1])
+        self.assertEqual(self.store.all("PRAGMA foreign_key_check"),[])
+
+    def test_two_discs_and_editions(self):
+        for year in (1999,2010):
+            for disc,n in [(1,12),(2,6)]:
+                folder=self.music/'Band'/'Record'/f'Band – Record (CD{disc}) ({year}) [FLAC]'
+                folder.mkdir(parents=True)
+                for i in range(1,n+1):
+                    (folder/f'{i}.flac').write_bytes(bytes([disc,i]))
+                if disc==1:
+                    (folder/'Band - Record.jpg').write_bytes(b'fixture')
+        self.start()
+        self.index()
+        ids=self.store.all('SELECT * FROM identities ORDER BY track_id')
+        self.index()
+        self.assertEqual(self.store.all('SELECT * FROM identities ORDER BY track_id'),ids)
+        self.assertEqual(len({x['album_id'] for x in ids}),1)
+        self.assertEqual(len({x['release_id'] for x in ids}),2)
+        for release in {x['release_id'] for x in ids}:
+            discs=self.client.get('/api/v1/studio/discs/'+release).json()
+            self.assertEqual([(d['disc'],d['n'],d['seconds']) for d in discs],[(1,12,2520),(2,6,1260)])
+        self.assertFalse(self.store.one('SELECT 1 FROM tracks WHERE artwork IS NULL'))
+        self.assertEqual(len(self.store.all("SELECT DISTINCT person FROM roles WHERE role IN ('composer','conductor')")),1)

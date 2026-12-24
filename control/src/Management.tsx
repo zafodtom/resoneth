@@ -2,7 +2,7 @@ import {useEffect,useState} from "react";
 import {confirmGenres} from "./confirm";
 import {api} from "./api";
 
-const labels={year:"Rok vydání",title:"Název",artist:"Interpret",album:"Album",album_artist:"Interpret alba",genre:"Žánr",disc:"Disk",track:"Číslo skladby",composer:"Skladatel",lyricist:"Textař",conductor:"Dirigent"};
+const labels={year:"Rok vydání",title:"Název",artist:"Interpret",album:"Album",album_artist:"Interpret alba",genre:"Žánr",disc:"Disk",track:"Číslo skladby",composer:"Skladatel",lyricist:"Textař",conductor:"Dirigent",orchestra:"Orchestr",soloist:"Sólista",producer:"Producent"};
 type Preview={token:string;rows:{id:string;title:string;before:Record<string,string>;after:Record<string,string>;manual:Record<string,number>}[]};
 
 export function Editor({ids,done,edition=false,expanded=false,artworkOnly=false}:{ids:string[];done:()=>void;edition?:boolean;expanded?:boolean;artworkOnly?:boolean}){

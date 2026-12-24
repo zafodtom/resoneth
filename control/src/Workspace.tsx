@@ -38,9 +38,9 @@ function Art({src}:{src?:string}){
   return <span className="ws-art"><Icon name="wave"/>{src&&<img key={src} loading="lazy" src={src} alt="" onError={e=>e.currentTarget.hidden=true}/>}</span>;
 }
 const artwork=(r:Row)=>{const id=r.cover||r.covers?.split(",")[0];return id?"/api/v1/tracks/"+encodeURIComponent(id)+"/artwork":undefined;};
-const fields={year:"Rok vydání",title:"Název",artist:"Interpret",album:"Album",album_artist:"Interpret alba",genre:"Žánr",disc:"Disk",track:"Číslo skladby",composer:"Skladatel",lyricist:"Textař",conductor:"Dirigent"};
+const fields={year:"Rok vydání",title:"Název",artist:"Interpret",album:"Album",album_artist:"Interpret alba",genre:"Žánr",disc:"Disk",track:"Číslo skladby",composer:"Skladatel",lyricist:"Textař",conductor:"Dirigent",orchestra:"Orchestr",soloist:"Sólista",producer:"Producent"};
 type Field=keyof typeof fields;
-type Detail=Track&{composer?:string;lyricist?:string;conductor?:string;size:number;year?:string;issues?:string};
+type Detail=Track&{composer?:string;lyricist?:string;conductor?:string;orchestra?:string;soloist?:string;producer?:string;size:number;year?:string;issues?:string};
 function TrackForm({row,done,dirty}:{row:Detail;done:()=>void;dirty:(v:boolean)=>void}){
   const [changes,change]=useState<Partial<Record<Field,string>>>({});
   const [busy,wait]=useState(false),[error,say]=useState("");
@@ -206,6 +206,7 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
     revision={revision} render={r=><ArtistBranch key={r.id} artist={r} scope={group} path={path} revision={revision} move={move}/>}/>;
   const releaseId=kind==="release"?current?.id:current?.default_release;
   const edition=useRead<Page>(releaseId&&kind==="album"?"/studio/catalog?view=releases&release="+encodeURIComponent(releaseId):"",revision).value?.items[0];
+  const discs=useRead<{disc:number;n:number;seconds:number}[]>(releaseId?"/studio/discs/"+releaseId:"",revision).value;
   const header=edition||current;
   const view=kind==="artist"||kind==="genre"?"albums":kind==="album"||kind==="release"?"tracks":root==="compilations"?"albums":root;
   const tracks=view==="tracks";
@@ -347,6 +348,7 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
       {error&&<p role="alert">{error}</p>}
       {listing?<>{data&&<div className="ws-bar ws-count">
         <span>Celkem {count(data.total)}</span>
+        {tableTracks&&discs&&discs.length>1&&discs.map(d=><span key={d.disc}>{d.disc?"CD "+d.disc:"Bez čísla"} · {d.n} skl. · {clock(d.seconds)}</span>)}
         {tableTracks&&rows.length>0&&<button onClick={()=>{if(!allow())return;rename(false);set({...here,focus:""});pick(rows.map(r=>r.id));}}>Vybrat stránku</button>}
         {tableTracks&&<button disabled={!picked.length} onClick={()=>pick([])}>Zrušit výběr ({picked.length})</button>}
         <button aria-label="Předchozí stránka" disabled={!offset} onClick={()=>filter({offset:offset-limit})}>‹</button>
@@ -366,7 +368,7 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
           <tbody>{rows.map(r=><tr key={r.id} onClick={()=>open(r)} aria-selected={focus===r.id||picked.includes(r.id)}>
             {tableTracks&&<td><input aria-label={"Vybrat "+r.name} type="checkbox" checked={picked.includes(r.id)} onClick={e=>e.stopPropagation()} onChange={e=>{
               if(!allow())return;rename(false);set({...here,focus:""});pick(e.target.checked?[...picked,r.id]:picked.filter(id=>id!==r.id));
-            }}/> {r.track||"—"}</td>}
+            }}/> {r.disc&&r.disc>1?r.disc+".":""}{r.track||"—"}</td>}
             <td><button className="ws-name">{!tableTracks&&view!=="genres"&&<Art src={artwork(r)}/>}{display(r)}</button></td>
             {view!=="genres"&&view!=="artists"&&<td>{r.artist}</td>}
             {view==="albums"&&tab!=="editions"&&<td>{r.year||"—"}</td>}

@@ -317,7 +317,7 @@ def main(root):
             import json
             with app.state.store.connect() as db:
                 row=dict(db.execute("SELECT * FROM tracks WHERE id='987'").fetchone())
-                db.execute("INSERT INTO sources VALUES('987',NULL,?)",(json.dumps({k:row[k] for k in FIELDS}),))
+                db.execute("INSERT INTO sources VALUES('987',NULL)")
                 project(db,row)
             page.get_by_role('link',name='Studio',exact=True).click()
             page.locator('.ws-tree').wait_for()
@@ -358,7 +358,7 @@ def main(root):
             with app.state.store.connect() as db:
                 for source in db.execute("SELECT * FROM tracks WHERE artist='Artist 9' AND id!='987'").fetchall():
                     row=dict(source)
-                    db.execute("INSERT OR IGNORE INTO sources VALUES(?,NULL,?)",(row['id'],json.dumps({k:row[k] for k in FIELDS})))
+                    db.execute("INSERT OR IGNORE INTO sources VALUES(?,NULL)",(row['id'],))
                     project(db,row)
             page.get_by_role('link',name='Studio',exact=True).click()
             workspace=page.locator('.ws')

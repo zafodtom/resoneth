@@ -15,12 +15,12 @@ def copy_db(source, target):
     with closing(sqlite3.connect(source.absolute().as_uri()+'?mode=ro',uri=True)) as src, \
          closing(sqlite3.connect(target)) as dst:
         src.backup(dst,pages=256)
-        if dst.execute('PRAGMA user_version').fetchone()[0]==5:
+        if dst.execute('PRAGMA user_version').fetchone()[0] in (5,6):
             dst.execute('PRAGMA secure_delete=ON')
             dst.execute("UPDATE external_fields SET value=NULL,expires=0 WHERE provider='Discogs' AND (value IS NOT NULL OR field='detail')")
             dst.commit()
         validate(dst)
-        if dst.execute('PRAGMA user_version').fetchone()[0] not in (1,2,3,4,5):
+        if dst.execute('PRAGMA user_version').fetchone()[0] not in (1,2,3,4,5,6):
             raise ValueError('Unsupported schema')
         dst.execute('SELECT id FROM tracks LIMIT 1')
         dst.execute('SELECT id FROM devices LIMIT 1')

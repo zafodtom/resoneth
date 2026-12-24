@@ -290,7 +290,7 @@ class Transfers(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(HTTPException):
             await self.move()
         self.assertEqual(self.store.entries(self.dst),self.old)
-        self.assertEqual(self.store.one("PRAGMA user_version")["user_version"],5)
+        self.assertEqual(self.store.one("PRAGMA user_version")["user_version"],6)
         self.assertTrue(pending(self.store))
         self.store.execute("DROP TRIGGER reject_transfer")
         await self.players.repair_queue(self.b)

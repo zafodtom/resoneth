@@ -105,7 +105,7 @@ def discogs_positions(rows):
     """Only numeric CD positions. Never guess sides, headings or indexes."""
     result=[]
     for item in rows[:500]:
-        match=re.fullmatch(r'(?:(\d{1,3})[-.])?(\d{1,3})',str(item.get('position','')))
+        match=re.fullmatch(r'(?i)(?:(?:CD\s*)?(\d{1,3})[-.])?(\d{1,3})',str(item.get('position','')))
         title=str(item.get('title') or '').strip()
         if not match or not 0<len(title)<=300 or item.get('type_','track')!='track' or item.get('sub_tracks'):
             continue

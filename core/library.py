@@ -5,10 +5,11 @@ import re
 import time
 from pathlib import Path
 from .db import uid
+from .catalog import disc_folder, DISC_MARK
 import json
 from collections import Counter, defaultdict
 from .identity import fingerprint
-from .management import project, FIELDS as EDITABLE
+from .management import project, CREDITS
 from protocol.messages import media_path, relative_path
 
 EXTENSIONS = {".flac",".mp3",".dsf",".dff",".wav",".aiff",".aif",".m4a",".ogg",".opus",".wv",".ape",".aac"}
@@ -27,7 +28,8 @@ def read_tags(file, relative):
         raise ValueError("Unsupported audio")
     tags = audio.tags or {}
     aliases={
-        "composer":("TCOM","©wrt"),"lyricist":("TEXT",),"conductor":("TPE3",),
+         "disctotal":("totaldiscs","TXXX:TOTALDISCS"),"orchestra":("TXXX:ORCHESTRA",),
+        "soloist":("TXXX:SOLOIST",),"producer":("TXXX:PRODUCER",),"composer":("TCOM","©wrt"),"lyricist":("TEXT",),"conductor":("TPE3",),
         "date":("TDRC","TYER","©day"),"compilation":("TCMP","cpil"),
         "label":("LABEL","TPUB","publisher"),"catalognumber":("CATALOGNUMBER","catalogno","TXXX:CATALOGNUMBER"),"media":("MEDIA","TMED"),
         "edition":("TXXX:EDITION","TXXX:Edition"),"title":("TIT2","©nam"),"artist":("TPE1","©ART"),"album":("TALB","©alb"),
@@ -45,7 +47,7 @@ def read_tags(file, relative):
                     value=getattr(value,"text",value)
                     if isinstance(value,list):
                         if isinstance(value[0],tuple):
-                            return str(value[0][0])
+                            return "/".join(map(str,value[0]))
                         return "; ".join(str(x) for x in value)
                     return str(value)
         return default
@@ -53,7 +55,10 @@ def read_tags(file, relative):
     artist = tag("artist",default=parts[0] if len(parts)>2 else "")
     info = audio.info
     raw={k:tag(k) for k in aliases}
-    return dict(raw_tags=raw,title=tag("title",default=file.stem),artist=artist,
+    pictures=getattr(audio,"pictures",[]) or [v for k,v in tags.items() if str(k).startswith("APIC")]
+    embedded=any(getattr(pic,"type",3) in (0,3) and getattr(pic,"mime","") in ("image/jpeg","image/png","image/webp") and len(pic.data)<=16*1024*1024 for pic in pictures)
+    discs=number(tag("disctotal")) or number(tag("discnumber").partition("/")[2])
+    return dict(raw_tags=raw,embedded=embedded,discs=discs,title=tag("title",default=file.stem),artist=artist,
         album=tag("album",default=parts[1] if len(parts)>2 else file.parent.name),
         album_artist=tag("albumartist",default=artist),genre=tag("genre"),
         disc=number(tag("discnumber")),track=number(tag("tracknumber",default=file.stem)),
@@ -91,6 +96,7 @@ def scan(store, root, job_id, read=read_tags, full=False):
     batch=[]
     seen=set()
     cover_cache={}
+    related=defaultdict(list)
     sql = "INSERT INTO tracks("+",".join(FIELDS)+") VALUES ("+",".join("?" for _ in FIELDS)+") ON CONFLICT(id) DO UPDATE SET "+",".join(f"{f}=excluded.{f}" for f in FIELDS[1:])
     class Cancelled(Exception):
         pass
@@ -99,10 +105,27 @@ def scan(store, root, job_id, read=read_tags, full=False):
             c.execute("BEGIN IMMEDIATE")
             if c.execute("SELECT 1 FROM jobs WHERE id=? AND state='cancelling'",(job_id,)).fetchone():
                 raise Cancelled
+            # Resolve locks against the latest committed values inside this batch.
+            for t in batch:
+                locked=[r[0] for r in c.execute('SELECT field FROM edits WHERE track_id=?',(t['id'],))]
+                if locked:
+                    row=c.execute('SELECT t.*,x.year,x.raw_tags FROM tracks t JOIN catalog x ON t.id=x.track_id WHERE t.id=?',(t['id'],)).fetchone()
+                    extra=json.loads(row['raw_tags'] or '{}')
+                    tags=t.get('raw_tags')
+                    for k in locked:
+                        if k in CREDITS:
+                            if tags is None:
+                                t['raw_tags']=tags={}
+                            tags[k]=extra.get(k,'')
+                        else:
+                            t[k]=row[k]
+                            if tags is not None:
+                                field={'album_artist':'albumartist','track':'tracknumber','year':'date'}.get(k,k)
+                                tags[field]=str(row[k] or '')
             c.executemany(sql,(tuple(t.get(f) for f in FIELDS) for t in batch))
             for t in batch:
-                source=json.dumps({k:t[k] for k in EDITABLE})
-                c.execute("INSERT OR REPLACE INTO sources VALUES(?,?,?)",(t['id'],t['digest'],source))
+                c.execute("INSERT OR REPLACE INTO sources VALUES(?,?)",(t['id'],t['digest']))
+                c.execute("INSERT OR REPLACE INTO media_info VALUES(?,?,?)",(t['id'],t.get('discs',0),int(t.get('embedded',False))))
                 project(c,t)
                 if t['path'] not in known:
                     c.execute("DELETE FROM unavailable WHERE track_id=?",(t['id'],))
@@ -130,7 +153,19 @@ def scan(store, root, job_id, read=read_tags, full=False):
             dirs[:] = sorted(d for d in dirs if not d.startswith("."))
             candidates = {n.lower():n for n in names}
             cover = next((candidates[x] for x in COVER_NAMES if x in candidates),None)
+            if not cover:
+                images=[n for n in sorted(names) if Path(n).suffix.lower() in ('.jpg','.jpeg','.png','.webp')
+                        and not re.search(r'back|rear|booklet|tray|inside|inlay|scan|disc\d',n,re.I)]
+                shortlist=[n for n in images if re.search(r'front|cover|folder',n,re.I) or ' - ' in n or ' – ' in n or Path(n).stem.casefold()==Path(directory).name.casefold()]
+                cover=min(shortlist,key=lambda n:('front' not in n.lower(),len(n)),default=None)
             if cover:
+                parent=Path(directory)
+                if parent.name.casefold() in ('covers','artwork'):
+                    related[parent.parent].append(str((parent/cover).relative_to(root)))
+                else:
+                    edition,disc=disc_folder(parent)
+                    if disc:
+                        related[edition].append(str((parent/cover).relative_to(root)))
                 cover_cache[directory]=str((Path(directory)/cover).relative_to(root))
             for name in sorted(names):
                 file=Path(directory)/name
@@ -147,7 +182,12 @@ def scan(store, root, job_id, read=read_tags, full=False):
             rel=str(file.relative_to(root))
             seen.add(rel)
             existing=known.get(rel)
-            artwork=cover_cache.get(str(file.parent)) or cover_cache.get(str(file.parent.parent))
+            folder=file.parent
+            edition,disc=disc_folder(folder)
+            artwork=(cover_cache.get(str(folder)) or
+                     (cover_cache.get(str(folder.parent)) if disc or len(Path(rel).parts)>3 else None) or
+                     next(iter(related[edition]),None) or next(iter(related[folder]),None) or
+                     (next(iter(related[folder.parent]),None) if disc else None))
             try:
                 relative_path(rel)
                 stat=file.stat()
@@ -186,11 +226,17 @@ def scan(store, root, job_id, read=read_tags, full=False):
                 if not existing and complete and digest and old[digest]==current[digest]==1:
                     existing=missing.get(digest)
                 data=read(file,rel)
+                _,disc=disc_folder(file.parent)
+                if disc:
+                    data['disc']=data.get('disc') or disc
+                    data['album']=' '.join(DISC_MARK.sub(' ',data['album']).strip(' -_.').split()) or data['album']
+                data['scanning']=True
                 latest=file.stat()
                 if (latest.st_size,latest.st_mtime_ns)!=(stat.st_size,stat.st_mtime_ns):
                     raise ValueError('File changed during scan')
                 if existing and existing['path']!=rel:
                     moved.add(existing['path'])
+                    data['moved']=True
                 data.update(id=existing["id"] if existing else uid(),path=rel,digest=digest,
                     artwork=artwork,size=stat.st_size,mtime_ns=stat.st_mtime_ns)
                 batch.append(data)

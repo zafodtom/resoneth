@@ -279,8 +279,8 @@ def router(store,music,manager=None):
                     (track_id,entity)).fetchone()
                 if not row or (row[0],row[1] or 1,row[2],row[3])!=(pair['before'],pair['disc'],pair['track'],pair['edited']):
                     raise HTTPException(409,'Skladba se změnila. Obnovte náhled.')
-                c.execute("INSERT OR REPLACE INTO edits VALUES(?, 'title', ?, ?)",
-                          (track_id,json.dumps(pair['after']),time.time()))
+                c.execute("INSERT OR REPLACE INTO edits VALUES(?, 'title', ?)",
+                          (track_id,time.time()))
                 c.execute("UPDATE tracks SET title=? WHERE id=?",(pair['after'],track_id))
                 c.execute("""INSERT OR REPLACE INTO selected_facts VALUES('track',?,'Discogs',?,'name',?,?)""",
                           (track_id,link,pair['after'],time.time()))

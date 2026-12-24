@@ -116,7 +116,7 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(snapshot(c),before)
         self.assertEqual(search(s,'title',0,1)['items'][0]['id'],'t')
         self.assertEqual(s.queue('dev')['revision'],42)
-        self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],5)
+        self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],6)
         Store(self.path)
         copies = list(self.root.glob('core.sqlite.v1-*.sqlite'))
         self.assertEqual(len(copies),2)
@@ -128,7 +128,7 @@ class StudioTests(unittest.TestCase):
 
     def test_incompatible_db(self):
         c = self.legacy()
-        c.execute('PRAGMA user_version=6')
+        c.execute('PRAGMA user_version=7')
         with self.assertRaises(RuntimeError):
             Store(self.path)
 
@@ -536,7 +536,7 @@ class StudioTests(unittest.TestCase):
 
     def test_cancel_before_first_batch_commit(self):
         client=self.app()
-        self.assertEqual(client.get('/api/v1/health').json()['schema'],5)
+        self.assertEqual(client.get('/api/v1/health').json()['schema'],6)
         for i in range(10):
             (self.music/f'{i}.flac').touch()
         job=uid()
@@ -575,6 +575,7 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(self.store.queue('dev')['items'][0]['path'],'moved.flac')
         for table in ('history','playlist_items','preferences','queue_entries'):
             self.assertEqual(self.store.one('SELECT track_id FROM '+table)['track_id'],'t')
+        self.enterContext(patch('core.library.read_tags',return_value={'title':'Píseň'}))
         body['changes']={'title':None}
         preview=client.post(url,json=body).json()
         self.assertEqual(client.post(url,json=dict(body,confirm=preview['token'])).status_code,200)
@@ -790,6 +791,7 @@ class StudioTests(unittest.TestCase):
         path='/api/v1/info/'+row['track_id']+'/'
         for kind in ('album','artist','release'):
             self.assertEqual(client.put(path+kind,json={'data':{'notes':kind}}).status_code,200)
+        self.enterContext(patch('core.library.read_tags',side_effect=tags))
         for changes in ({'artist':'New band','album_artist':'New band','album':'Remastered'},
                         {'artist':None,'album_artist':None,'album':None}):
             body={'ids':[row['track_id']],'changes':changes}

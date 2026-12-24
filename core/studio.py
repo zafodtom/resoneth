@@ -235,13 +235,16 @@ def studio_router(store):
         where = ' WHERE '+' AND '.join(conditions) if conditions else ''
         base = ' FROM '+source+where
         if view=='artists':
-            sql = """WITH selected AS (SELECT t.id,t.artist,a.artist album_credit,t.duration,a.id aid,t.artwork,u.since"""+base+"""),
+            sql = """WITH selected AS (SELECT t.id,t.artist,a.artist album_credit,t.duration,a.id aid,
+                CASE WHEN t.artwork IS NOT NULL OR EXISTS(SELECT 1 FROM media_info WHERE track_id=t.id AND embedded)
+                     OR EXISTS(SELECT 1 FROM settings WHERE key IN ('cover:'||r.id,'info-image:release:'||r.id))
+                     OR EXISTS(SELECT 1 FROM illustrations WHERE release_id=r.id) THEN 1 END artwork,u.since"""+base+"""),
                 credits AS (SELECT id,artist,duration,aid,artwork,since FROM selected UNION
                     SELECT id,album_credit,duration,aid,artwork,since FROM selected),
-                by_album AS (SELECT artist,aid,count(*) n,sum(duration) duration,
+                by_album AS (SELECT artist,aid,count(*) n,sum(duration) duration,max(artwork) FILTER(WHERE since IS NULL) real_cover,
                     coalesce(min(id) FILTER (WHERE since IS NULL AND artwork IS NOT NULL),
                              min(id) FILTER (WHERE since IS NULL)) cover FROM credits GROUP BY artist,aid),
-                ranked AS (SELECT *,row_number() OVER (PARTITION BY artist ORDER BY cover IS NULL,aid) rank
+                ranked AS (SELECT *,row_number() OVER (PARTITION BY artist ORDER BY real_cover IS NULL,cover IS NULL,aid) rank
                     FROM by_album)
                 SELECT artist id,artist name,artist,sum(n) n,sum(duration) duration,
                     group_concat(cover) FILTER (WHERE rank<=4) covers
@@ -296,6 +299,12 @@ def studio_router(store):
             rows = c.execute('SELECT * FROM ('+sql+') ORDER BY '+by+','+tie+' LIMIT ? OFFSET ?',(*args,limit,offset))
             return {'total':total,'items':[dict(row) for row in rows]}
 
+    @router.get('/discs/{release}')
+    def discs(release:str):
+        return store.all('''SELECT t.disc,count(*) n,sum(t.duration) seconds,max(m.discs) expected
+            FROM tracks t JOIN catalog c ON t.id=c.track_id LEFT JOIN media_info m ON m.track_id=t.id
+            WHERE c.release_id=? GROUP BY t.disc ORDER BY t.disc''',(release,))
+
     @router.get('/tracks/{id}')
     def detail(id:str):
         row = store.one("""SELECT t.*,c.raw_tags,c.issues,c.release_id,r.album_id,c.year,c.edition,
@@ -306,8 +315,8 @@ def studio_router(store):
             raise HTTPException(404,'Neznámá skladba')
         row['raw_tags'] = json.loads(row['raw_tags'] or 'null')
         row.update({k:(row['raw_tags'] or {}).get(k,'') for k in CREDITS})
-        row.update({r['field']:json.loads(r['value']) for r in store.all(
-            'SELECT field,value FROM edits WHERE track_id=?',(id,)) if r['field'] in CREDITS})
+        row['raw_tags']=dict(row['raw_tags'] or {},**{k:row[k] for k in ('title','artist','album','album_artist','genre','disc','track','year')})
+        row['roles']=store.all('SELECT role,person,name FROM roles JOIN contributors ON person=id WHERE track_id=? ORDER BY role,position',(id,))
         row['genres'] = store.all('SELECT main,sub FROM genre_map JOIN track_genres USING(alias) WHERE track_id=?',(id,))
         row.update(store.one('SELECT count(*) events,max(ended) last,sum(elapsed) listened FROM history WHERE track_id=?',(id,)))
         return row

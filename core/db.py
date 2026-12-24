@@ -78,7 +78,7 @@ class Store:
         with self.connect(create=True) as c:
             c.execute("PRAGMA journal_mode=WAL")
             version = c.execute("PRAGMA user_version").fetchone()[0]
-            if version > 5:
+            if version > 6:
                 raise RuntimeError("Database is newer than this Core")
             migrate(c, self.path, SCHEMA, version)
             from .overview import install
@@ -88,6 +88,7 @@ class Store:
                 kind TEXT NOT NULL, entity TEXT NOT NULL, provider TEXT NOT NULL,
                 external_id TEXT NOT NULL, field TEXT NOT NULL, value TEXT NOT NULL,
                 updated REAL NOT NULL, PRIMARY KEY(kind,entity,provider,field))""")
+            c.execute("CREATE INDEX IF NOT EXISTS selected_entity ON selected_facts(entity)")
             c.execute("DELETE FROM articles WHERE source='pending'")
             c.execute("UPDATE jobs SET state='interrupted',ended=? WHERE state IN ('running','cancelling')", (time.time(),))
 

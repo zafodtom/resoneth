@@ -19,7 +19,7 @@ class ExternalMigrationTests(unittest.TestCase):
                           ('album','local','manual','cs',2,json.dumps({'text':'note'})))
                 c.execute('INSERT INTO settings VALUES(?,?)',('example','preserved'))
             store = Store(path)
-            self.assertEqual(store.one('PRAGMA user_version')['user_version'],5)
+            self.assertEqual(store.one('PRAGMA user_version')['user_version'],6)
             self.assertEqual(store.one('SELECT count(*) AS n FROM articles')['n'],2)
             self.assertEqual(store.one('SELECT * FROM external_links')['external_id'],mbid)
             self.assertEqual(store.one('SELECT * FROM external_links')['state'],'legacy')

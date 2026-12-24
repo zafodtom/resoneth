@@ -83,8 +83,24 @@ def index_track(c, t):
     raw = t.get('raw_tags')
     tags = raw or {}
     folder = PurePosixPath(t['path']).parent
-    if re.fullmatch(r'(cd|disc|disk)[ _.-]*\d+', folder.name, re.I):
-        folder = folder.parent
+    folder, _ = disc_folder(folder)
+    if t.get('scanning') or t.get('release_id'):
+        # Never strand an annotated edition when folder inference changes.
+        previous=c.execute("""SELECT r.folder,a.artist,a.title FROM catalog x JOIN releases r ON r.id=x.release_id
+            JOIN albums a ON a.id=r.album_id WHERE x.track_id=? AND (
+              EXISTS(SELECT 1 FROM articles WHERE entity IN (r.id,a.id)) OR
+              EXISTS(SELECT 1 FROM selected_facts WHERE entity IN (r.id,a.id)) OR
+              EXISTS(SELECT 1 FROM external_links WHERE entity IN (r.id,a.id)) OR
+              EXISTS(SELECT 1 FROM choices WHERE release_id=r.id) OR
+              EXISTS(SELECT 1 FROM illustrations WHERE release_id=r.id) OR
+              EXISTS(SELECT 1 FROM settings WHERE key IN ('cover:'||r.id,'info-image:release:'||r.id)))""",(t['id'],)).fetchone()
+        if previous:
+            if not t.get('moved'):
+                folder=previous[0]
+            if t.get('scanning') and (t['album_artist'],t['album'])!=(previous[1],previous[2]):
+                # An annotated album must remain addressable until explicitly retagged.
+                t.update(album_artist=previous[1],album=previous[2])
+                c.execute("UPDATE tracks SET album_artist=?,album=? WHERE id=?",(previous[1],previous[2],t['id']))
     artist = t['album_artist'].strip()
     compilation = key(tags.get('compilation','')) in ('1','true','yes') or key(artist) in ('various','various artists','va')
     if compilation and not tags.get('albumartist') and raw is not None:
@@ -105,7 +121,7 @@ def index_track(c, t):
     issues = [name for name in ('title','artist','album','genre') if not (raw if raw is not None else t).get(name,'').strip()]
     if not t['track'] or (raw is not None and not tags.get('tracknumber')):
         issues.append('track')
-    if not t.get('duration'):
+    if (t.get('duration') or 0)<=0:
         issues.append('duration')
     for field in ('dr','album_dr'):
         if t.get(field) and not re.fullmatch(r'(?:DR\s*)?\d{1,2}(?:[.,]\d+)?', t[field].strip(),re.I):
@@ -113,7 +129,7 @@ def index_track(c, t):
     c.execute("""INSERT INTO catalog VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(track_id) DO UPDATE SET
         release_id=excluded.release_id,raw_tags=excluded.raw_tags,issues=excluded.issues,
         year=excluded.year,edition=excluded.edition,compilation=excluded.compilation,soundtrack=excluded.soundtrack""",
-        (t['id'],release,json.dumps(raw,ensure_ascii=False) if raw is not None else None,','.join(issues),
+        (t['id'],release,extra_tags(tags),','.join(issues),
          tags.get('date'),tags.get('edition'),compilation,soundtrack))
     c.execute('DELETE FROM track_genres WHERE track_id=?',(t['id'],))
     for genre in t['genre'].split(';'):
@@ -127,9 +143,9 @@ def validate(c):
         raise RuntimeError('SQLite consistency check failed')
 
 def migrate(c, path, schema, version):
-    if version == 5:
+    if version == 6:
         return
-    if version in (1,2,3,4):
+    if version in (1,2,3,4,5):
         validate(c)
         # Unique, exclusive destination. SQLite backup includes committed WAL data.
         backup = path.with_name(path.name+f'.v{version}-'+uuid.uuid4().hex+'.sqlite')
@@ -143,7 +159,7 @@ def migrate(c, path, schema, version):
     elif c.execute("SELECT 1 FROM sqlite_master WHERE type='table'").fetchone():
         raise RuntimeError('Unversioned nonempty database')
     # executescript implicitly commits any open transaction. Start the entire upgrade here.
-    c.executescript('BEGIN IMMEDIATE;\n'+(schema if version==0 else '')+(V2 if version<2 else '')+(V3 if version<3 else '')+(V4 if version<4 else '')+V5)
+    c.executescript('BEGIN IMMEDIATE;\n'+(schema if version==0 else '')+(V2 if version<2 else '')+(V3 if version<3 else '')+(V4 if version<4 else '')+(V5 if version<5 else '')+V6)
     if version<2:
         for row in c.execute('SELECT * FROM tracks'):
             index_track(c,dict(row))
@@ -152,5 +168,69 @@ def migrate(c, path, schema, version):
             if sub or key(main)!=alias:
                 c.execute('UPDATE genre_map SET assigned=1 WHERE alias=?',(alias,))
                 c.executemany('INSERT OR IGNORE INTO genre_tree VALUES(?,?)',[(main,''),(main,sub)])
-    c.execute('PRAGMA user_version=5')
+    # Resolve the current projection once, before retiring v5 source snapshots.
+    for row in c.execute('SELECT t.*,x.raw_tags,x.year FROM tracks t JOIN catalog x ON x.track_id=t.id').fetchall():
+        t=dict(row)
+        tags=json.loads(t['raw_tags'] or '{}') or {}
+        for field,value in c.execute('SELECT field,value FROM edits WHERE track_id=?',(t['id'],)):
+            if field in CREDITS:
+                tags[field]=json.loads(value)
+        c.execute('UPDATE catalog SET raw_tags=? WHERE track_id=?',(extra_tags(tags),t['id']))
+        roles(c,t,tags)
+    c.execute('ALTER TABLE sources DROP COLUMN original')
+    c.execute('ALTER TABLE edits DROP COLUMN value')
+    c.execute('PRAGMA user_version=6')
     validate(c)
+
+
+V6 = """
+CREATE TABLE contributors(id TEXT PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE aliases(person TEXT REFERENCES contributors(id), name TEXT NOT NULL, PRIMARY KEY(person,name));
+CREATE TABLE roles(track_id TEXT REFERENCES tracks(id), role TEXT NOT NULL,
+ person TEXT REFERENCES contributors(id), position INTEGER NOT NULL, PRIMARY KEY(track_id,role,position));
+CREATE INDEX role_people ON roles(person,role,track_id);
+CREATE TABLE media_info(track_id TEXT PRIMARY KEY REFERENCES tracks(id), discs INTEGER, embedded INTEGER);
+CREATE TABLE duplicate_reviews(digest TEXT PRIMARY KEY, membership TEXT NOT NULL, updated REAL NOT NULL);
+CREATE INDEX article_entity ON articles(entity);
+CREATE INDEX linked_entity ON external_links(entity);
+CREATE INDEX track_identity ON identities(artist_id);
+CREATE INDEX album_identity ON identities(album_id);
+CREATE INDEX release_identity ON identities(release_id);
+"""
+CREDITS = ('composer','lyricist','conductor','orchestra','soloist','producer')
+
+
+def extra_tags(tags):
+    # Only supplemental fields have storage here. Core values live in tracks/catalog.
+    shared={'artist','album','albumartist','genre','title','tracknumber','discnumber',
+            'date','edition','DYNAMIC RANGE','ALBUM DYNAMIC RANGE','disctotal','totaldiscs'}
+    return json.dumps({k:v for k,v in tags.items() if k not in shared and v},ensure_ascii=False)
+
+
+def roles(c,t,tags):
+    c.execute('DELETE FROM roles WHERE track_id=?',(t['id'],))
+    for role in ('artist','album_artist',*CREDITS):
+        label=t.get(role) if role in ('artist','album_artist') else tags.get(role)
+        for pos,person in enumerate((label or '').split(';')):
+            person=person.strip()
+            if not person:
+                continue
+            name=key(person)
+            known=c.execute('SELECT artist_id FROM artist_names WHERE name=?',(name,)).fetchone()
+            ident=known[0] if known else identity('artist',name)
+            c.execute('INSERT OR IGNORE INTO artist_names VALUES(?,?)',(name,ident))
+            c.execute('INSERT INTO contributors VALUES(?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name WHERE name<>excluded.name',(ident,person))
+            c.execute('INSERT OR IGNORE INTO aliases VALUES(?,?)',(ident,person))
+            c.execute('INSERT INTO roles VALUES(?,?,?,?)',(t['id'],role,ident,pos))
+
+
+DISC_MARK = re.compile(r'(?<!\w)[(\[]?\s*(?:cd|disc|disk)\s*[-_. ]?(\d{1,3})(?:\s*(?:of|/)\s*\d+)?\s*[)\]]?(?!\w)',re.I)
+
+
+def disc_folder(folder):
+    match=DISC_MARK.search(folder.name)
+    if not match:
+        return folder,0
+    rest=' '.join(DISC_MARK.sub(' ',folder.name).strip(' -_.').split())
+    # Keep year, mastering and format in the edition key.
+    return (folder.parent/rest if rest else folder.parent),int(match[1])
