@@ -51,15 +51,13 @@ export function LyricsPanel({track,elapsed,received,playing,duration,seek}:Props
       {translation&&<select aria-label="Zobrazení textu" value={mode} onChange={e=>choose(e.target.value)}>
         <option value="original">Originál</option><option value="cs">Čeština</option><option value="both">Obojí</option></select>}
       {!!(lines.length||cz.length)&&<button aria-pressed={follow} onClick={()=>resume(!follow)}>{follow?"Pozastavit sledování":"Zpět na aktuální řádek"}</button>}
-      {!text&&data&&<><details><summary aria-label="Informace o LRCLIB">ⓘ LRCLIB</summary>
-        Core odešle název skladby, interpreta, album a délku. Text zůstane jen v této záložce.</details>
-        <button disabled={busy} onClick={async()=>{
+      {!text&&data&&<button title="LRCLIB: odešle název skladby, interpreta, album a délku. Text zůstane v této záložce." disabled={busy} onClick={async()=>{
           wait(true);say("");
           try{
             const r=await api<{text?:string;instrumental?:boolean}>(url+"/lyrics","POST");
             show(r.text||"");say(r.instrumental?"Instrumentální skladba.":r.text?"":"Text nenalezen.");
           }catch(e){say(String(e));}finally{wait(false);}
-        }}>Vyhledat text v LRCLIB</button></>}
+        }}>Vyhledat text</button>}
     </div>
     {error&&<p role="status">{error}</p>}
     <div className="rows lyrics-scroll" ref={box} tabIndex={0} onWheel={()=>resume(false)} onTouchMove={()=>resume(false)}
