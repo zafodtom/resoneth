@@ -275,3 +275,7 @@ python -m core.backup restore /data/before-alpha10 /data/check-alpha10
 
 ### Vývojové testy / development evidence
 Local alpha.10 run: Python unittest 185 passed, Node 9 passed, tsc and Vite production build successful. Local browser wrapper missing Chromium binary. GitHub Checks runs the browser separately. CI includes additional concurrent Touch splash tests absent from the local baseline. Local synthetic 22,500-track projection build 33.75 ms, 1,000 in-process reads 0.45 ms in one run. Not HTTP latency, a NAS measurement or a performance guarantee. Temporary test databases only. Real provider behavior and hardware have not been tested.
+
+## Alpha.10 · praktická akceptace vlastníka / owner smoke test
+
+22 OK, 4 SKIP. Základní kontrola s výhradami. Přehled 3/3, GUI 3/3, Player 3/3, knihovna 3/3, Studio 4/4. Externí služby 3 OK a neověřené opakované stahování. Metadata 1 OK (žánry), přeskočena úplná editace a porovnání s Discogs. Systém 2 OK (snapshoty, Osiris a Sokar), Windows přeskočen. Obecný úspěch importu nevylučuje chybu výběru iTunes. Další výhrady zahrnují mozaiky, odsazení a vymazání hodnoty. Viz [alpha.11](ALPHA11.md). Hardware and untested cases require separate follow-up.

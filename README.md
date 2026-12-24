@@ -1,5 +1,8 @@
 # Resoneth — Open High Fidelity
 
+**Aktuální rozsah / Current scope** · [0.9.0-alpha.11 · E00–E10](docs/ALPHA11.md) · dev only. Earlier conflicting targets below are historical.
+
+
 Personal-first, local-first high-fidelity music system. Architecture approved 2026-12-19; Audio Foundation manual baseline verified; installer re-run verified on reference player. No dependency on Volumio. Public source is a convenience, not a commitment to support third parties.
 
 Česky: vlastní lehký hudební systém pro NAS, Raspberry Pi a Windows. Prioritou je kvalita zvuku, stabilita a jednoduché používání.

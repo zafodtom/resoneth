@@ -1,4 +1,7 @@
 # Approved development batch 0.7.0–0.9.0 / Schválený plán
+
+**Aktuální rozsah / Current scope** · [0.9.0-alpha.11 · E00–E10](ALPHA11.md) · dev only. Earlier conflicting targets below are historical.
+
 Owner approval 2026-12-22. This document supersedes conflicting older roadmap priorities, not historical acceptance records.
 Baseline: 0.6.0 commit 9c0792689f76404250cf8c868d33d8ec18502749; dev and main CI passed (Checks 180/181, Windows 16/17). Owner reports release published; publication and actual update notification not independently verified here. See ACCEPTANCE_0.6.md and WINDOWS.md. Do not mark deferred tests passed.
 

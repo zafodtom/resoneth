@@ -217,3 +217,14 @@ Owner approved terminal v3 (original large glyph, SOKAR/RESONETH, animated indet
 
 ## Sokar LCD ghosting investigation — 2026-12-24
 ST-22–26 experimental scene isolation, hidden clock updates and forced repaint reverted at owner's request; physical tests did not resolve ghosting despite passing CI 51459529022 and 51460651939. Temporary renderer and clock relocation tests did not eliminate the original imprint; restore clock/date upper left. Direct RGB565 framebuffer test (800×480, 1600-byte stride), with Cog and terminal splash stopped, showed visible artifacts and owner reported residual rectangle corner after 120 seconds of geometric shapes followed by uniform gray. DSI mode 800×480 at 60.03 Hz, 30 MHz, no reported undervoltage/throttling. Suspect LCD retention/panel electronics or display driving compatibility; exact cause unconfirmed, Volumio comparison not performed. No boot, audio, input or Core changes. Close application workaround investigation; preserve approved Touch and splash functionality. Physical rollback acceptance pending.
+
+## 2026-12-24 · Alpha.11 · [schválené cíle / approved](docs/ALPHA11.md)
+
+- A11-D1 Jediná aktuální hodnota, výslovné vymazání je změna. Ochrana při opakovaném čtení souborů nahrazuje vrstvení hodnot.
+- A11-D2 Interpret na obalu určuje zařazení. Skladatel a další role zůstávají vyhledatelné i samostatně.
+- A11-D3 Identita osoby sdílí biografii. Zápis ke spojenému objektu vyžaduje výslovnou volbu kvůli riziku záměny.
+- A11-D4 Disk je část vydání. Nejednoznačné sloučení se nesmí provést na úkor uložených dat.
+- A11-D5 Studio soustředí editaci. Kontrola musí zachovat souvislost opravy s nálezem.
+- A11-D6 Uznání duplicity patří ke konkrétní skupině. Změna vyžaduje nové posouzení.
+- A11-D7 Hodnocení náleží skladbě a vytváří živé seznamy. Hledání nevyžaduje předem znát druh výsledku.
+- A11-D8 Preserve audio, read-only media, protocol v1 and user data. Future clean installation does not authorize resetting a live database.
