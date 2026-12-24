@@ -14,7 +14,7 @@ export const labels:Record<string,string>={styles:"Styly",line_map:"Řádky orig
 type Data=Record<string,string>;
 type Hit={mbid:string;name:string;detail:string;credit?:string;year?:string;count?:number;alternative?:boolean};
 type ExternalSource={provider:string;external_id:string;state:string;url?:string;retry?:number;data?:Record<string,string>};
-type Result={selected_fields?:{provider:string;external_id:string;field:string;value:string;updated:number}[];provenance?:Record<string,{url:string;source:string;license:string;fetched:number}>;musicbrainz?:boolean;cached_fields?:{provider:string;field:string;value:string;updated:number;expires:number}[];external_ids?:{provider:string;external_id:string;state:string}[];local?:{disc:number;track:number;title:string;year:string;album:string;album_artist:string}[];candidates:Hit[];credit?:{source:string;author?:string;license:string;link?:string;updated:number};automatic:boolean;rows:{language:string;updated:number;source:string;data:Data}[];lyrics?:{text:string;source:string}};
+type Result={stamp?:string;selected_fields?:{provider:string;external_id:string;field:string;value:string;updated:number}[];provenance?:Record<string,{url:string;source:string;license:string;fetched:number}>;musicbrainz?:boolean;cached_fields?:{provider:string;field:string;value:string;updated:number;expires:number}[];external_ids?:{provider:string;external_id:string;state:string}[];local?:{disc:number;track:number;title:string;year:string;album:string;album_artist:string}[];candidates:Hit[];credit?:{source:string;author?:string;license:string;link?:string;updated:number};automatic:boolean;rows:{language:string;updated:number;source:string;data:Data}[];lyrics?:{text:string;source:string}};
 type Props={reading?:boolean;notesOnly?:boolean;manualOnly?:boolean;onSaved?:()=>void;onDirty?:(v:boolean)=>void;track:string;elapsed?:number;edit?:boolean;initialKind?:Kind;direct?:boolean;onMatched?:()=>void;reload?:number};
 export function Article(props:Props){
   const [kind,select]=useState<Kind>(props.initialKind||"track"),[open,toggle]=useState(false);
@@ -30,8 +30,16 @@ function Page({reading,notesOnly,track,elapsed,edit,kind,onMatched,reload,manual
   const url="/info/"+track+"/"+kind;
   const [result,set]=useState<Result>(),[msg,say]=useState(""),[lang,language]=useState("cs"),[data,draft]=useState<Data>({});
   const [mbid,id]=useState(""),[choice,preview]=useState<{data:Data;confirm:number}>(),[busy,wait]=useState(false);
-  const local=(r?:Result,l=lang)=>r?.rows.find(x=>x.language===l&&x.source==="manual");
-  useEffect(()=>{let active=true;api<Result>(url).then(r=>{if(active){set(r);list(r.candidates||[]);draft(local(r)?.data||{});}}).catch(e=>say(e instanceof Error?e.message:String(e)));return ()=>{active=false;};},[url,reload]);
+  const local=(r?:Result,l=lang)=>{
+    const row=r?.rows.find(x=>x.language===l&&x.source==="manual");
+    const data:Data={};
+    if(l==="und")for(const item of r?.selected_fields||[])data[item.field]=item.value;
+    for(const source of [...(r?.rows||[])].reverse())if(source.language===l)
+      for(const [k,v] of Object.entries(source.data))if(typeof v==="string")data[k]=v;
+    return {data,updated:row?.updated||0};
+  };
+  useEffect(()=>{let active=true;api<Result>(url).then(r=>{if(active){set(r);list(r.candidates||[]);const preferred=notesOnly?"cs":r.rows.find(x=>x.language==="cs")?.language||r.rows.find(x=>x.language!=="und")?.language||(r.selected_fields?.length||r.rows.length?"und":"cs");
+      language(preferred);draft(local(r,preferred).data);}}).catch(e=>say(e instanceof Error?e.message:String(e)));return ()=>{active=false;};},[url,reload]);
   const [variant,selectVariant]=useState("");
   const variants=[...new Set(result?.rows.map(r=>r.language).filter(l=>l!=="und"))];
   const merged=Object.assign({},...(result?.rows||[]).filter(r=>!variant||r.language==="und"||r.language===variant).reverse().map(r=>r.data)) as Data;
@@ -79,7 +87,14 @@ function Page({reading,notesOnly,track,elapsed,edit,kind,onMatched,reload,manual
         const r=await api<{data:Data;confirm:number}>(url+"/match","POST",{mbid:selected,confirm:selected===mbid?choice?.confirm||0:0});
         if(!choice||selected!==mbid){id(selected);preview(r);return;}
         preview(undefined);list([]);setExternal([]);
-      }else await api(url,"PUT",{language:lang,data,revision:local(result)?.updated||0});
+      }else {
+        const previous=local(result);
+        const changes=Object.fromEntries(Object.entries(data).filter(([k,v])=>previous.data[k]!==v));
+        if("line_map" in changes||"translation" in changes){
+          changes.line_map=data.line_map||"";changes.translation=data.translation||"";
+        }
+        await api(url,"PUT",{language:lang,data:result?.stamp?changes:data,revision:previous.updated,stamp:result?.stamp});
+      }
       set(await api<Result>(url));say("Uloženo");if(match)onMatched?.();else{onDirty?.(false);onSaved?.();}
     }catch(e){say(e instanceof Error?e.message:String(e));preview(undefined);}finally{wait(false);}
   }
@@ -96,8 +111,8 @@ function Page({reading,notesOnly,track,elapsed,edit,kind,onMatched,reload,manual
   };
   const manualForm=edit&&result&&<section className="manual-fields">
       <select aria-label="Jazyk" value={lang} disabled={busy} onChange={async e=>{const code=e.target.value;if(onDirty&&JSON.stringify(data)!==JSON.stringify(local(result)?.data||{})&&!await confirmAction("Zahodit neuložené údaje?"))return;onDirty?.(false);language(code);draft(local(result,code)?.data||{});}}>
-        {[...new Set(["cs","en","de","fr","es","it","pl","sk","ja",...variants])].map(l=><option key={l} value={l}>{l==="cs"?"Čeština":l==="en"?"English":l}</option>)}</select>
-      {(notesOnly?["notes"]:[...fields[kind],"external","notes"]).filter(k=>!["translation","line_map"].includes(k)||lang==="cs").map(k=><label key={k} style={{display:"block"}}>{labels[k]}
+        {[...new Set(["cs","und","en","de","fr","es","it","pl","sk","ja",...variants])].map(l=><option key={l} value={l}>{l==="und"?"Bez určení jazyka":l==="cs"?"Čeština":l==="en"?"English":l}</option>)}</select>
+      {(notesOnly?["notes"]:[...fields[kind],...["name","realname","genres","styles","listing"].filter(k=>k in data&&!fields[kind].includes(k)),"external","notes"]).filter(k=>!["translation","line_map"].includes(k)||lang==="cs").map(k=><label key={k} style={{display:"block"}}>{labels[k]}
         <textarea disabled={busy} style={{width:"100%"}} value={data[k]||""} onChange={e=>{draft({...data,[k]:e.target.value});onDirty?.(true);}}/></label>)}
       <button disabled={busy} onClick={()=>submit()}>Uložit ruční údaje</button>
       <button disabled={busy} onClick={()=>{draft(local(result)?.data||{});onDirty?.(false);}}>Vrátit zápis</button></section>;
@@ -107,13 +122,13 @@ function Page({reading,notesOnly,track,elapsed,edit,kind,onMatched,reload,manual
       <option value="">Preferovat češtinu</option>{variants.map(l=><option key={l}>{l}</option>)}</select>}
     {kind==="artist"&&result&&<img key={credit?.updated||0} src={"/api/v1/info/"+track+"/photo/local?v="+(credit?.updated||0)} style={{maxWidth:"100%",maxHeight:180}} alt="" onError={e=>e.currentTarget.hidden=true}/>}
     {kind==="release"&&credit&&<img src={"/api/v1/tracks/"+track+"/artwork?v="+credit.updated} style={{maxWidth:"100%",maxHeight:180}} alt="Obal vydání"/>}
-    {Object.entries(merged).filter(([k,v])=>typeof v==="string"&&v.trim()&&fields[kind].includes(k)&&k!=="dates"&&!["lyrics","translation","line_map","wiki","listing"].includes(k)&&(!reading||!["mbid","external","notes","matched"].includes(k))).map(([k,v])=>
+    {Object.entries(merged).filter(([k,v])=>typeof v==="string"&&v.trim()&&fields[kind].includes(k)&&!["lyrics","translation","line_map","wiki","listing"].includes(k)&&(!reading||!["mbid","external","notes","matched"].includes(k))).map(([k,v])=>
       ["members","discography"].includes(k)?<details key={k}><summary>{labels[k]}</summary><p style={{whiteSpace:"pre-line"}}>{v}</p></details>:
       <section key={k}><b>{labels[k]||k}</b><p style={{whiteSpace:"pre-wrap"}}>{v.slice(0,excerpt(v))}</p>
       {v.length>excerpt(v)&&<details><summary>Číst dál</summary><p style={{whiteSpace:"pre-wrap"}}>{v.slice(excerpt(v))}</p></details>}</section>)}
-    {result?.selected_fields?.filter(f=>!merged[f.field]).map(f=><section key={f.field}>
+    {result?.selected_fields?.filter(f=>!merged[f.field]&&f.field!=="listing").map(f=><section key={f.field}>
       <b>{labels[f.field]||f.field}</b><p style={{whiteSpace:"pre-wrap"}}>{f.value}</p>
-      <small><a target="_blank" rel="noreferrer" href={"https://www.discogs.com/"+(kind==="artist"?"artist":kind==="album"?"master":"release")+"/"+f.external_id}>Data provided by Discogs</a> · {new Date(f.updated*1000).toLocaleDateString("cs")}</small>
+      <small><a target="_blank" rel="noreferrer" href={f.provider==="iTunes"?"https://itunes.apple.com/lookup?id="+f.external_id:f.provider==="TheAudioDB"?"https://www.theaudiodb.com/"+(kind==="artist"?"artist":"album")+"/"+f.external_id:"https://www.discogs.com/"+(kind==="artist"?"artist":kind==="album"?"master":"release")+"/"+f.external_id}>{f.provider==="Discogs"?"Data provided by Discogs":f.provider}</a> · {new Date(f.updated*1000).toLocaleDateString("cs")}</small>
     </section>)}
     {result?.cached_fields?.filter(f=>!merged[f.field]&&!result.selected_fields?.some(x=>x.field===f.field)&&f.expires>Date.now()/1000).map(f=><section key={f.provider+f.field}><b>{labels[f.field]||f.field}</b><p style={{whiteSpace:"pre-wrap"}}>{f.value}</p><p className="muted">Discogs · {new Date(f.updated*1000).toLocaleString("cs")} · <a href={"https://www.discogs.com/"+(kind==="artist"?"artist":kind==="album"?"master":"release")+"/"+(result.external_ids?.find(x=>x.provider==="Discogs")?.external_id||"")} target="_blank" rel="noreferrer">Data provided by Discogs</a></p></section>)}
     {!reading&&result&&kind!=="track"&&(!!result.external_ids?.length||(kind==="artist"&&merged.mbid))&&<section>

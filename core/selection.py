@@ -76,6 +76,19 @@ def structured_facts(item,kind):
     return result
 
 
+def clear_field(c,kind,entity,lang,field):
+    """Retire only the replaced value. Retain source credits for modified text."""
+    if lang=='und':
+        c.execute('DELETE FROM selected_facts WHERE kind=? AND entity=? AND field=?',(kind,entity,field))
+    rows=c.execute("SELECT source,data FROM articles WHERE kind=? AND entity=? AND language=? AND source!='pending'",(kind,entity,lang)).fetchall()
+    for source,encoded in rows:
+        data=json.loads(encoded)
+        if field in data:
+            del data[field]
+            c.execute("UPDATE articles SET updated=?,data=? WHERE kind=? AND entity=? AND language=? AND source=?",
+                      (time.time(),json.dumps(data),kind,entity,lang,source))
+
+
 def register(api,store,context,lookup,kinds,manager):
     pending={}
     lock=threading.Lock()
@@ -83,7 +96,7 @@ def register(api,store,context,lookup,kinds,manager):
     def version(c,kind,entity):
         return [tuple(r) for r in c.execute("""SELECT source,language,updated FROM articles
             WHERE kind=? AND entity=? UNION ALL SELECT provider,external_id,updated
-            FROM external_links WHERE kind=? AND entity=? ORDER BY 1,2,3""",(kind,entity)*2)]
+            FROM external_links WHERE kind=? AND entity=? UNION ALL SELECT provider,field,updated FROM selected_facts WHERE kind=? AND entity=? ORDER BY 1,2,3""",(kind,entity)*3)]
 
     @api.post('/{track}/{kind}/preview')
     def preview(track:str,kind:Kind,body:Preview):
@@ -187,6 +200,7 @@ def register(api,store,context,lookup,kinds,manager):
                     c.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',
                               (image_key(kind,entity)+':credit',json.dumps(dict(entry['credit'],updated=now))))
                 else:
+                    clear_field(c,kind,entity,lang,field)
                     args=(kind,entity,'selected',lang)
                     old=c.execute('SELECT data FROM articles WHERE kind=? AND entity=? AND source=? AND language=?',args).fetchone()
                     data=json.loads(old[0]) if old else {}

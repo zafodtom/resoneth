@@ -122,7 +122,7 @@ function Comparison({source,info,name,url,updated}:{source:Preview;info?:Info;na
     wait(true);
     try{
       await api(url+"/external/select","POST",{token:source.token,fields:allowed,titles});
-      done(true);say("Uloženo do knihovny. Ruční údaje mají přednost.");updated();
+      done(true);say("Uloženo do knihovny. Výběr byl potvrzen.");updated();
     }catch(e){say(String(e));}finally{wait(false);}
   }
   return <section>
@@ -134,7 +134,7 @@ function Comparison({source,info,name,url,updated}:{source:Preview;info?:Info;na
     <div className="compare-fields">
       <strong>Pole</strong><strong>V knihovně</strong><strong>{source.provider}</strong>
       {keys.map(k=><div key={k} className="compare-row">
-        <small>{labels[k]||k}</small>
+        <small>{labels[k]||k} · {saved&&picked.includes(k)?"uloženo":!values[k]?"chybí":!source.eligible?.includes(k)?"jen náhled":local(k)===values[k]?"shoda":"k výběru"}</small>
         <button aria-pressed={!picked.includes(k)} onClick={()=>pick(picked.filter(x=>x!==k))}>{local(k)||"—"}</button>
         <button disabled={!source.eligible?.includes(k)} aria-pressed={picked.includes(k)} onClick={()=>pick([...new Set([...picked,k])])}>{readable(String(values[k]))}</button>
       </div>)}
@@ -148,7 +148,7 @@ function Comparison({source,info,name,url,updated}:{source:Preview;info?:Info;na
         {t.edited?" · přepíše ruční název":""}{!t.strong?" · ověřit":""}</label>)}
     </details>}
     {source.token&&<button disabled={saved||busy||(!allowed.length&&!titles.length)} onClick={apply}>Uložit vybrané údaje ({allowed.length+titles.length})</button>}
-    <p className="muted">Uloží se pouze označená pole do Core. Ruční hodnoty mají přednost.</p>
+    <p className="muted">Uloží se pouze označená pole do Core. Výběr nahradí dosavadní hodnotu téhož pole a jazyka.</p>
     {notice&&<p role="status">{notice}</p>}
   </section>;
 }
@@ -283,7 +283,7 @@ export function SourceDialog({close,kind,...props}:DialogProps){
             </div>;
           })}
         </div>
-        {draft.token&&<p>Uloží se vybraná pole a vazba na zdroj. Ruční hodnoty mají přednost.</p>}
+        {draft.token&&<p>Uloží se vybraná pole a vazba na zdroj. Výběr nahradí dosavadní hodnotu téhož pole a jazyka.</p>}
       </>}
     </div>
     <footer>{!!error&&<span role="alert">{error}</span>}{busy&&<span role="status">Načítám…</span>}

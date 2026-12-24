@@ -140,3 +140,9 @@
 .source-dialog .compare-row label{cursor:pointer}
 .source-dialog .compare-row:has(:checked)>*{background:color-mix(in srgb,var(--gold) 10%,transparent)}
 @media(max-width:850px){.ws .ws-hero{min-height:0}}
+
+.ws .ws-tree .ws-branch,.ws .branch-node>section{margin-inline-start:8px;padding-inline-start:7px;border-inline-start:1px solid var(--line);max-height:none;overflow:visible}
+.ws .ws-branch>div:not(.branch-node)>.branch-node{margin-inline-start:16px}
+.ws .branch-node>div>button:first-child{width:20px;min-width:20px}
+.ws .branch-node>div>button+button{min-width:0;text-align:left}
+.ws .ws-tree .branch-node>section button{padding-inline-start:27px}

@@ -177,6 +177,7 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
   const [request,fetchData]=useState(0),[articleVersion,refreshArticle]=useState(0);
 
   const [treeSearch,setTreeSearch]=useState({q:"",letter:""});
+  const [person,setPerson]=useState<{track:string;name:string}>();
   const [explicitRelease,chooseRelease]=useState("");
   const dirty=useRef(false),articleDirty=useRef(false),catalogChanged=useRef(false);
   function closeSources(){
@@ -236,9 +237,9 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
   useEffect(()=>{
     if(!focus||!data?.items.some(r=>r.id===focus))return;
     scroll.current?.querySelector('tr[aria-selected="true"]')?.scrollIntoView({block:"nearest"});
-  },[focus,scrollKey]);
-  const artist=useRead<{rows:{data:Record<string,string>}[]}>(kind==="artist"&&track?"/info/"+track+"/artist":"",revision+articleVersion);
-  const bio=Object.assign({},...(artist.value?.rows||[]).slice().reverse().map(x=>x.data)) as Record<string,string>;
+  },[focus,scrollKey,data]);
+  const artist=useRead<{selected_fields?:{field:string;value:string}[];rows:{data:Record<string,string>}[]}>(kind==="artist"&&track?"/info/"+track+"/artist":"",revision+articleVersion);
+  const bio=Object.assign(Object.fromEntries((artist.value?.selected_fields||[]).map(f=>[f.field,f.value])),...(artist.value?.rows||[]).slice().reverse().map(x=>x.data)) as Record<string,string>;
   function allow(){
     if(!dirty.current&&!articleDirty.current)return true;
     say("Nejprve uložte nebo vraťte rozpracované úpravy.");
@@ -252,7 +253,7 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
   }
   function filter(change:Partial<Place>){
     if(!allow()){search(here.q);return;}
-    rename(false);set({...here,offset:0,focus:"",...change});pick([]);say("");
+    rename(false);set({...here,offset:0,focus:"",...change});if(!("offset" in change))pick([]);say("");
   }
   useEffect(()=>{
     if(query===here.q)return;
@@ -300,6 +301,7 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
   return <section className="ws" aria-label="Editor knihovny">
     <div className="ws-bar ws-mainbar">
       <button onClick={()=>navigate("home")}><Icon name="left"/>Přehled</button>
+      <button onClick={()=>move(start("tracks"))}>Všechny skladby</button>
       <strong>Studio <span> / Editor knihovny</span></strong>
       <input type="search" placeholder="Filtrovat tabulku…" aria-label="Filtrovat tabulku" value={query} onChange={e=>search(e.target.value)}/>
       <datalist id="studio-genres">{(nodes.value||[]).map(g=><option key={g.main+"/"+g.sub} value={g.sub||g.main}/>)}</datalist>
@@ -349,7 +351,7 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
       {listing?<>{data&&<div className="ws-bar ws-count">
         <span>Celkem {count(data.total)}</span>
         {tableTracks&&discs&&discs.length>1&&discs.map(d=><span key={d.disc}>{d.disc?"CD "+d.disc:"Bez čísla"} · {d.n} skl. · {clock(d.seconds)}</span>)}
-        {tableTracks&&rows.length>0&&<button onClick={()=>{if(!allow())return;rename(false);set({...here,focus:""});pick(rows.map(r=>r.id));}}>Vybrat stránku</button>}
+        {tableTracks&&rows.length>0&&<button onClick={()=>{if(!allow())return;rename(false);set({...here,focus:""});pick([...new Set([...picked,...rows.map(r=>r.id)])]);}}>Vybrat stránku</button>}
         {tableTracks&&<button disabled={!picked.length} onClick={()=>pick([])}>Zrušit výběr ({picked.length})</button>}
         <button aria-label="Předchozí stránka" disabled={!offset} onClick={()=>filter({offset:offset-limit})}>‹</button>
         <button aria-label="Další stránka" disabled={offset+limit>=data.total} onClick={()=>filter({offset:offset+limit})}>›</button>
@@ -383,6 +385,7 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
         {tab==="article"||tab==="meta"||tab==="notes"?<Article key={track+current.kind+tab} track={track} initialKind={current.kind} direct edit={tab!=="article"} reading={tab==="article"} notesOnly={tab==="notes"}
           reload={tab==="article"?articleVersion:undefined} manualOnly={tab!=="article"} onDirty={v=>articleDirty.current=v} onSaved={()=>{articleDirty.current=false;say("Uloženo v Core");refreshArticle(n=>n+1);}} onMatched={update}/>:<Editor ids={[activeRelease||track]} edition artworkOnly done={saved}/>}
       </div>}
+      {person&&<SourceDialog key={person.track} name={person.name} track={person.track} kind="artist" request={1} close={()=>setPerson(undefined)} onArticle={()=>refreshArticle(n=>n+1)}/>}
       {request>0&&(explicitRelease==="track"&&focus?
         <SourceDialog name={detail.value?.title||"Skladba"} track={focus} kind="track" request={request}
           close={closeSources} onArticle={()=>{catalogChanged.current=true;refreshArticle(n=>n+1);}}/>:
@@ -401,11 +404,17 @@ export function Workspace({entry,overview,index,revision,update,leave}:Props){
         <small className="focus-label">Vybraná skladba · {detail.value?.track||"—"}</small>
         <h2>{detail.value?.title||"Skladba"}</h2>
         <button disabled={!detail.value} onClick={()=>{if(dirty.current||articleDirty.current){say("Nejprve uložte změny.");return;}chooseRelease("track");fetchData(n=>n+1);}}><Icon name="refresh"/>Získat údaje</button>
+        {detail.value?.artist&&<details><summary>Interpret · {detail.value.artist}</summary>
+          <button onClick={()=>{if(allow())setPerson({track:focus,name:detail.value!.artist});}}>Získat údaje pro interpreta · {detail.value.artist}</button>
+          <Article track={focus} key={focus+"artist"} direct reading initialKind="artist" reload={articleVersion}/></details>}
         {detail.value&&<TrackForm key={focus+":"+detailVersion} row={detail.value} dirty={v=>dirty.current=v} done={saved}/>}
-        <Article track={focus} key={focus} direct manualOnly initialKind="track" reload={articleVersion} edit
+        <Article track={focus} key={focus} direct initialKind="track" reload={articleVersion} edit
           onDirty={v=>articleDirty.current=v} onSaved={()=>{articleDirty.current=false;say("Uloženo v Core");}}/>
       </>:<>{!current&&<><h2>{roots[root]}</h2><p>{data?.total??"—"} položek</p></>}
         {current&&<><h2>{current.name}</h2><p>{[header?.artist,header?.year,header?.label,header?.catalog_number,header?.genre].filter(Boolean).join(" · ")}</p>
+          {kind==="album"&&track&&current.artist&&<details><summary>Interpret alba · {current.artist}</summary>
+            <button onClick={()=>{if(allow())setPerson({track:"credit-"+track,name:current.artist!});}}>Získat údaje pro interpreta · {current.artist}</button>
+            <Article track={"credit-"+track} direct reading initialKind="artist" reload={articleVersion}/></details>}
           {kind==="artist"&&<p>{[bio.origin,bio.activity,bio.genres,bio.members].filter(Boolean).join(" · ")}</p>}
           <p>{kind==="artist"?"Alba":"Skladby"} · {data?.total??"—"} {current.editions?" · Vydání "+current.editions:""}</p>
           </>}

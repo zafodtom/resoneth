@@ -1,5 +1,6 @@
 """Private articles, local lyrics and opt-in MusicBrainz core data."""
 import json
+import hashlib
 import re
 import secrets
 import threading
@@ -95,6 +96,7 @@ class Article(Model):
     language:str=Field(default='cs',pattern=r'^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$')
     data:dict[str,str]
     revision:float=0
+    stamp:str|None=None
 
 
 class Refresh(Model):
@@ -255,21 +257,25 @@ def router(store,music,manager=None):
             UNION ALL SELECT provider,field,updated FROM selected_facts
             WHERE kind=? AND entity=? ORDER BY 1,2,3""",(kind,entity)*3))
 
+    def stamp_for(c,kind,entity):
+        data=json.dumps([entity,version(c,kind,entity)])
+        return hashlib.sha256(data.encode()).hexdigest()
+
     @api.post('/{track}/{kind}/external/select')
     def select_fields(track:str,kind:Literal['artist','album','release'],body:CacheSelection):
         with preview_lock:
             preview=previews.pop(body.token,None)
         if not preview or preview[0]<=time.time() or preview[1:3]!=(track,kind):
             raise HTTPException(409,'Obnovte náhled.')
-        expires,_,_,entity,link,stamp,facts,pairs=preview
+        expires,_,_,entity,link,stamp,facts,pairs,provider=preview
         if (not body.fields and not body.titles) or not set(body.fields)<=facts.keys() or not set(body.titles)<=pairs.keys():
             raise HTTPException(422,'Neplatný výběr polí.')
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
             current=context(track,kind)[0]
-            linked=c.execute("""SELECT 1 FROM external_links WHERE kind=? AND entity=? AND provider='Discogs'
-                AND external_id=? AND state IN ('manual','automatic')""",(kind,entity,link)).fetchone()
-            if current!=entity or not linked or version(c,kind,entity)!=stamp or 'Discogs' not in manager.adapters:
+            linked=c.execute("""SELECT 1 FROM external_links WHERE kind=? AND entity=? AND provider=?
+                AND external_id=? AND state IN ('manual','automatic')""",(kind,entity,provider,link)).fetchone()
+            if current!=entity or not linked or version(c,kind,entity)!=stamp or provider not in manager.adapters:
                 raise HTTPException(409,'Údaje se změnily. Obnovte náhled.')
             for track_id in set(body.titles):
                 pair=pairs[track_id]
@@ -285,10 +291,11 @@ def router(store,music,manager=None):
                 c.execute("""INSERT OR REPLACE INTO selected_facts VALUES('track',?,'Discogs',?,'name',?,?)""",
                           (track_id,link,pair['after'],time.time()))
             for field in set(body.fields):
-                c.execute("""INSERT INTO selected_facts VALUES(?,?,'Discogs',?,?,?,?)
+                selection.clear_field(c,kind,entity,'und',field)
+                c.execute("""INSERT INTO selected_facts VALUES(?,?,?,?,?,?,?)
                     ON CONFLICT(kind,entity,provider,field) DO UPDATE SET
                     external_id=excluded.external_id,value=excluded.value,updated=excluded.updated""",
-                    (kind,entity,link,field,facts[field],time.time()))
+                    (kind,entity,provider,link,field,facts[field],time.time()))
         return {'ok':True}
 
     @api.post('/{track}/{kind}/external')
@@ -332,9 +339,12 @@ def router(store,music,manager=None):
             entry=dict(provider=provider,external_id=external_id,state=result.state,url=url,retry=result.retry)
             if result.state=='ready' and isinstance(result.value,dict):
                 entry['data']={k:v for k,v in result.value.items() if k!='_positions'}
-                if provider=='Discogs':
-                    eligible={'name','realname','members','biography'} if kind=='artist' else CACHEABLE_DISCOGS | {'genres','styles'}
-                    facts={k:v[:12000] for k,v in result.value.items()
+                if provider in ('Discogs','iTunes','TheAudioDB'):
+                    eligible={'name','realname','members','biography','origin','activity','genres','styles'} if kind=='artist' else (CACHEABLE_DISCOGS-{'listing'}) | {'genres','styles','history'}
+                    if provider=='iTunes':
+                        eligible &= {'name','genres','date','credits'}
+                    entry['data']={{'genre':'genres','style':'styles'}.get(k,k):v for k,v in entry['data'].items()}
+                    facts={k:v[:12000] for k,v in entry['data'].items()
                            if k in eligible and isinstance(v,str) and v.strip()}
                     pairs={}
                     if kind=='release' and result.value.get('_positions'):
@@ -348,7 +358,7 @@ def router(store,music,manager=None):
                         with preview_lock:
                             while previews and (len(previews)>=64 or next(iter(previews.values()))[0]<=now):
                                 previews.pop(next(iter(previews)))
-                            previews[token]=(now+300,track,kind,entity,external_id,stamp,facts,pairs)
+                            previews[token]=(now+300,track,kind,entity,external_id,stamp,facts,pairs,provider)
                         entry.update(token=token,eligible=sorted(facts))
             sources.append(entry)
         return JSONResponse({'sources':sources},headers={'Cache-Control':'no-store'})
@@ -394,6 +404,8 @@ def router(store,music,manager=None):
     @api.get('/{track}/{kind}')
     def article(track:str,kind:Kind):
         entity,path=context(track,kind)
+        with store.connect() as c:
+            stamp=stamp_for(c,kind,entity)
         rows=store.all("""SELECT source,language,updated,data FROM articles WHERE kind=? AND entity=?
             AND source!='pending' ORDER BY source='manual' DESC,source='selected' DESC,language='cs' DESC,updated DESC""",(kind,entity))
         prefix=f'provenance:{kind}:{entity}:'
@@ -416,7 +428,7 @@ def router(store,music,manager=None):
             WHERE kind=? AND entity=? ORDER BY field""",(kind,entity))
         cached_fields=store.all("SELECT provider,field,value,updated,expires FROM external_fields WHERE kind=? AND entity=? AND provider='Discogs' AND state='ready' AND value IS NOT NULL AND expires>? ORDER BY field",(kind,entity,time.time()))
         identity_row=store.one('SELECT release_id FROM identities WHERE track_id=?',(track.removeprefix('credit-'),))
-        return dict(release_id=identity_row['release_id'] if identity_row else None,musicbrainz='MusicBrainz' in manager.adapters,selected_fields=selected,cached_fields=cached_fields,rows=rows,local=local,candidates=allowed(kind,entity,json.loads(candidates['value'])) if candidates else [],automatic=False,provenance=provenance,credit=json.loads(credit['value']) if credit else None,
+        return dict(stamp=stamp,release_id=identity_row['release_id'] if identity_row else None,musicbrainz='MusicBrainz' in manager.adapters,selected_fields=selected,cached_fields=cached_fields,rows=rows,local=local,candidates=allowed(kind,entity,json.loads(candidates['value'])) if candidates else [],automatic=False,provenance=provenance,credit=json.loads(credit['value']) if credit else None,
                     external_ids=external_ids,lyrics=local_lyrics(music,path) if kind=='track' else None)
 
     @api.put('/{track}/{kind}')
@@ -430,7 +442,7 @@ def router(store,music,manager=None):
             if len(numbers)!=len(body.data.get('translation','').split('\n')) or not all(
                     re.fullmatch('[0-9]{1,5}',n) for n in numbers):
                 raise HTTPException(422,'Zadejte jedno číslo pro každý řádek překladu.')
-        if any(k not in (*FIELDS[kind],'notes','external') or len(v)>65536 for k,v in body.data.items()):
+        if any(k not in (*FIELDS[kind],'notes','external','name','realname','styles','genres','listing') or len(v)>65536 for k,v in body.data.items()):
             raise HTTPException(422,'Neplatný obsah')
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
@@ -438,6 +450,17 @@ def router(store,music,manager=None):
                 raise HTTPException(409,'Identita se změnila.')
             args=(kind,entity,'manual',body.language)
             old=c.execute('SELECT updated FROM articles WHERE kind=? AND entity=? AND source=? AND language=?',args).fetchone()
+            if body.stamp is not None:
+                if body.stamp!=stamp_for(c,kind,entity):
+                    raise HTTPException(409,'Novější zápis. Znovu otevřete detail.')
+                for field,value in body.data.items():
+                    selection.clear_field(c,kind,entity,body.language,field)
+                    if value.strip():
+                        prior=c.execute("SELECT data FROM articles WHERE kind=? AND entity=? AND source=? AND language=?",args).fetchone()
+                        data=json.loads(prior[0]) if prior else {}
+                        data[field]=value.strip()
+                        c.execute("INSERT OR REPLACE INTO articles VALUES(?,?,?,?,?,?)",(*args,time.time(),json.dumps(data)))
+                return {'ok':True}
             if (old[0] if old else 0)!=body.revision:
                 raise HTTPException(409,'Novější zápis. Znovu otevřete detail.')
             c.execute('INSERT OR REPLACE INTO articles VALUES(?,?,?,?,?,?)',

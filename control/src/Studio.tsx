@@ -55,7 +55,6 @@ export default function Studio(props:Props){
   const previous=props.area==="studio"?undefined:memory.get(props.area);
   const [entity,inspect]=useState<Context|undefined>();
   const [toList,openList]=useState<{ids:string[];kind:"track"|"artist"|"release"}|null>(null);
-  const [editing,bulk]=useState(false);
   const close=()=>{inspect(undefined);if(!library)props.onClose();};
   const [loc,setLoc]=useState(previous?.loc??initial(initialSection));
   const [stack,setStack]=useState<Location[]>(previous?.stack??[]);
@@ -235,11 +234,11 @@ export default function Studio(props:Props){
     }}/>;
   return <div className={"studio s-shell area-"+props.area}>
     {props.area!=="overview"&&<aside aria-label={library?"Sekce Knihovny":"Sekce Studia"}>{(Object.keys(sections) as Section[]).filter(k=>library?
-      ["artists","albums","releases","tracks","genres","selection"].includes(k):props.area==="system"?["system","devices","discovery","communication"].includes(k):props.area==="tools"?["tools","manage","jobs","duplicates","dr","genres","discovery","tracks"].includes(k):props.area==="history"?["history","statistics"].includes(k):props.area==="playlists"?k==="playlists":["workspace","artists","albums","releases","tracks"].includes(k)).map(k=><React.Fragment key={k}>
+      ["artists","albums","releases","tracks","genres","selection"].includes(k):props.area==="system"?["system","devices","discovery","communication"].includes(k):props.area==="tools"?["tools","manage","jobs","duplicates","dr","genres","discovery"].includes(k):props.area==="history"?["history","statistics"].includes(k):props.area==="playlists"?k==="playlists":["workspace","artists","albums","releases","tracks"].includes(k)).map(k=><React.Fragment key={k}>
       {k==="artists"&&<small>{library?"Katalog":"Správa katalogu"}</small>}{k==="selection"&&<small>Poslech</small>}{k==="jobs"&&<small>Správa</small>}{k==="tracks"&&library&&<>
         <button aria-pressed={params.compilation==="true"} onClick={()=>go(initial("albums","Kompilace",{compilation:"true"}))}>Kompilace</button>
         <button aria-pressed={params.status==="liked"} onClick={()=>go(initial("tracks","Oblíbené",{status:"liked"}))}>Oblíbené</button></>}
-      <button aria-current={section===k&&!(library&&(params.compilation==="true"||params.status==="liked"))?"page":undefined} onClick={()=>go(initial(k))}>{k==="tracks"&&props.area==="tools"?"Tabulkový editor":k==="discovery"&&props.area==="tools"?"Doplnění údajů":sections[k]}</button>
+      <button aria-current={section===k&&!(library&&(params.compilation==="true"||params.status==="liked"))?"page":undefined} onClick={()=>go(initial(k))}>{k==="discovery"&&props.area==="tools"?"Doplnění údajů":sections[k]}</button>
     </React.Fragment>)}</aside>}
     <div className="s-content">
       <div className="s-tools s-head">{stack.length>0&&<button aria-label="Zpět" onClick={()=>{
@@ -299,7 +298,7 @@ export default function Studio(props:Props){
       ] as const).map(([id,icon,label,desc])=><button key={id} onClick={()=>go(initial(id),true)}><Icon name={icon}/><strong>{label}</strong><small>{desc}</small></button>)}</div></>}
       {section==="dr"&&info&&<section className="panel studio-panel"><h2>DR ze značek skladeb</h2>
         <p>{num(info.dr)} / {num(info.tracks)} skladeb s údajem DR</p>
-        <button onClick={()=>go(initial("tracks","Bez DR",{status:"no_dr"}),true)}>Zobrazit bez DR ({num(info.tracks-info.dr)})</button></section>}
+        <button onClick={()=>switchArea("library",initial("tracks","Bez DR",{status:"no_dr"}))}>Zobrazit bez DR ({num(info.tracks-info.dr)})</button></section>}
       {section==="communication"&&<Communication key={refresh}/>}
       {section==="discovery"&&<Discovery mode={props.area==="system"?"settings":props.area==="tools"?"batch":"both"}/>}
       {(section==="manage"||section==="duplicates")&&<Management edit={id=>props.onEdit(id,"track")} key={section+refresh} duplicates={section==="duplicates"}/>}
@@ -358,9 +357,8 @@ export default function Studio(props:Props){
       {url&&!grid&&bulkTracks&&<div className="s-tools"><span>Vybráno: {picked.length}</span>{add("Vybrané skladby",bulkQueue,!picked.length)}<button disabled={busy} onClick={()=>void run("studio.select_all",selectAll)}>Vybrat vše</button><button disabled={!picked.length} onClick={()=>{selectionEpoch.current++;setPicked([]);}}>Zrušit výběr</button>
         <button disabled={busy||!picked.length} onClick={()=>openList({ids:[...picked],kind:selectionKind})}>Do playlistu</button>
         
-        {!library&&section==="tracks"&&<button disabled={!picked.length||busy} onClick={()=>bulk(true)}>Upravit metadata</button>}</div>}
+        </div>}
       {toList&&<Modal title="Přidat výběr do playlistu" close={()=>openList(null)}>{listSelect}<button disabled={busy||!list||!toList.ids.length} onClick={()=>{const selection=toList;openList(null);addSelection(selection.ids,selection.kind);}}>Přidat výběr</button></Modal>}
-      {editing&&<Modal title={"Upravit metadata · "+picked.length} close={()=>bulk(false)}><Editor expanded ids={picked} done={()=>{bulk(false);update();}}/></Modal>}
       {entity&&<Modal title={entity.name||"Hudební encyklopedie"} close={close}>
         <Article track={entity.track} initialKind={entity.kind} direct edit={!library}/>
         {library?<button onClick={()=>props.onEdit(entity.track,entity.kind,entity.row)}>Upravit ve Studiu</button>:

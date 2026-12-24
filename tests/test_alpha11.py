@@ -94,3 +94,25 @@ class Refinement(unittest.TestCase):
             self.assertEqual([(d['disc'],d['n'],d['seconds']) for d in discs],[(1,12,2520),(2,6,1260)])
         self.assertFalse(self.store.one('SELECT 1 FROM tracks WHERE artwork IS NULL'))
         self.assertEqual(len(self.store.all("SELECT DISTINCT person FROM roles WHERE role IN ('composer','conductor')")),1)
+
+    def test_itunes_selected_fields_and_clear(self):
+        from core.metadata_manager import Result
+        (self.music/'1.flac').write_bytes(b'test')
+        self.start()
+        self.index()
+        row=self.store.one('SELECT * FROM identities')
+        self.store.execute("INSERT INTO external_links VALUES('artist',?,'iTunes','99','manual',1)",(row['artist_id'],))
+        url='/api/v1/info/'+row['track_id']+'/artist'
+        with patch('core.metadata_manager.MetadataManager.independent',return_value=[
+                ('iTunes',Result('ready',dict(genre='Jazz',name='Band',image='never')))]):
+            preview=self.client.post(url+'/external',json={}).json()['sources'][0]
+        self.assertEqual(preview['eligible'],['genres','name'])
+        self.assertEqual(self.client.post(url+'/external/select',json=dict(token=preview['token'],fields=['genres'])).status_code,200)
+        self.start()
+        current=self.client.get(url).json()
+        self.assertEqual(current['selected_fields'][0]['value'],'Jazz')
+        self.assertEqual(current['selected_fields'][0]['provider'],'iTunes')
+        body=dict(language='und',data={'genres':''},stamp=current['stamp'])
+        self.assertEqual(self.client.put(url,json=body).status_code,200)
+        self.assertEqual(self.client.put(url,json=body).status_code,409)
+        self.assertFalse(self.client.get(url).json()['selected_fields'])
