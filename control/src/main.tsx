@@ -2,7 +2,7 @@ import type {Context,Row} from "./Studio";
 import {Target} from "./Players";
 import React,{useEffect,useState,useCallback,useRef} from "react";
 import {createRoot} from "react-dom/client";
-import {api,record,type Player} from "./api";
+import {api,record,endpoint,type Now,type Player} from "./api";
 import {usePolling,type Action} from "./ui";
 import {Playback} from "./Playback";
 const Studio=React.lazy(()=>import("./Studio"));
@@ -36,6 +36,20 @@ function App(){
   const selected=players.find(p=>p.slug===slug)||(!slug?players[0]:undefined);
   useEffect(()=>{if(selected&&!slug){setSlug(selected.slug);history.replaceState(null,"","?player="+encodeURIComponent(selected.slug));}},[selected?.slug,slug]);
   useEffect(()=>{api<{enabled:boolean}>("/analytics").then(s=>localStorage.setItem("resoneth.analytics",s.enabled?"1":"0")).catch(()=>localStorage.removeItem("resoneth.analytics"));},[]);
+  const titlePlayer=selected?.id;
+  useEffect(()=>{
+    let cancelled=false;let timer:ReturnType<typeof setTimeout>;
+    document.title="Resoneth – Open High Fidelity";
+    if(!titlePlayer)return;
+    const load=async()=>{try{
+      const now=await api<Now>(endpoint(titlePlayer)+"/now-playing");
+      if(cancelled)return;
+      const state=!now.online?"Nedostupný":now.state==="play"?"▶":now.state==="pause"?"Ⅱ":"■";
+      document.title=[state,now.track?.artist,now.track?.album,"Resoneth"].filter(Boolean).join(" · ");
+    }catch{if(!cancelled)document.title="Resoneth – Nedostupný";}
+    finally{if(!cancelled)timer=setTimeout(load,3000);}};
+    void load();return()=>{cancelled=true;clearTimeout(timer);};
+  },[titlePlayer]);
   const [notice,setNotice]=useState("");
   const [busy,setBusy]=useState(false);
   const busyRef=useRef(false);
