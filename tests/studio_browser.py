@@ -46,8 +46,15 @@ def check(page):
     nav.get_by_role('link',name='Knihovna',exact=True).click()
     tab('Kompilace')
     assert not page.locator('aside button[aria-current="page"]').count()
+    assert not page.locator('aside').get_by_text('Oblíbené',exact=True).count()
+    nav.get_by_role('link',name='Playlisty',exact=True).click()
     tab('Oblíbené')
-    assert not page.locator('aside button[aria-current="page"]').count()
+    page.get_by_role('heading',name='Oblíbené',exact=True).wait_for()
+    tab('Nelíbí se')
+    page.get_by_role('heading',name='Nelíbí se',exact=True).wait_for()
+    assert '/playlists' in page.url
+    tab('Playlisty')
+    nav.get_by_role('link',name='Knihovna',exact=True).click()
     tab('Interpreti')
     tile=page.locator('.s-tiles article').first
     tile.wait_for()

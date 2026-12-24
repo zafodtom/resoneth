@@ -56,3 +56,6 @@ footer{min-height:0}
 #power-menu{min-height:0;min-width:0;padding:0;border:0;background:transparent;text-align:left;color:inherit;font-weight:bold}
 #power-dialog{width:min(560px,90vw);max-width:560px}
 #power-error{color:#ffbc91}
+
+.transport button[data-action=like][aria-pressed=true]{background:#63d49f;border-color:#63d49f}
+.transport button[data-action=dislike][aria-pressed=true]{background:#ff847e;border-color:#ff847e}

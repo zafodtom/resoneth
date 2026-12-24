@@ -87,6 +87,9 @@ export default function Studio(props:Props){
     props.navigate("/"+area);
   }
   const go=(next:Location,child=false)=>{
+    if(props.area==="overview"&&next.params.status==="liked"){
+      switchArea("playlists",next);return;
+    }
     if(props.area==="overview"&&next.section!=="home"){
       switchArea(next.section==="history"?"history":next.section==="devices"?"system":"library",next);
       return;
@@ -145,7 +148,7 @@ export default function Studio(props:Props){
   };
   const bulkQueue=(operation:string,target:Player)=>enqueue(grouped?(section==="artists"?"catalog_artist":"release"):"selection",grouped?picked[0]:"",grouped?{values:picked}:{track_ids:picked},operation,target);
   const selectAll=async()=>{const epoch=++selectionEpoch.current;const ids:string[]=[];for(let offset=0;;offset+=100){const page=await api<Page<Row>>(url+"&limit=100&offset="+offset);if(epoch!==selectionEpoch.current)return;ids.push(...page.items.filter(r=>!r.since).map(rowKey));if(!page.items.length||offset+page.items.length>=page.total)break;}if(epoch===selectionEpoch.current)setPicked([...new Set(ids)]);};
-  const add=(name:string,fn:(operation:string,target:Player)=>void,disabled=false,saveList?:()=>void,direct=false)=>(library||section==="home"||props.area==="playlists")&&<QueueMenu direct={direct} saveList={saveList} players={props.players} selected={selected} name={name} onChoose={fn} disabled={busy||disabled||(!saveList&&!props.players.some(p=>p.online))}/>;
+  const add=(name:string,fn:(operation:string,target:Player)=>void,disabled=false,saveList?:()=>void,direct=false)=>(library||section==="home"||props.area==="playlists"||history)&&<QueueMenu direct={direct} saveList={saveList} players={props.players} selected={selected} name={name} onChoose={fn} disabled={busy||disabled||(!saveList&&!props.players.some(p=>p.online))}/>;
   const queueRow=(row:Row)=><>{grouped&&<button className="entity-info" title="Zobrazit informace" aria-label={"Informace · "+row.name} onClick={()=>void run("studio.info",async()=>{
     const kind=section==="artists"?"artist":section==="albums"?"album":"release";
     const epoch=++detailEpoch.current;
@@ -221,7 +224,7 @@ export default function Studio(props:Props){
     },"Přidáno do playlistu "+dest.name);
   };
   if(props.area==="playlists"&&playlist)return <Playlists lists={lists} busy={busy} run={run} refresh={update} error={listError}
-    favorites={()=>switchArea("library",initial("tracks","Oblíbené",{status:"liked"}))}
+    favorites={status=>go(initial("tracks",undefined,{status}))}
     queue={l=><>{(["sequential","random"] as const).map(mode=><button key={mode} disabled={busy||!selected?.online||!l.n}
       onClick={async()=>{if(selected&&await confirmAction("Nahradit frontu a spustit na "+selected.name+"?"))enqueue("playlist",l.id,{playlist_revision:l.revision,start:true,mode},"replace",selected);}}>
       <Icon name={mode==="random"?"shuffle":"play"}/>{mode==="random"?"Náhodně":"Přehrát"}</button>)}
@@ -238,14 +241,17 @@ export default function Studio(props:Props){
       ["artists","albums","releases","tracks","genres","selection"].includes(k):props.area==="system"?["system","devices","discovery","communication"].includes(k):props.area==="tools"?["tools","manage","jobs","duplicates","dr","genres","discovery"].includes(k):props.area==="history"?["history","statistics"].includes(k):props.area==="playlists"?k==="playlists":["workspace","artists","albums","releases","tracks"].includes(k)).map(k=><React.Fragment key={k}>
       {k==="artists"&&<small>{library?"Katalog":"Správa katalogu"}</small>}{k==="selection"&&<small>Poslech</small>}{k==="jobs"&&<small>Správa</small>}{k==="tracks"&&library&&<>
         <button aria-pressed={params.compilation==="true"} onClick={()=>go(initial("albums","Kompilace",{compilation:"true"}))}>Kompilace</button>
-        <button aria-pressed={params.status==="liked"} onClick={()=>go(initial("tracks","Oblíbené",{status:"liked"}))}>Oblíbené</button></>}
+        </>}
       <button aria-current={section===k&&!(library&&(params.compilation==="true"||params.status==="liked"))?"page":undefined} onClick={()=>go(initial(k))}>{k==="discovery"&&props.area==="tools"?"Doplnění údajů":sections[k]}</button>
-    </React.Fragment>)}</aside>}
+    </React.Fragment>)}
+      {props.area==="playlists"&&(["liked","disliked"] as const).map(status=><button key={status} aria-current={params.status===status?"page":undefined} onClick={()=>go(initial("tracks",undefined,{status}))}>
+        <Icon name={status==="liked"?"like":"dislike"}/>{status==="liked"?"Oblíbené":"Nelíbí se"}</button>)}
+      </aside>}
     <div className="s-content">
       <div className="s-tools s-head">{stack.length>0&&<button aria-label="Zpět" onClick={()=>{
         const prev=stack[stack.length-1];go(prev);setStack(stack.slice(0,-1));
       }}><Icon name="left"/></button>}
-      <h1>{library&&params.compilation==="true"?"Kompilace":library&&params.status==="liked"?"Oblíbené":sections[section]}</h1><button onClick={async()=>{if(section==="home"){
+      <h1>{library&&params.compilation==="true"?"Kompilace":props.area==="playlists"?(params.status==="liked"?"Oblíbené":"Nelíbí se"):sections[section]}</h1><button onClick={async()=>{if(section==="home"){
         try{await api("/studio/overview/refresh","POST",{});window.setTimeout(update,3500);}
         catch(e){say(String(e));}
       }update();}}><Icon name="refresh"/> Obnovit</button></div>
@@ -333,9 +339,22 @@ export default function Studio(props:Props){
       </details>}
       {url&&!playlist&&<div className="s-tools">
         <input type="search" placeholder="Hledat v knihovně" aria-label="Hledat" maxLength={200} value={query} onChange={e=>search(e.target.value)}/>
-        <select aria-label="Filtr" value={params.status||"all"} onChange={e=>filter("status",e.target.value)}>
+        {history&&<>
+          <select aria-label="Období" value={params.period||""} onChange={e=>{
+            const period=e.target.value,d=new Date();d.setHours(0,0,0,0);
+            d.setDate(d.getDate()-Number(period)+1);
+            const next={...params};delete next.period;delete next.after;
+            if(period){next.after=String(d.getTime()/1000);next.period=period;}
+            setLoc({...loc,params:next,mark:bookmark()});
+          }}><option value="">Celá historie</option><option value="1">Dnes</option><option value="7">7 dní</option><option value="30">30 dní</option></select>
+          <select aria-label="Přehrávač historie" value={params.device||""} onChange={e=>filter("device",e.target.value)}>
+            <option value="">Všechny přehrávače</option>{props.players.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
+          <select aria-label="Ukončení" value={params.reason||""} onChange={e=>filter("reason",e.target.value)}>
+            <option value="">Všechna ukončení</option>{Object.entries(reasons).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select>
+        </>}
+        {props.area!=="playlists"&&<select aria-label="Filtr" value={params.status||"all"} onChange={e=>filter("status",e.target.value)}>
           {Object.entries({all:"Vše",liked:"Oblíbené",disliked:"Nelíbí",available:"Dostupné",missing:"Nedostupné",issues:"Kontrola tagů",no_dr:"Bez DR"}).map(([v,n])=><option key={v} value={v}>{n}</option>)}
-        </select>
+        </select>}
         <select aria-label="Žánr" value={params.genre||""} onChange={e=>filter("genre",e.target.value)}>
           <option value="">Všechny žánry</option>{Array.from(new Set(genres.map(g=>g.main).filter(Boolean))).map(g=><option key={g}>{g}</option>)}
         </select>
@@ -353,7 +372,7 @@ export default function Studio(props:Props){
         {grouped&&<button onClick={()=>{localStorage.setItem("studio.layout",tiles?"list":"tiles");setTiles(!tiles);}}><Icon name={tiles?"rows":"grid"}/> {tiles?"Seznam":"Dlaždice"}</button>}
       </div>}
       {url&&params.genre&&!playlist&&!history&&<div className="s-tools" aria-label="Procházení žánru">{(["artists","albums","tracks"] as const).map(view=><button key={view} aria-pressed={section===view} onClick={()=>{const next={...params};delete next.sort;delete next.desc;delete next.album;delete next.release;setLoc({...loc,section:view,params:next,mark:bookmark()});show(null);}}>{sections[view]}</button>)}</div>}
-      {url&&!playlist&&<div className="s-alpha">{["","#",..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map(k=>
+      {url&&!playlist&&!history&&<div className="s-alpha">{["","#",..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map(k=>
         <button key={k} aria-pressed={(params.letter||"")===k} onClick={()=>filter("letter",k)}>{k||"Vše"}</button>)}</div>}
       {url&&!grid&&bulkTracks&&<div className="s-tools"><span>Vybráno: {picked.length}</span>{add("Vybrané skladby",bulkQueue,!picked.length)}<button disabled={busy} onClick={()=>void run("studio.select_all",selectAll)}>Vybrat vše</button><button disabled={!picked.length} onClick={()=>{selectionEpoch.current++;setPicked([]);}}>Zrušit výběr</button>
         <button disabled={busy||!picked.length} onClick={()=>openList({ids:[...picked],kind:selectionKind})}>Do playlistu</button>
@@ -373,23 +392,27 @@ export default function Studio(props:Props){
           </button>{queueRow(r)}</article>)}
         </div>:<div className="s-table"><table>{columns}
 
-          <tbody>{data.items.map(r=><tr key={r.event_id||r.item_id||r.id}>
+          <tbody>{data.items.map((r,i)=><React.Fragment key={r.event_id||r.item_id||r.id}>
+            {history&&sort==="recent"&&(!i||new Date(data.items[i-1].ended!*1000).toDateString()!==new Date(r.ended!*1000).toDateString())&&<tr className="day-row"><th colSpan={8}>{new Date(r.ended!*1000).toLocaleDateString("cs-CZ",{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</th></tr>}
+            <tr>
             {bulkTracks&&<td><input type="checkbox" aria-label={"Vybrat "+r.name} disabled={!!r.since} checked={picked.includes(rowKey(r))} onChange={e=>{const checked=e.target.checked;setPicked(old=>checked?[...old,rowKey(r)]:old.filter(id=>id!==rowKey(r)));}}/></td>}
             {!grouped&&!playlist&&<td className="s-track-number">{r.track||""}</td>}<td><button className="s-title" onClick={()=>open(r)}>{r.name}
-              {r.preference===1?" ♥":r.preference===-1?" −":""}</button>
+              {!!r.preference&&<span className={r.preference===1?"fav-up":"fav-down"} title={r.preference===1?"Líbí":"Nelíbí"}><Icon name={r.preference===1?"like":"dislike"}/></span>}</button>
+              {history&&<small>{r.album}</small>}
               
               {!!r.since&&<em>Nedostupné</em>}{r.issues&&<em>Kontrola · {r.issues}</em>}</td>
-            {section!=="artists"&&<td>{r.artist}</td>}<td>{grouped?summary(r):history?<>{date(r.ended!)}<small>{r.player} · {reasons[r.reason!]||r.reason} · {clock(r.elapsed)}</small></>:r.album}</td>
+            {section!=="artists"&&<td>{r.artist}</td>}<td>{grouped?summary(r):history?<>{sort==="recent"?new Date(r.ended!*1000).toLocaleTimeString("cs-CZ"):date(r.ended!)}
+            {!!r.duration&&<progress aria-label="Poslechnuto" max={r.duration} value={Math.min(r.elapsed||0,r.duration)}/>}<small>{r.player} · {reasons[r.reason!]||r.reason} · {clock(r.elapsed)}</small></>:r.album}</td>
             <td>{grouped?duration(r.duration):clock(r.duration)}</td>
             {!grouped&&<td>{playlist?(r.position??0)+1:r.codec}</td>}{!grouped&&!playlist&&<td>{dr(r.dr)}</td>}
             <td>{queueRow(r)}</td>
-          </tr>)}</tbody>
+          </tr></React.Fragment>)}</tbody>
         </table></div>}
       </>}/>}
       {detail&&<section className="panel studio-panel s-detail" role="region" aria-label="Detail skladby">
         <div className="s-tools"><h2>{detail.title}</h2><button onClick={()=>show(null)}><Icon name="close"/> Zavřít</button></div>
         <div className="s-detail-summary">{cover(detail.id)}<p>{detail.artist} · {detail.album} · {detail.year} {detail.edition}</p></div>
-        <div className="s-tools">{[1,-1].map(value=><button key={value} disabled={busy} aria-pressed={detail.preference===value}
+        <div className="s-tools">{[1,-1].map(value=><button key={value} className={value===1?"rate-up":"rate-down"} disabled={busy} aria-pressed={detail.preference===value}
           onClick={()=>{const preference=detail.preference===value?0:value;void act("studio.rate",async()=>{
             await api("/tracks/"+detail.id+"/preference","PUT",{value:preference});show({...detail,preference});
           });}}><Icon name={value===1?"like":"dislike"}/> {value===1?"Líbí":"Nelíbí"}</button>)}

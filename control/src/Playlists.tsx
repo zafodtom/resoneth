@@ -6,7 +6,7 @@ import type {Action} from "./ui";
 
 export type List={id:string;name:string;n:number;revision:number;description:string;custom_cover?:number;covers?:string};
 type Item={id:string;item_id:string;artist:string;album:string;name:string;duration:number;since?:number};
-type Props={lists:List[];run:Action;busy:boolean;refresh:()=>void;error:string;queue:(list:List)=>ReactNode;favorites:()=>void};
+type Props={lists:List[];run:Action;busy:boolean;refresh:()=>void;error:string;queue:(list:List)=>ReactNode;favorites:(status:string)=>void};
 const base="/studio/playlists";
 const fold=(s:string)=>s.toLocaleLowerCase().normalize("NFD").replace(/\p{M}/gu,"");
 let last="";
@@ -33,7 +33,8 @@ export function Playlists({lists,run,busy,refresh,error,queue,favorites}:Props){
     <aside aria-label="Moje playlisty">
       <button onClick={()=>start("create")}><Icon name="plus"/> Nový playlist</button>
       <input type="search" placeholder="Hledat playlist" aria-label="Hledat playlist" value={q} onChange={e=>search(e.target.value)}/>
-      <button onClick={favorites}><Icon name="like"/> Oblíbené</button>
+      <button onClick={()=>favorites("liked")}><Icon name="like"/> Oblíbené</button>
+      <button onClick={()=>favorites("disliked")}><Icon name="dislike"/> Nelíbí se</button>
       {lists.filter(l=>fold(l.name).includes(fold(q))).map(l=><button key={l.id} aria-current={list?.id===l.id?"page":undefined} onClick={()=>{warn("");select(l.id);}}>
         <span className="list-cover">{l.custom_cover?<img src={"/api/v1"+base+"/"+l.id+"/cover?v="+l.revision} alt=""/>:l.covers?l.covers.split(",").map((t,i)=><img key={i} loading="lazy" src={"/api/v1/tracks/"+t+"/artwork"} alt="" onError={e=>e.currentTarget.hidden=true}/>):<Icon name="rows"/>}</span>
         <span><span>{l.name}</span><small>{l.n} skladeb</small></span></button>)}

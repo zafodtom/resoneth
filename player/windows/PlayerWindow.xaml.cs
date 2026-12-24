@@ -210,7 +210,7 @@ public partial class PlayerWindow : Window
     }
 
     static string Clock(double seconds)=>TimeSpan.FromSeconds(seconds).ToString(seconds>=3600?@"h\:mm\:ss":@"m\:ss");
-    static void Highlight(Button button,bool selected){ button.Background=selected?new SolidColorBrush(Color.FromRgb(201,173,125)):new SolidColorBrush(Color.FromRgb(41,46,53)); button.Foreground=selected?Brushes.Black:Brushes.WhiteSmoke; }
+    static void Highlight(Button button,bool selected){ button.Background=selected?new SolidColorBrush((button.Tag as string) switch { "like" => Color.FromRgb(99,212,159), "dislike" => Color.FromRgb(255,132,126), _ => Color.FromRgb(201,173,125) }):new SolidColorBrush(Color.FromRgb(41,46,53)); button.Foreground=selected?Brushes.Black:Brushes.WhiteSmoke; }
 
     async void Refresh()
     {

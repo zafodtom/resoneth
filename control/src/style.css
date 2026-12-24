@@ -285,3 +285,11 @@ h2{font-size:20px;font-weight:550;line-height:1.3}
 .action-confirm::backdrop{background:#0009}
 .action-confirm p{white-space:pre-line}
 .action-confirm button{margin-right:8px}
+
+.fav-up,.fav-down{display:inline-flex;vertical-align:middle;margin-left:.5em}
+.fav-up{color:#63d49f}.fav-down{color:#ff847e}
+.fav-up svg,.fav-down svg{width:18px;height:18px;fill:currentColor}
+button.rate-up[aria-pressed=true],button[aria-label="Líbí"][aria-pressed=true]{background:#63d49f!important;color:#141619!important}
+button.rate-down[aria-pressed=true],button[aria-label="Nelíbí"][aria-pressed=true]{background:#ff847e!important;color:#141619!important}
+.area-history .day-row th{padding:12px 10px 6px;color:var(--gold);text-align:left;background:var(--panel)}
+.area-history .s-table progress{margin-left:8px;width:40%;height:6px;vertical-align:middle;accent-color:var(--gold)}

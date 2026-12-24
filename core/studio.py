@@ -197,7 +197,8 @@ def studio_router(store):
 
     @router.get('/catalog')
     def catalog(view:Literal['artists','albums','releases','tracks','history']='tracks',
-                year:str|None=None,q:str=Query('',max_length=200),artist:str|None=None,album:str|None=None,
+                device:str='',reason:str='',after:float|None=None,before:float|None=None,
+                person:str='',role:str='',year:str|None=None,q:str=Query('',max_length=200),artist:str|None=None,album:str|None=None,
                 release:str|None=None,genre:str|None=None,codec:str|None=None,
                 compilation:bool=False,letter:str=Query('',pattern='^[A-Z#]?$'),sub:str|None=None,
                 status:Literal['all','available','missing','issues','no_dr','liked','disliked']='all',
@@ -213,6 +214,14 @@ def studio_router(store):
             source += ' JOIN tracks_fts ON tracks_fts.rowid=t.rowid'
             conditions.append('tracks_fts MATCH ?')
             args.append(' AND '.join('"'+term+'"*' for term in terms))
+        if view=='history':
+            for expression,value in [('h.device_id=?',device),('h.reason=?',reason),('h.ended>=?',after),('h.ended<?',before)]:
+                if value not in (None,''):
+                    conditions.append(expression)
+                    args.append(value)
+        if person or role:
+            conditions.append("t.id IN (SELECT track_id FROM roles WHERE (?='' OR person=?) AND (?='' OR role=?))")
+            args.extend((person,person,role,role))
         if year is not None:
             conditions.append("coalesce(nullif(substr(c.year,1,4),''),'?')=?")
             args.append(year)
