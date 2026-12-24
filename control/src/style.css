@@ -326,3 +326,9 @@ button.rate-down[aria-pressed=true],button[aria-label="Nelíbí"][aria-pressed=t
   width:var(--action-size);height:var(--action-size);padding:4px;display:inline-grid;place-items:center
 }
 :is(.info-actions,.row-actions,.s-tools,.s-table,.ws-tabs,.ws-bar,.dialog-actions,.queue-panel .panel-head) button .icon{width:var(--action-icon);height:var(--action-icon)}
+
+/* Alpha.12 queue actions */
+.queue-head-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin-left:auto;flex-wrap:wrap}
+.playback .queue-head-actions>button{width:34px;height:34px;display:grid;place-items:center;padding:5px}
+.playback .queue-head-actions .sample,.playback .transport .sample{border:2px dashed currentColor;border-radius:4px;font-size:12px;font-weight:bold}
+.queue-head-actions .queue-saving{position:absolute;transform:translateY(30px);pointer-events:none}
