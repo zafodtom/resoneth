@@ -8,9 +8,9 @@ Implementation candidate committed; regression and acceptance pending. Baseline 
 - GUI-02: Remove redundant source sections and artist sections in album/track reader; preserve required attribution and Studio provenance.
 - GUI-03: Single lyrics search button; retain LRCLIB and synchronization.
 - GUI-04: Remove queue up/down buttons; retain drag and removal.
-- GUI-05: Browser title reflects selected player's artist, album and playback state.
+- GUI-05: Browser title reflects selected player's track title, artist and playback state (track before artist).
 - GUI-06: Favicon from existing Resoneth symbol.
-- GUI-07: Save playlist dialog: destination, conditional new name, cancel/save; preserve order and default duplicate policy (no duplicates).
+- GUI-07: Save playlist dialog: destination, conditional new name, cancel/save; preserve order and always preserve duplicates; omit count/order text and duplicate checkbox.
 - GUI-08: Clear stale errors on verified recovery, isolate player errors, retain ongoing errors and diagnostics.
 - GUI-09: Shared 100 random tracks icon across web.
 - GUI-10: Narrow album tip card, preserve cover and height, queue action beside cover; adjacent quick actions proposed in approved plan.
@@ -26,3 +26,11 @@ AC12-01 player layout; AC12-02 queue drag/remove/save/random; AC12-03 lyrics sea
 
 ## Deferred
 DIAG-01–08 (batch retries, waiting reasons, job identity, duplicate requests, API error details, provider status semantics, error classification, statistics); FIX-14/18/20/42. No AI, paid requests, new lyrics providers, schema changes or audio changes. No deferred implementation.
+
+### Owner acceptance corrections (rev. 2)
+
+- GUI-01: status text left of the three contiguous right-aligned queue actions.
+- GUI-02: hide provenance and license details in player reading mode; retain them in Studio and storage. Review provider attribution obligations before public release.
+- GUI-05/07: updated requirements above supersede the original defaults.
+- GUI-11: shared explicit history columns, full-width day separators, populated browser geometry regression.
+- Final CI and owner visual recheck required before deployment.
