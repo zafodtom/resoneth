@@ -563,7 +563,7 @@ def main(root):
             lists.get_by_text('Saved queue',exact=True).click()
             items=page.locator('.playlist-rows tbody tr')
             items.nth(1).wait_for()
-            assert items.count()==2
+            assert items.count()==3
             first=items.first.locator('td').nth(1).inner_text()
             page.get_by_role('button',name='Dolů',exact=True).first.click()
             assert items.nth(1).locator('td').nth(1).inner_text()==first
@@ -577,7 +577,7 @@ def main(root):
             direct.first.click()
             page.get_by_role('group',name='Operace fronty').get_by_text('Přidat do playlistu').click()
             picker=page.get_by_role('dialog',name='Přidat výběr do playlistu')
-            picker.get_by_label('Playlist',exact=True).select_option(label='Saved queue (2)')
+            picker.get_by_label('Playlist',exact=True).select_option(label='Saved queue (3)')
             with page.expect_response(lambda r:r.url.endswith('/batch') and r.status==200) as appended:
                 picker.get_by_role('button',name='Přidat výběr').click()
             payload=appended.value.request.post_data_json
