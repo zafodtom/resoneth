@@ -242,5 +242,9 @@ progress{accent-color:var(--gold)}
 .s-stream .s-history-table td,.s-stream .s-history-table th{padding:4px 8px;overflow-wrap:anywhere;vertical-align:middle}
 .s-history-table .s-title{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .s-history-table small{display:block;overflow-wrap:anywhere}
-.s-history-table .day-row th{position:static;width:auto;text-align:left}
+.s-stream .s-history-table .day-row td:last-child{position:static;width:auto;text-align:left;color:var(--gold);background:var(--panel);padding:8px 10px}
+.s-stream .s-history-table td:last-child,.s-stream .s-history-table th:last-child{width:auto}
+.s-stream .s-history-table td:nth-child(1),.s-stream .s-history-table td:nth-child(n+5){white-space:nowrap}
+.s-stream .s-history-table .day-row td{white-space:normal}
+.s-stream .s-history-table progress{max-width:100%;width:100%}
 .random-sample-icon{border:2px dashed currentColor;border-radius:4px;font-size:11px;font-weight:bold;padding:2px;line-height:1}
