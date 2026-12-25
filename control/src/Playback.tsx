@@ -300,11 +300,12 @@ export function Playback({studio,player,players,run,busy,onTransferred}:{studio:
     <div className="panels">
       <section className="panel queue-panel">
         <div className="panel-head"><h2>Fronta <small>{queue.total.toLocaleString("cs")}</small></h2>
-          <div className="queue-head-actions"><button className="sample" title="100 náhodných skladeb" aria-label="100 náhodných skladeb" disabled={queueDisabled}
+          <div className="queue-head-actions">
+          <small className="queue-saving" role="status" style={{visibility:moving||queueLoading?"visible":"hidden"}}>{moving?"Ukládám…":"Načítám…"}</small>
+          <button className="sample" title="100 náhodných skladeb" aria-label="100 náhodných skladeb" disabled={queueDisabled}
             onClick={async()=>{if(!queue.total||await confirmAction("Nahradit frontu až 100 náhodnými skladbami bez spuštění?"))void run("queue.sample",()=>update({operation:"replace",scope:"random_sample",start:false}));}}><Icon name="sample"/></button>
           <button title="Uložit frontu jako playlist" aria-label="Uložit frontu jako playlist" disabled={busy||moving||queueLoading||!queue.total} className="queue-save-button" onClick={()=>{setSavedList("");setSaveError("");setDestination("");keepDuplicates(false);setChoices([]);setSaveList({revision:queue.revision,total:queue.total,name:""});}}><Icon name="save"/></button>
-          {queueLoading&&<small role="status">Načítám…</small>}
-          <small className="queue-saving" role="status" style={{visibility:moving?"visible":"hidden"}}>Ukládám…</small>
+          
           <button title="Vyprázdnit frontu" aria-label="Vyprázdnit frontu" disabled={disabled||!queue.total} onClick={async()=>{if(await confirmAction("Vyprázdnit frontu a zastavit přehrávání?"))void run("queue.clear",async()=>{await update({operation:"clear"});});}}><Icon name="trash"/></button>
           </div>
         </div>
