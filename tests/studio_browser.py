@@ -586,6 +586,24 @@ def main(root):
             page.locator("aside").get_by_text("Nástroje",exact=True).click()
             page.locator('.task-grid').wait_for()
             assert page.locator('.task-grid button').count()==6
+            # Non-empty history: verify actual column geometry, including the day separator.
+            def history_fixture(route):
+                route.fulfill(json={"total":1,"items":[{"id":"2","event_id":"history-fixture","name":"Long fixture track title","artist":"Fixture artist","album":"Fixture album","duration":180,"elapsed":28,"ended":1766620800,"player":"Osiris","reason":"change","codec":"FLAC","dr":"6","track":3}]})
+            page.route("**/studio/catalog?**view=history**",history_fixture)
+            page.get_by_role('link',name='Historie',exact=True).click()
+            row=page.locator(".s-history-table tbody tr:not(.day-row)").first
+            row.wait_for()
+            assert row.locator("td").count()==8
+            header=page.locator(".s-history-table thead th")
+            for i in range(8):
+                h=header.nth(i).bounding_box()
+                b=row.locator("td").nth(i).bounding_box()
+                assert h and b and abs(h["x"]-b["x"])<3 and abs(h["width"]-b["width"])<3,(i,h,b)
+            assert row.bounding_box()["height"]<120
+            assert row.locator("td").nth(1).bounding_box()["width"]>150
+            day=page.locator(".s-history-table .day-row td")
+            assert day.bounding_box()["width"]>=row.bounding_box()["width"]-3
+            page.unroute("**/studio/catalog?**view=history**")
             # No real player: verify direct handoff to an active target and automatic selection.
             source = {"id":"save-fixture","slug":"save-fixture","name":"Source","online":True}
             target = {"id":"target","slug":"target","name":"Target","online":True}
