@@ -45,7 +45,7 @@ function App(){
       const now=await api<Now>(endpoint(titlePlayer)+"/now-playing");
       if(cancelled)return;
       const state=!now.online?"Nedostupný":now.state==="play"?"▶":now.state==="pause"?"Ⅱ":"■";
-      document.title=[state,now.track?.artist,now.track?.album,"Resoneth"].filter(Boolean).join(" · ");
+      document.title=[state,now.track?.title,now.track?.artist,"Resoneth"].filter(Boolean).join(" · ");
     }catch{if(!cancelled)document.title="Resoneth – Nedostupný";}
     finally{if(!cancelled)timer=setTimeout(load,3000);}};
     void load();return()=>{cancelled=true;clearTimeout(timer);};
