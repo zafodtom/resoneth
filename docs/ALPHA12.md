@@ -1,6 +1,6 @@
 # Resoneth 0.9.0-alpha.12 — GUI Refinement & Stabilization
 
-Implementation candidate committed; baseline Checks passed (5619f48, run 51933561915); subsequent maintenance CI and physical acceptance pending. Baseline alpha.11 08a52ca. Dev only; no deployment, merge, tag or release. Trimenor applies. Preserve SQLite v6, API v1, read-only audio, playback, queue, history, ratings, playlists and client compatibility.
+Implementation candidate committed; baseline Checks passed (5619f48, run 51933561915); maintenance Checks passed at 865d171 (run 52022997560); physical acceptance pending. Baseline alpha.11 08a52ca. Dev only; no deployment, merge, tag or release. Trimenor applies. Preserve SQLite v6, API v1, read-only audio, playback, queue, history, ratings, playlists and client compatibility.
 
 ## Requirements
 
@@ -39,9 +39,9 @@ Owner-approved maintenance exception (2026-12-26): explicit SoXR for the Linux P
 
 ### Maintenance audit (2026-12-26)
 
-- GUI-13: retain the selected album in the paginated artist tree and mark its ancestor album when a release is selected (2fb803d). Browser assertion for the selected album added in a006cc7; full out-of-page and release-entry acceptance remains open.
+- GUI-13: retain the selected album in the paginated artist tree and mark its ancestor album when a release is selected (2fb803d). Browser assertion added in a006cc7, responsive tree setup corrected in 2c4af98, and active artist expansion fixed in 865d171. Checks 52022997560 passed. Full out-of-page and release-entry acceptance remains open.
 - GUI-08: inspected player-scoped action notices and clearing on a new action. Recovery scenarios still require verification; no speculative behavior change.
 - FIX-14/18/20/42 and DIAG-01–08 remain explicitly deferred. No alpha.13 implementation.
 - Baseline Checks 51933561915 passed at 5619f48. Do not transfer that result to later commits. Physical DSD and storage checks remain separate.
 
-CZ: Oprava kontextu Studia a doplnění testu; výsledek nového CI a praktická akceptace dosud neověřeny.
+CZ: Oprava kontextu Studia a doplnění testu; CI 52022997560 úspěšné; praktická akceptace dosud neověřena.
