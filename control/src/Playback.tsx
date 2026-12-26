@@ -143,7 +143,7 @@ export function Playback({studio,player,players,run,busy,onTransferred}:{studio:
 
   useEffect(()=>{let done=false;const generation=moveState.current.generation;if(moveState.current.active)return;setQueueLoading(true);loadQueue().then(q=>{
     if(!done&&!moveState.current.active&&generation===moveState.current.generation){showQueue(q);setMoveError("");}
-  }).catch(e=>{if(!done)setMoveError(String(e));}).finally(()=>{if(!done)setQueueLoading(false);});return()=>{done=true;};},[base,now.revision,now.total,refresh]);
+  }).catch(e=>{if(!done)setMoveError(String(e));}).finally(()=>{if(!done)setQueueLoading(false);});return()=>{done=true;};},[base,now.revision,now.total,refresh,error]);
   useEffect(()=>{
     if(tab!=="search")return;
     setSearchError("");
@@ -153,7 +153,7 @@ export function Playback({studio,player,players,run,busy,onTransferred}:{studio:
       if(!done){setLibrary(data);setResultKey(searchKey);setSearchLoading(false);}
     }).catch(e=>{if(!done){setSearchError(String(e));setResultKey(searchKey);setSearchLoading(false);}});},200);
     return()=>{done=true;clearTimeout(timer);};
-  },[tab,searchTerm,hasSearch,searchPage,searchKey]);
+  },[tab,searchTerm,hasSearch,searchPage,searchKey,error]);
   useEffect(()=>{setInfoPage(0);},[tab,artist,albumArtist,album]);
   useEffect(()=>{
     if(tab!=="artist"&&tab!=="album")return;
@@ -164,7 +164,7 @@ export function Playback({studio,player,players,run,busy,onTransferred}:{studio:
       api<Page<Track>>("/library?limit="+size+"&offset="+infoPage*size+"&edition_track="+encodeURIComponent(track.id)).then(v=>{if(!done)setAlbumTracks(v);});
     request.catch(e=>{if(!done)setInfoError(String(e));}).finally(()=>{if(!done)setInfoLoading(false);});
     return()=>{done=true;};
-  },[tab,artist,albumArtist,album,infoPage,track?.id]);
+  },[tab,artist,albumArtist,album,infoPage,track?.id,error]);
   useEffect(()=>{
     if(!quick)return;
     const onKey=(e:KeyboardEvent)=>{if(e.key==="Escape"&&!busy)setQuick(null);};
