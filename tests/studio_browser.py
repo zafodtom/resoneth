@@ -424,6 +424,9 @@ def main(root):
             workspace.get_by_text('Uloženo v Core',exact=True).wait_for()
             center.get_by_role('button',name='Diskografie',exact=True).click()
             center.get_by_role('button',name='Album 98',exact=True).click()
+            # The selected album stays marked in the artist tree.
+            from playwright.sync_api import expect
+            expect(tree.locator('.branch-node section button[aria-current="true"]').filter(has_text='Album 98')).to_be_visible()
             assert center.get_by_role('button',name='Vydání (1)').count()==0
             def join_fixture(route):
                 target={'id':route.request.url.split('/')[-1],'title':'Album 98','n':4,'first_disc':1,'last_disc':1}
