@@ -54,3 +54,6 @@ CZ: Oprava kontextu Studia a doplnění testu; CI 52022997560 úspěšné; prakt
 - HTTPS-04/05: preserve HTTP clients and private LAN; [deployment/configuration and compatibility audit](CORE_PLAYER.md#https-behind-a-trusted-reverse-proxy-alpha12--https-0106). No client or database migration.
 - HTTPS-06: regression suite `tests/test_reverse_proxy.py` covers direct/proxied HTTP, trusted HTTPS, static assets, API mutations, redirects, host/scheme/port mismatches, malformed/duplicate headers, spoofed peer and headers, disabled trust and authenticated WebSocket. Local Python full suite: 213 tests passed before the additional entry-point regression; focused HTTPS suite: 8 tests passed after it. Frontend Node tests: 9 passed. CI and actual DSM topology/browser/device acceptance pending; record exact workflow result separately.
 - Physical DSM, mixed content and all device checks are not yet verified. No auto-deployment, DSM change or merge.
+
+### HTTPS shared-peer follow-up
+Explicit HTTPS origin allowlist with actual Host matching for Docker shared gateway; no forwarded trust in this mode. Correct Core version constant to alpha.12. CI and physical DSM acceptance pending. / Doplněn režim pro sdílenou bránu, bez důvěry forwarded hlavičkám; CI a praktická akceptace čekají.

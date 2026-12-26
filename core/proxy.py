@@ -35,7 +35,21 @@ def authority_parts(authority):
         return None
 
 
-def origin_allowed(scope):
+def public_origins(value):
+    """Exact HTTPS origins for shared-peer TLS termination, not proxy trust."""
+    result = set()
+    if not value.strip():
+        return frozenset()
+    for part in value.split(","):
+        part = part.strip()
+        authority = authority_parts(part[8:]) if part.startswith("https://") else None
+        if authority is None:
+            raise ValueError("RESONETH_ALLOWED_ORIGINS requires exact HTTPS origins")
+        result.add((authority[0], authority[1] or 443))
+    return frozenset(result)
+
+
+def origin_allowed(scope, allowed_origins=frozenset()):
     headers = Headers(scope=scope)
     origins = headers.getlist("origin")
     if not origins:
@@ -45,7 +59,18 @@ def origin_allowed(scope):
     scheme = {"ws": "http", "wss": "https"}.get(scope["scheme"], scope["scheme"])
     host = authority_parts(headers.get("host", ""))
     prefix = scheme + "://"
-    if scheme not in ("http", "https") or not origins[0].startswith(prefix) or host is None:
+    if scheme not in ("http", "https") or host is None:
+        return False
+    # Shared Docker peers cannot authenticate forwarded headers. Permit only
+    # an explicitly configured HTTPS browser origin matching the actual Host.
+    # This does not change the ASGI scheme, Host, peer or authentication.
+    if scheme == "http" and origins[0].startswith("https://"):
+        external = authority_parts(origins[0][8:])
+        if external is not None:
+            identity = (external[0], external[1] or 443)
+            if identity in allowed_origins and identity == (host[0], host[1] or 443):
+                return True
+    if not origins[0].startswith(prefix):
         return False
     origin = authority_parts(origins[0][len(prefix):])
     default = 443 if scheme == "https" else 80

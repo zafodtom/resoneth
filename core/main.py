@@ -16,12 +16,12 @@ from . import touch, ambient
 from .library import scan, search, embedded_covers
 from .models import Pair, QueueChange, Transport, Transfer, Preference, AnalyticsSetting, ActionEvent
 from .players import Players
-from .proxy import TrustedProxyMiddleware, origin_allowed, trusted_proxy_ips
+from .proxy import TrustedProxyMiddleware, origin_allowed, trusted_proxy_ips, public_origins
 from .transfer import handoff
 from .studio import studio_router, full_scan
 from protocol.messages import media_path, MAX_QUEUE, VERSION
 
-APP_VERSION="0.9.0-alpha.11"
+APP_VERSION="0.9.0-alpha.12"
 def studio_selection(store,body):
     """Expand a Studio shortcut using one read snapshot, retaining playlist duplicates."""
     play_list = body.scope=='playlist' and body.operation=='replace' and body.start
@@ -71,6 +71,9 @@ def studio_selection(store,body):
 
 def create_app(db_path=None,music_root=None,web_root=None):
     proxy_ips=trusted_proxy_ips(os.environ.get("RESONETH_TRUSTED_PROXY_IPS", ""))
+    allowed_origins=public_origins(os.environ.get("RESONETH_ALLOWED_ORIGINS", ""))
+    if proxy_ips and allowed_origins:
+        raise ValueError("Choose trusted proxy IPs or explicit public origins, not both")
     store=Store(db_path or os.environ.get("RESONETH_DB","/data/resoneth.sqlite"))
     music=Path(music_root or os.environ.get("RESONETH_MUSIC","/music"))
     players=Players(store)
@@ -129,7 +132,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
 
     @app.middleware("http")
     async def lan_guard(request:Request,call_next):
-        if not origin_allowed(request.scope):
+        if not origin_allowed(request.scope, allowed_origins):
             return JSONResponse({"detail":"Cross-origin access denied"},403)
         if request.method not in ("GET","HEAD","OPTIONS"):
             if request.headers.get("x-resoneth")!="1":
@@ -306,7 +309,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
 
     @app.websocket("/ws/v1/players/{id}")
     async def player_ws(ws:WebSocket,id:str):
-        if not host_allowed(ws.headers.get("host","")) or not origin_allowed(ws.scope):
+        if not host_allowed(ws.headers.get("host","")) or not origin_allowed(ws.scope, allowed_origins):
             await ws.close(code=1008)
             return
         try:

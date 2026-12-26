@@ -34,6 +34,7 @@ class ProxyTests(unittest.TestCase):
         env = patch.dict(os.environ, {
             "RESONETH_ALLOWED_HOSTS": f"{PUBLIC},{PUBLIC}:443,{PUBLIC}:8443,{INTERNAL},[::1]:8080",
             "RESONETH_TRUSTED_PROXY_IPS": PROXY,
+            "RESONETH_ALLOWED_ORIGINS": "",
         })
         env.start()
         self.addCleanup(env.stop)
@@ -139,6 +140,28 @@ class ProxyTests(unittest.TestCase):
                 with self.assertRaises(WebSocketDisconnect):
                     with c.websocket_connect(path, headers=headers):
                         pass
+
+    def test_shared_peer_explicit_origin(self):
+        with patch.dict(os.environ, {"RESONETH_TRUSTED_PROXY_IPS": "",
+                                     "RESONETH_ALLOWED_ORIGINS": "https://" + PUBLIC}):
+            app = create_app(self.root / "shared.sqlite", self.root, self.root / "web")
+        with self.client(CLIENT, app) as c:
+            headers = {"Host": PUBLIC, "Origin": "https://" + PUBLIC}
+            for path in ("/", "/assets/app.js", "/assets/app.css", HEALTH):
+                self.assertEqual(c.get(path, headers=headers).status_code, 200)
+            self.assertEqual(c.post(PAIR, json={}, headers={**headers, "X-Resoneth": "1"}).status_code, 200)
+            self.assertEqual(c.post(PAIR, json={}, headers=headers).status_code, 403)
+            for origin in ("https://other.invalid", "https://" + PUBLIC + ":8443", "null"):
+                self.assertEqual(c.get(HEALTH, headers={**headers, "Origin": origin}).status_code, 403)
+            self.assertEqual(c.get(HEALTH, headers=self.proxied()).status_code, 403)
+            self.assertEqual(c.get(HEALTH, headers={**headers, "Host": PUBLIC + ":8443"}).status_code, 403)
+            self.assertEqual(c.get(HEALTH, headers={"Origin": "http://" + INTERNAL}).status_code, 200)
+            self.assertEqual(c.get(HEALTH, headers={**headers, "Origin": "http://" + PUBLIC}).status_code, 200)
+            self.assertEqual(c.get(HEALTH, headers=list(headers.items()) + [("Origin", headers["Origin"])]).status_code, 403)
+            self.assertNotIn("access-control-allow-origin", c.get(HEALTH, headers=headers).headers)
+        with patch.dict(os.environ, {"RESONETH_ALLOWED_ORIGINS": "https://" + PUBLIC}):
+            with self.assertRaises(ValueError):
+                create_app(self.root / "invalid.sqlite", self.root)
 
     def test_server_preserves_raw_peer(self):
         # The production entry point must not let Uvicorn rewrite scheme/client
