@@ -163,8 +163,8 @@ function ArtistBranch({artist,scope,path,revision,move}:{
   return <div className="branch-node">
     <div><button aria-expanded={expanded} aria-label={(expanded?"Sbalit ":"Rozbalit ")+artist.name} onClick={()=>toggle(!expanded)}>{expanded?"⌄":"›"}</button>
       <button aria-current={path.at(-1)?.id===artist.id} onClick={()=>{toggle(true);open([target]);}}>{artist.name}</button></div>
-    {expanded&&<section><TreePages url={"/studio/catalog?"+params} revision={revision}
-      render={r=><button key={r.id} aria-current={path.at(-1)?.id===r.id} onClick={()=>open([target,{...r,kind:"album"}])}>{r.name}</button>}/></section>}
+    {expanded&&<section><TreePages url={"/studio/catalog?"+params} revision={revision} selected={path[0]?.id===artist.id&&path[1]?.kind==="album"?path[1]:undefined}
+      render={r=><button key={r.id} aria-current={path[0]?.id===artist.id&&path[1]?.id===r.id} onClick={()=>open([target,{...r,kind:"album"}])}>{r.name}</button>}/></section>}
   </div>;
 }
 export function Workspace({entry,overview,index,revision,update,leave,reviewAt,backToChecks}:Props){
