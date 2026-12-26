@@ -340,3 +340,11 @@ Každé potvrzené spojení vytvoří vedle databáze vlastní soubor .pre-join-
 EN · Owner checks remain pending. Verify mixed legacy editions, backup space, conflict choices, repeat scans, stale edits and contextual actions on a private copy. Each join retains one database copy without the transient Discogs cache. Keep a full snapshot for separate media.
 
 Lokálně 24. 12. 2026 prošlo 204 testů Pythonu, 9 testů Control, produkční sestavení a scénář Studia v Chromiu. Náhled konfliktů a zrušení v prohlížeči využily simulovanou odpověď. Skutečné spojení, kontrolu zálohy, odmítnutí neaktuálního náhledu a další indexaci ověřily testy Core na dočasné SQLite. / Local automation passed on synthetic data. Live acceptance is pending.
+
+## DSD128 resampling (2026-12-26)
+
+- Same MPD 0.25.2 binary/config, Pi 3B+ and Allo Boss PCM5122 on both reference players. DSD128 to PCM S24_LE, 384 kHz: output thread originally ~99–100% of one core with repeated silence-to-avoid-xrun warnings. Osiris distortion/silence. Forcing 176.4 kHz did not resolve overload and was reverted.
+- Sokar SoXR High ~32% and Very High ~42%; Osiris Very High ~48% (45.5–51.7%). No new underrun warnings in measured post-change windows. Actual DSD128 output remains 384 kHz/24 bit. Osiris owner listening assessment satisfactory; Sokar listening deferred. Short samples only.
+- Osiris FLAC test used direct output 96 kHz/24 bit, output thread 0–0.5%, no new warnings; exact bitwise identity not measured. No throttling during final sample.
+- Both live configurations were adjusted manually before this repository fix. Pending: reboot verification with the new setting, clean installer, distribution MPD 0.24.4, full FLAC matrix/bitwise check, DSD64/256, long playback and Sokar listening. Separate Osiris storage failure remains outside this audio fix; do not infer a healthy SD card from a successful reboot.
+- Regression tests lock the template, direct ALSA policy, existing Agent update boundary and Web source/output labels for DSD128 and PCM. CI to be verified on the exact commit.

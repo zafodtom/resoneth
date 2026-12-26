@@ -35,3 +35,25 @@ Reference player only; standard installer still uses distribution MPD. Separate 
 
 ## Optional GPIO button / volitelné tlačítko
 See [OS-08B](OSIRIS_GPIO.md) for compatible Core requirement, opt-in installation and config, GPIO permissions, offline/transfer policy and on-device acceptance. No GPIO dependency or access needed for default players.
+
+## DSD128 resampling correction / oprava převzorkování (2026-12-26)
+
+Default MPD template now selects SoXR explicitly, only when MPD needs sample-rate conversion. This does not impose an output rate, change DoP, enable a mixer, or modify originals. Tested with MPD 0.25.2 on both Pi 3B+ / Allo Boss PCM5122 players; both binaries were identical. Distribution MPD 0.24.4 advertises SoXR too, but this configuration has not been physically accepted on that version.
+
+```conf
+resampler {
+    plugin "soxr"
+    quality "very high"
+    threads "2"
+}
+```
+
+Existing players with the manually tested block in `/etc/mpd.conf` need no further change to survive normal reboots. Boot and agent-only updates do not regenerate MPD configuration. To check without changing playback:
+```bash
+sudo grep -A4 '^resampler[[:space:]]*{' /etc/mpd.conf
+systemctl is-active mpd
+systemctl show mpd -p ExecStart
+```
+Expect exactly one block matching the above. For an older installation without it, schedule maintenance: back up `/etc/mpd.conf`, add the block once (replace any existing resampler block rather than duplicating it), stop playback and restart MPD; restore the backup if startup fails. Keep other local options. The full Audio Foundation installer replaces the whole config from the template; do not use it just to migrate this setting. Agent-only installation intentionally leaves audio configuration untouched and must not interrupt playback for a resampler migration.
+
+Evidence and remaining acceptance: [combined acceptance](ACCEPTANCE_0.7-0.9.md#dsd128-resampling-2026-12-26).

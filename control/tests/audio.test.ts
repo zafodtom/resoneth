@@ -9,6 +9,11 @@ test("readable PCM and DSD formats, actual ALSA conversion",()=>{
   assert.equal(sourceFormat(dsd),"DSD64 · 2,8224 MHz · stereo");
   const now:Now={online:true,cursor:0,total:1,mode:"sequential",track:dsd,audio:"RUNNING",format:{format:"S24_LE",rate:"352800 (705600/2)",channels:"2"}};
   assert.equal(outputFormat(now),"DSD → PCM · 24 bit · 352,8 kHz · stereo");
+  const dsd128={...dsd,sample_rate:5644800};
+  assert.equal(sourceFormat(dsd128),"DSD128 · 5,6448 MHz · stereo");
+  assert.equal(outputFormat({...now,track:dsd128,format:{format:"S24_LE",rate:"384000 (768000/2)",channels:"2"}}),"DSD → PCM · 24 bit · 384 kHz · stereo");
+  const hires={...track,sample_rate:96000,bits:24};
+  assert.equal(outputFormat({...now,track:hires,format:{format:"S24_LE",rate:"96000 (768000/8)",channels:"2"}}),"PCM · 24 bit · 96 kHz · stereo");
   assert.match(outputFormat({...now,track:{...track,channels:4}}),/downmix/);
   assert.equal(outputFormat({...now,audio:"closed"}),"");
 });

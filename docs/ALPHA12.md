@@ -25,7 +25,9 @@ E00 audit/docs; E01 GUI-05/06/08/09; E02 GUI-01/02/03/04/07; E03 GUI-10/11; E04 
 AC12-01 player layout; AC12-02 queue drag/remove/save/random; AC12-03 lyrics search and sync; AC12-04 title/favicon; AC12-05 new/existing playlist and order; AC12-06 recovery and persistent errors; AC12-07 overview layout and speed; AC12-08 history columns/day groups/filters/ratings; AC12-09 provider controls and priorities; AC12-10 Studio entry from all relevant screens; AC12-11 compilations/multidisc/releases; AC12-12 Osiris/Sokar/Hermiod/Seth compatibility; AC12-13 data and performance preservation. Browser layout regression tests required; physical acceptance separate.
 
 ## Deferred
-DIAG-01–08 (batch retries, waiting reasons, job identity, duplicate requests, API error details, provider status semantics, error classification, statistics); FIX-14/18/20/42. No AI, paid requests, new lyrics providers, schema changes or audio changes. No deferred implementation.
+DIAG-01–08 (batch retries, waiting reasons, job identity, duplicate requests, API error details, provider status semantics, error classification, statistics); FIX-14/18/20/42. No AI, paid requests, new lyrics providers, schema changes or unrelated audio changes. No deferred implementation.
+
+Owner-approved maintenance exception (2026-12-26): explicit SoXR for the Linux Player template, direct ALSA preserved; [DSD128 acceptance](ACCEPTANCE_0.7-0.9.md#dsd128-resampling-2026-12-26). No version bump, production deployment or merge.
 
 ### Owner acceptance corrections (rev. 2)
 

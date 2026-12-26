@@ -236,3 +236,6 @@ ST-22–26 experimental scene isolation, hidden clock updates and forced repaint
 - A11-D11 Globální hledání patří Knihovně. Lokální filtr je nezávislý a přidání do fronty má vždy cílové zařízení. / Search preserves local context and accepts an explicit player target.
 - A11-D12 Rozdílný EDITION rozlišuje vydání i ve stejné složce. Spojení celého CD je výslovná volba s předností při další indexaci. / Distinct edition tags separate releases. Explicit disc membership survives rescans.
 - A11-D13 U starých importů chybějící původ nedoplňovat podle dnešního propojení. / Never infer historic attribution from current provider links.
+
+## AUDIO-DSD128 — explicit SoXR (2026-12-26)
+Owner approved repository correction after physical DSD128 tests. Select SoXR Very High, two requested threads in the MPD installation template, without globally forcing PCM. Keep existing agent-only update non-disruptive; older configurations require explicit audio maintenance. No MPD replacement, NAS write, Core or Windows change. Actual evidence and gaps: [acceptance](docs/ACCEPTANCE_0.7-0.9.md#dsd128-resampling-2026-12-26); [setup](docs/PLAYER_SETUP.md).

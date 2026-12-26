@@ -25,3 +25,8 @@ decoder {
 input_cache {
     size "128 MB"
 }
+resampler {
+    plugin "soxr"
+    quality "very high"
+    threads "2"
+}

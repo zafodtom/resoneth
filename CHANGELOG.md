@@ -5,6 +5,7 @@
 - Queue controls, playlist dialog review, lyrics search and reader cleanup.
 - Dynamic title, favicon, shared random sample icon and player-scoped errors.
 - Compact overview and history, provider priority drag ordering, contextual Studio entry.
+- Linux audio maintenance: select SoXR Very High with two requested threads for required resampling; retain direct ALSA and unforced PCM format. DSD128 playback improvement physically measured on both reference players, Osiris listening accepted; extended acceptance pending. / Oprava převzorkování DSD128 bez vynucení výstupu PCM.
 - Browser regression assertions added; CI and owner acceptance pending. SQLite v6 and API v1 unchanged.
 
 ## 0.9.0-alpha.11 · Data & Experience Refinement · dev
