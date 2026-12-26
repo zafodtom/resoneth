@@ -22,3 +22,44 @@ Core build on Synology, real full index, agent socket and pairing, 100+ queue an
 
 ## Development verification
 Run from source root: `python -m pip install -r tests/requirements.txt`, then `PYTHONPATH=.:player/linux python -m unittest discover -s tests -v`. Nine tests passed locally (real REST/WS with simulated MPD and two players; 120-entry queue, refill, reorder, reconnect/Core restart, transfer, random exclusion, event dedup, boot policy, path and access guards, incremental scan using fixture tags). MPD stream test used TCP fallback because AF_UNIX was unavailable in the test sandbox. Real catalog, Docker deployment, web UI and actual MPD hardware subsequently verified in single-player acceptance.
+
+
+## HTTPS behind a trusted reverse proxy (alpha.12 / HTTPS-01–06)
+
+Core remains a private LAN service: HTTPS encrypts the client-to-proxy connection, but does not add a GUI login, user authentication or encryption to the HTTP upstream. Never publish Core or the proxy to the Internet. Existing HTTP clients can keep their URLs, pairing and tokens. No database or protocol migration is required.
+
+### Configuration / konfigurace
+
+TLS ends at the proxy, not inside Core. The production command (`python -m core`) disables Uvicorn's independent proxy-header processing so its ASGI client address is the actual connected peer, not `X-Forwarded-For`. For an alternative ASGI launch use `uvicorn core.main:create_app --factory --no-proxy-headers`. Do not enable another proxy-header middleware or set Uvicorn to trust all clients.
+
+- `RESONETH_TRUSTED_PROXY_IPS`: empty by default, otherwise comma-separated **literal IP addresses of the immediate proxy as seen inside Core** (IPv4 or IPv6). No CIDRs, hostnames or wildcard. Invalid configuration stops startup.
+- `RESONETH_ALLOWED_HOSTS`: exact external Host authorities and all existing direct HTTP authorities, including `127.0.0.1:8080` for Docker health. The host allowlist is shared by HTTP and WebSocket. A custom DNS name requires explicit inclusion, with port if non-default (also list an explicit default port if the proxy actually sends it).
+- Only an explicitly trusted peer can supply single-valued `X-Forwarded-Proto` (`http` or `https`) and optional `X-Forwarded-Host` (original host and port). With no forwarded host the actual Host is retained. The effective scheme and authority apply to routing, redirects, static files and Origin checks. Invalid or duplicate trusted values fail closed. `Forwarded`, `X-Forwarded-For`, `X-Forwarded-Port`, and Referer never establish trust. The proxy must **replace**, not append, incoming forwarded headers; the backend must not be reachable via another path sharing the trusted peer identity.
+- Same-origin includes scheme, hostname and effective port (HTTP 80 / HTTPS 443); malformed and duplicate Origin values are rejected. Origin, host allowlist and JSON plus `X-Resoneth: 1` mutation guard remain in force. No permissive CORS configuration. WebSocket additionally checks Origin if present and still requires the existing valid device bearer token. Native clients without Origin remain supported. Referer alone is not an Origin substitute; ordinary navigation with external Referer remains valid. No session cookies or new authentication mechanism.
+
+Synthetic example only (replace values privately; do NOT copy the sample IP into a real allowlist):
+
+```dotenv
+RESONETH_TRUSTED_PROXY_IPS=192.0.2.10
+RESONETH_ALLOWED_HOSTS=resoneth.example.test,192.0.2.20:8095,127.0.0.1:8080
+```
+
+### Synology DSM 7 / Docker topology
+
+1. Back up the separate Core data directory using the established procedure. Preserve the existing local `.env` and music read-only mount. Upgrade the source and rebuild/recreate the Core container with the new Compose file; initially keep proxy trust empty.
+2. In DSM Control Panel → Login Portal → Advanced → Reverse Proxy keep separate HTTP and HTTPS source rules, both pointing to the existing HTTP Core destination. TLS certificate remains assigned to the HTTPS source. Under Custom Header, set **request** headers as follows, replacing existing entries rather than creating duplicate headers:
+
+   | Header | HTTP source | HTTPS source |
+   | --- | --- | --- |
+   | X-Forwarded-Proto | `http` | `https` |
+   | X-Forwarded-Host | public source host (include non-default port) | public source host (include non-default port) |
+   | Host | preserve original public authority (if configurable) | preserve original public authority (if configurable) |
+
+   Fixed values are appropriate when each rule serves exactly one hostname/port. Use the existing DSM WebSocket preset (Upgrade and Connection) and HTTP/1.1 upstream. Do not set Origin or Referer at the proxy. The headers must overwrite client-supplied values, not append them. See [DSM reverse proxy help](https://kb.synology.com/en-global/DSM/help/DSM/AdminCenter/system_login_portal_advanced?version=7).
+3. Identify the **actual immediate socket peer** using the Core access log with the new entry point: make a request via each proxy and a direct request from a separate LAN device, and compare the logged peer addresses (not X-Forwarded-For). Repeat from each distinct direct access path, including any NAS-host scripts or containers. Docker may show a bridge gateway address instead of the NAS LAN address. Never assume that the NAS address or bridge subnet is the trusted peer. If direct traffic shares the proxy peer (including a Docker userland proxy/NAT or local NAS paths), **do not enable trust** on that path. Isolate the proxy-to-Core route and restrict who can originate from the trusted address, or leave HTTPS proxy trust disabled until isolation is established. A bridge gateway shared with untrusted direct callers is not a trusted proxy identity. Do not grant the entire subnet or use wildcard trust.
+4. Only after verifying peer separation and header replacement, set the exact peer(s) and required authorities in the private `.env` and recreate Core (`docker compose up -d --build` from its source directory). No changes to player URLs are required. Verify `docker compose ps`, health and the logs.
+5. Practical acceptance: open both HTTP and HTTPS GUI in a clean browser tab, check JS/CSS/cover images and DevTools Network/Console, change a harmless GUI setting or exercise playback control, observe polling/live position, verify no mixed content and confirm Osiris, Sokar, Windows Player, Touch and the dashboard still update. Verify direct HTTP and HTTPS API health, same-origin and deliberately incorrect Origin (scheme/host/port) for both proxy rules. Directly send forged X-Forwarded-Proto/Host/For with an HTTPS Origin to the HTTP backend from an untrusted PC: it must be rejected (403), and must not redirect to a forged host. Repeat forged headers through the HTTPS proxy using a mismatching Origin: it must also reject because DSM replaces the headers. If a bypass succeeds or peer separation cannot be verified, clear the trusted IP variable and recreate Core. Keep HSTS off until practical acceptance.
+
+### Compatibility / kompatibilita
+
+Web GUI API calls, artwork and built assets use same-origin relative paths. FastAPI redirects use the resolved scheme and Host. The web GUI uses REST polling rather than a browser WebSocket; persistent device WebSockets are bearer-authenticated. Linux Player/Display and Windows Player derive their transport from the configured Core URL (HTTP/WS or HTTPS/WSS), and Touch uses HTTP or TLS upstream with standard certificate validation while retaining its private local HTTP kiosk. With trusted CA installed, new HTTPS client URLs may be tested individually, but existing HTTP agents do not need migration. Seth Dashboard is a separate repository/runtime: the audited main-branch adapter uses server-side read-only urllib requests to configured RESONETH_URL and dashboard-relative artwork URLs, so the existing HTTP path still works without browser mixed content. No source changes to it in this patch; physical integration check required. No disabling certificate validation. Core has no session-cookie or GUI-login mechanism to migrate. Client TLS trust stores, DSM header overwrite behavior, Docker peer separation and physical acceptance are installation-specific and not verified by automated tests.

@@ -239,3 +239,8 @@ ST-22–26 experimental scene isolation, hidden clock updates and forced repaint
 
 ## AUDIO-DSD128 — explicit SoXR (2026-12-26)
 Owner approved repository correction after physical DSD128 tests. Select SoXR Very High, two requested threads in the MPD installation template, without globally forcing PCM. Keep existing agent-only update non-disruptive; older configurations require explicit audio maintenance. No MPD replacement, NAS write, Core or Windows change. Actual evidence and gaps: [acceptance](docs/ACCEPTANCE_0.7-0.9.md#dsd128-resampling-2026-12-26); [setup](docs/PLAYER_SETUP.md).
+
+
+## HTTPS-01–06 — alpha.12 maintenance (2026-12-27)
+
+Owner approved reverse-proxy compatibility before alpha.13. Root cause: Core compared browser Origin to the internal HTTP scheme. Trust only explicit socket-peer IP addresses; preserve original authority or accept one overwritten forwarded host from a trusted peer. Disable Uvicorn's independent proxy processing; no trust in forwarded client identity or Referer, no cross-origin or CSRF exception, no forced HTTPS on direct clients. No deployment, merge or release. / Přesná konfigurace, oddělení proxy od přímých klientů a akceptace: [Core and Player setup](docs/CORE_PLAYER.md#https-behind-a-trusted-reverse-proxy-alpha12--https-0106).

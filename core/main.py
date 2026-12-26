@@ -16,6 +16,7 @@ from . import touch, ambient
 from .library import scan, search, embedded_covers
 from .models import Pair, QueueChange, Transport, Transfer, Preference, AnalyticsSetting, ActionEvent
 from .players import Players
+from .proxy import TrustedProxyMiddleware, origin_allowed, trusted_proxy_ips
 from .transfer import handoff
 from .studio import studio_router, full_scan
 from protocol.messages import media_path, MAX_QUEUE, VERSION
@@ -69,6 +70,7 @@ def studio_selection(store,body):
         return [r[0] for r in rows]
 
 def create_app(db_path=None,music_root=None,web_root=None):
+    proxy_ips=trusted_proxy_ips(os.environ.get("RESONETH_TRUSTED_PROXY_IPS", ""))
     store=Store(db_path or os.environ.get("RESONETH_DB","/data/resoneth.sqlite"))
     music=Path(music_root or os.environ.get("RESONETH_MUSIC","/music"))
     players=Players(store)
@@ -127,9 +129,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
 
     @app.middleware("http")
     async def lan_guard(request:Request,call_next):
-        origin=request.headers.get("origin")
-        expected=f"{request.url.scheme}://{request.headers.get('host','')}"
-        if origin and origin!=expected:
+        if not origin_allowed(request.scope):
             return JSONResponse({"detail":"Cross-origin access denied"},403)
         if request.method not in ("GET","HEAD","OPTIONS"):
             if request.headers.get("x-resoneth")!="1":
@@ -306,7 +306,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
 
     @app.websocket("/ws/v1/players/{id}")
     async def player_ws(ws:WebSocket,id:str):
-        if not host_allowed(ws.headers.get("host","")):
+        if not host_allowed(ws.headers.get("host","")) or not origin_allowed(ws.scope):
             await ws.close(code=1008)
             return
         try:
@@ -622,4 +622,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
         @app.get("/system")
         @app.get("/studio")
         def ui(): return FileResponse(web/"index.html")
+    # Outermost: resolve the trusted public scheme/authority before LAN checks and routing.
+    app.add_middleware(TrustedProxyMiddleware, trusted_ips=proxy_ips)
     return app
+

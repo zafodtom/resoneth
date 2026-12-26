@@ -97,3 +97,8 @@ Plymouth physical acceptance NOK; recovered and retired. Approved Seth-derived f
 
 ## Sokar Splash final — 2026-12-23
 Owner approved terminal v3 (original large glyph, SOKAR/RESONETH, animated indeterminate indicator, by zafod; no initialization caption). Graphic fbi boot physically verified: no rainbow, console or login; service started 17.9 s, stopped cleanly 22.4 s, Touch loaded 44.4 s; four main services active, zero failed units. Terminal prototype visible for 21 seconds; Unicode and layout verified on LCD, final v3 visually approved. Early tty experiment blocked boot and was recovered using systemd.mask; do not repeat or add early console hooks. Optional installer migrates prototype to bounded nonblocking terminal service after graphic stop; no new dependencies, no audio changes. Integrated installer/reboot and repeat playback acceptance remain pending. / Finální vzhled schválen, integrovaná instalace a opakovaný restart dosud neověřeny.
+
+
+## Alpha.12 — HTTPS maintenance (2026-12-27)
+
+HTTPS-01–06 owner-approved stabilization before alpha.13; implementation on dev, [contract and manual setup](docs/CORE_PLAYER.md#https-behind-a-trusted-reverse-proxy-alpha12--https-0106), [acceptance status](docs/ALPHA12.md). No schema/audio/client changes, deployment, merge or release. Alpha.13 and deferred items remain outside this correction.

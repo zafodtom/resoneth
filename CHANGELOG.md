@@ -6,6 +6,7 @@
 - Dynamic title, favicon, shared random sample icon and player-scoped errors.
 - Compact overview and history, provider priority drag ordering, contextual Studio entry.
 - Linux audio maintenance: select SoXR Very High with two requested threads for required resampling; retain direct ALSA and unforced PCM format. DSD128 playback improvement physically measured on both reference players, Osiris listening accepted; extended acceptance pending. / Oprava převzorkování DSD128 bez vynucení výstupu PCM.
+- HTTPS reverse proxy: explicit trusted socket peers, Origin/Host and JSON guards retained, WebSocket Origin protection and unchanged direct HTTP; [configuration](docs/CORE_PLAYER.md#https-behind-a-trusted-reverse-proxy-alpha12--https-0106). / Oprava HTTPS přes reverzní proxy, bez povinné migrace klientů.
 - Browser regression assertions added; CI and owner acceptance pending. SQLite v6 and API v1 unchanged.
 
 ## 0.9.0-alpha.11 · Data & Experience Refinement · dev
@@ -148,3 +149,4 @@ Owner approved terminal v3 (original large glyph, SOKAR/RESONETH, animated indet
 
 ## Sokar LCD ghosting investigation — 2026-12-24
 ST-22–26 experimental scene isolation, hidden clock updates and forced repaint reverted at owner's request; physical tests did not resolve ghosting despite passing CI 51459529022 and 51460651939. Temporary renderer and clock relocation tests did not eliminate the original imprint; restore clock/date upper left. Direct RGB565 framebuffer test (800×480, 1600-byte stride), with Cog and terminal splash stopped, showed visible artifacts and owner reported residual rectangle corner after 120 seconds of geometric shapes followed by uniform gray. DSI mode 800×480 at 60.03 Hz, 30 MHz, no reported undervoltage/throttling. Suspect LCD retention/panel electronics or display driving compatibility; exact cause unconfirmed, Volumio comparison not performed. No boot, audio, input or Core changes. Close application workaround investigation; preserve approved Touch and splash functionality. Physical rollback acceptance pending.
+

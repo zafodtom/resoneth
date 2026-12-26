@@ -9,7 +9,7 @@ Personal-first, local-first high-fidelity music system. Architecture approved 20
 
 Read [ARCHITECTURE.md](ARCHITECTURE.md), [DECISIONS.md](DECISIONS.md), [ROADMAP.md](ROADMAP.md), [AGENTS.md](AGENTS.md) and [docs/HARDWARE.md](docs/HARDWARE.md) before development. Czech specification is authoritative; maintain English documentation alongside implementation. License decision pending dependency review (Apache-2.0 preferred). See [Player setup](docs/PLAYER_SETUP.md) for verified baseline and remaining clean-install acceptance.
 
-Version 0.2.0: [Core and Player setup](docs/CORE_PLAYER.md). Single-player NAS integration accepted; see [acceptance results](docs/ACCEPTANCE_0.2.md). Historical single-player baseline.
+Version 0.2.0: [Core and Player setup](docs/CORE_PLAYER.md). For optional HTTPS on alpha.12 see [trusted reverse proxy configuration and acceptance](docs/CORE_PLAYER.md#https-behind-a-trusted-reverse-proxy-alpha12--https-0106). Single-player NAS integration accepted; see [acceptance results](docs/ACCEPTANCE_0.2.md). Historical single-player baseline.
 
 Historical 0.2.1: [combined acceptance and MPD experiment](docs/ACCEPTANCE_0.2.1.md).
 
@@ -22,3 +22,4 @@ Stable baseline 0.6.0 · [Windows Player](docs/WINDOWS.md) — Windows x64. Func
 Vývoj / Development · [0.9.0-alpha.12 · GUI Refinement & Stabilization](docs/ALPHA12.md) · implementation candidate; CI and acceptance pending; alpha.11 baseline · [Roadmap](ROADMAP.md)
 
 Před prvním otevřením v6 vytvořte úplnou zálohu dat Core a ověřte obnovu do nového adresáře. Po migraci proveďte úplnou indexaci. / Take and verify an independent snapshot before upgrading. Keep media read-only and rescan all tags once after migration.
+
