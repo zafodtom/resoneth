@@ -157,6 +157,8 @@ function ArtistBranch({artist,scope,path,revision,move}:{
   artist:Row;scope:Scope;path:Item[];revision:number;move:(place:Place)=>void
 }){
   const [expanded,toggle]=useState(path[0]?.id===artist.id);
+  const active=path[0]?.kind==="artist"&&path[0]?.id===artist.id;
+  useEffect(()=>{if(active)toggle(true);},[active]);
   const target:Item={...artist,kind:"artist"};
   const open=(items:Item[])=>move({...start("artists",items),scope});
   const params=new URLSearchParams({view:"albums",artist:artist.id,...scope});
