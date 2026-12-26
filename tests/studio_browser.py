@@ -425,6 +425,9 @@ def main(root):
             center.get_by_role('button',name='Diskografie',exact=True).click()
             center.get_by_role('button',name='Album 98',exact=True).click()
             # The selected album stays marked in the artist tree.
+            browse=tree.get_by_role('button',name='Procházet knihovnu',exact=True)
+            if browse.is_visible():
+                browse.click()
             from playwright.sync_api import expect
             expect(tree.locator('.branch-node section button[aria-current="true"]').filter(has_text='Album 98')).to_be_visible()
             assert center.get_by_role('button',name='Vydání (1)').count()==0
