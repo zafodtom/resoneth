@@ -499,7 +499,12 @@ class Ingest:
             summary=dr.album([f.get('analysis',{}) for f in audio])
             plan['dynamic_range']=summary
             for item in audio:
-                actual=item.get('analysis',{}).get('dynamic_range',{}).get('value')
+                reading=item.get('analysis',{}).get('dynamic_range',{})
+                if reading and reading.get('method')!=dr.METHOD:
+                    note='Starší metoda DR. Pro aktuální výpočet znovu ověřte soubory.'
+                    if note not in plan['warnings']:plan['warnings'].append(note)
+                    continue
+                actual=reading.get('value')
                 tagged=dr.tag_number(item.get('technical',{}).get('dr'))
                 if actual is not None and tagged is not None and actual!=tagged:
                     plan['warnings'].append(f"{PurePosixPath(item['path']).name} · DR tag {tagged}, odhad {actual}.")

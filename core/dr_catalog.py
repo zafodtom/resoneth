@@ -46,7 +46,7 @@ def control(engine,release,action):
         if not rows or len(rows)>2000 or any(not t['digest'] or reserved_path(t['source']) or
             not t['source'].lower().endswith(('.flac','.dsf')) for t in rows):
             raise HTTPException(409,'Vyberte indexované vydání FLAC nebo DSF s audio otisky.')
-        job=dict(release=release,state='running',index=0,total=len(rows),revision=signature(rows),errors=0)
+        job=dict(release=release,method=METHOD,state='running',index=0,total=len(rows),revision=signature(rows),errors=0)
     else:
         if job.get('release')!=release or (job['state'],action) not in (
                 ('running','pause'),('paused','resume'),('running','cancel'),('paused','cancel')):
@@ -59,7 +59,7 @@ def tick(engine):
     job=status(engine)
     if job['state']!='running':return
     rows=tracks(engine,job['release'])
-    if signature(rows)!=job['revision']:
+    if job.get('method')!=METHOD or signature(rows)!=job['revision']:
         job['state']='stale';save(engine,job);return
     row=rows[job['index']]
     try:
@@ -73,7 +73,7 @@ def tick(engine):
         if reply is None:return
         if not reply['ok']:raise ValueError('Unreadable track')
         result=reply['files'][0]
-        if result.get('payload')!=row['digest'] or not result.get('dynamic_range'):
+        if result.get('payload')!=row['digest'] or result.get('dynamic_range',{}).get('method')!=METHOD:
             raise ValueError('Analysis unavailable')
         if stat_info(safe_path(engine.root,row['source'],file=True))!={k:row[k] for k in ('size','mtime_ns')}:
             raise ValueError('Stale track')
@@ -89,6 +89,6 @@ def tick(engine):
             report=results(engine,job['release'])['album']
             if report['value'] is not None:
                 engine.store.execute('INSERT OR REPLACE INTO import_analysis VALUES(?,?,?,?,?,?)',
-                    ('album:'+signature([r['digest'] for r in rows]),METHOD,'v1','equal track weighting',
+                    ('album:'+signature([r['digest'] for r in rows]),METHOD,'v2','equal track weighting',
                      json.dumps(report),engine.clock()))
     save(engine,job)

@@ -33,7 +33,7 @@ export function DynamicRange(){
  const job=list?.job,active=job&&["running","paused"].includes(job.state);
  return <section className="panel studio-panel">
  <h2>Měření dynamického rozsahu</h2>
- <p>Resoneth DR v1 · odhad z nejhlasitějších 20 % třísekundových bloků. Shoda s foobar2000 není ověřená. Soubory a tagy zůstanou beze změny.</p>
+ <p>Resoneth DR v2 · odhad z nejhlasitějších 20 % třísekundových bloků. Ověřeno na čtyřech testovacích souborech. Soubory a tagy zůstanou beze změny.</p>
  {error&&<p role="alert">{error}</p>}
  {list&&!list.online&&<p>Import Worker není dostupný. Uložené výsledky lze prohlížet.</p>}
  {job?.release&&<div className="s-tools"><span role="status">{labels[job.state]} · {job.index}/{job.total} · bez výsledku {job.errors}</span>

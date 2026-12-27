@@ -391,3 +391,7 @@ Local focused suite 22 tests OK with two Mutagen skips. Additional evidence cove
 ### AC13 DR v1
 
 Local analytical tests passed for known block energy and peaks, stereo averaging, silence, short tracks, incomplete albums, restart, immutable tags and cache invalidation by changed audio identity. Local generated FLAC fixture estimates in order 0, 10, 2, 14 and album 6. These are Resoneth results only. Reference component/version, independent readings and standard tag compatibility remain unverified. No production library touched.
+
+### AC13 DR v2 calibration
+
+Compared all four user-returned test FLACs with the generated originals. Original file SHA256 matched the initial manifest and audio frames matched after tagging. The DR Meter 1.0.8 page was supplied as reference. No plugin was executed here. V2 track results 0, 10, 11, 14 match all DYNAMIC RANGE values. Unrounded mean 8.73713 rounds to 9, matching ALBUM DYNAMIC RANGE in all files. V1 variable track was 2 and album 6. This is calibration on the same fixtures, not independent validation. No real library or writeback. O02 remains open for broader validation.

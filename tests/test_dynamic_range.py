@@ -31,6 +31,19 @@ class TestRange(unittest.TestCase):
         self.assertAlmostEqual(r['db'],10*math.log10(15))
         self.assertEqual(r['value'],12)
 
+    def test_case_reference_group(self):
+        # Equivalent duty cycles to the four tagged calibration FLACs.
+        mono=self.measure([0,1,0,-1]*375,100)
+        stereo=self.measure([x for i in range(3000) for x in (int(i%40<4),int(i%40==0))],100,2)
+        variable=self.measure([(.8 if i<300 else .2) if i%25==0 else 0 for i in range(1900)],100)
+        short=self.measure([int(i%50==0) for i in range(200)],100)
+        readings=[mono,stereo,variable,short]
+        self.assertEqual([x['value'] for x in readings],[0,10,11,14])
+        self.assertEqual(variable['used'],1)
+        self.assertAlmostEqual(variable['db'],10*math.log10(12.5))
+        self.assertEqual(album([dict(dynamic_range=r) for r in readings])['value'],9)
+        self.assertIsNone(album([dict(dynamic_range=dict(variable,method='resoneth-dr-v1'))])['value'])
+
     def test_stereo_channels_and_incomplete_album(self):
         frames=[x for i in range(150) for x in (int(i%30==0),int(i%10==0))]
         r=self.measure(frames,channels=2)
@@ -45,7 +58,7 @@ class TestRange(unittest.TestCase):
         self.assertIsNone(self.measure([0]*90)['value'])
         self.assertEqual(self.measure([1,0,0])['status'],'short')
         self.assertEqual(self.measure([1]*31)['blocks'],2)
-        self.assertIsNone(self.measure([1]+[0]*89)['value'])
+        self.assertEqual(self.measure([1]+[0]*89)['value'],12)
         self.assertEqual(self.measure([1]*90)['value'],0)
         with self.assertRaises(ValueError):self.measure([1],channels=2)
 
@@ -88,3 +101,28 @@ class TestRange(unittest.TestCase):
             self.assertEqual(file_hash(path),before)
             store.execute("UPDATE sources SET digest='other'")
             self.assertIsNone(dr_catalog.results(engine,rid)['album']['value'])
+
+    @unittest.skipUnless(shutil.which('ffmpeg'),'ffmpeg unavailable')
+    def test_compare_tagged_copy_against_original(self):
+        try:
+            from mutagen.flac import FLAC
+        except ImportError:self.skipTest('mutagen unavailable locally')
+        import json,io
+        from contextlib import redirect_stdout
+        from scripts.dr_reference import compare
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);copies=root/'copies';copies.mkdir()
+            path=root/'variable.flac'
+            subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i',
+                "aevalsrc='if(lt(t,3),0.8,0.2)*if(lt(mod(n,100),4),1,0)':s=44100:d=19",
+                '-c:a','flac',str(path)],check=True)
+            data={'tracks':[dict(file=path.name,sha256=file_hash(path))]}
+            (root/'reference.json').write_text(json.dumps(data))
+            copy=copies/path.name;shutil.copyfile(path,copy)
+            f=FLAC(copy);f['dynamic range']=['11'];f['album dynamic range']=['11'];f.save()
+            output=io.StringIO()
+            with redirect_stdout(output):compare(root,None,'fixture',copies)
+            self.assertIn('variable.flac Resoneth 11 reference 11',output.getvalue())
+            self.assertIn('Album Resoneth 11 reference 11',output.getvalue())
+            copy.write_bytes(copy.read_bytes()[:-1])
+            with self.assertRaises(ValueError):compare(root,None,'fixture',copies)

@@ -1,8 +1,8 @@
-"""Resoneth DR estimate v1. Separate from file tags and third-party reports."""
+"""Resoneth DR estimate v2. Separate from file tags and third-party reports."""
 import math
 import re
 
-METHOD='resoneth-dr-v1'
+METHOD='resoneth-dr-v2'
 
 def rounded(value):
     return math.floor(value+0.5)
@@ -53,13 +53,18 @@ class Meter:
     def finish(self):
         self.flush()
         n=len(self.blocks[0])
-        k=max(1,(n+4)//5)
+        # Use the nearest whole number of windows for the loudest fifth.
+        k=max(1,(n+2)//5)
         result=dict(method=METHOD,blocks=n,used=k if n else 0,db=None,value=None,channels=[])
         if not n:return dict(result,status='empty')
         for rows in self.blocks:
             top=sorted((power for power,_ in rows),reverse=True)[:k]
             rms=math.sqrt(math.fsum(top)/k)
-            peak=sorted((p for _,p in rows),reverse=True)[int(n>1)]
+            peaks=sorted((p for _,p in rows),reverse=True)
+            peak=peaks[int(n>1)]
+            # A single loud window can put the second peak below the
+            # selected RMS. In that case use the maximum for this channel.
+            if peak<rms:peak=peaks[0]
             if rms<=0 or peak<=0:return dict(result,status='no_reference_peak')
             result['channels'].append(max(0.0,20*math.log10(peak/rms)))
         score=math.fsum(result['channels'])/self.channels

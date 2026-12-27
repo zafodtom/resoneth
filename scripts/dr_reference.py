@@ -4,7 +4,8 @@ from pathlib import Path
 import json
 import subprocess
 from worker.analysis import analyze,read_dr_report
-from core.dr import album
+from core.dr import album,tag_number
+from core.identity import fingerprint
 from core.ingest_shared import file_hash
 
 def generate(folder):
@@ -24,24 +25,52 @@ def generate(folder):
     (folder/'reference.json').write_text(json.dumps(output,indent=2))
     print([(r['file'],r['dynamic_range']['value']) for r in rows],output['album'])
 
-def compare(folder,report,version):
+def compare(folder,report,version,tagged=None):
+    """Recalculate with the current method even if the original manifest predates it."""
     data=json.loads((folder/'reference.json').read_text())
-    actual=read_dr_report(report)
-    if actual['status']!='reported_only' or len(actual['tracks'])!=len(data['tracks']):
+    actual=read_dr_report(report) if report else None
+    if actual and (actual['status']!='reported_only' or len(actual['tracks'])!=len(data['tracks'])):
         raise ValueError('Expected a complete report in the original file order')
     print('Reference component:',version)
-    for row,value in zip(data['tracks'],actual['tracks']):
-        if file_hash(folder/row['file'])!=row['sha256']:raise ValueError('Fixture changed')
-        print(row['file'],'Resoneth',row['dynamic_range']['value'],'reference',value)
-    print('Album Resoneth',data['album']['value'],'reference',actual['album'])
+    results=[]
+    albums=set()
+    for i,row in enumerate(data['tracks']):
+        name=row['file']
+        if Path(name).name!=name or not name.endswith('.flac'):raise ValueError('Invalid fixture name')
+        original=folder/name
+        if file_hash(original)!=row['sha256']:raise ValueError('Original fixture changed')
+        if tagged:
+            from mutagen.flac import FLAC
+            path=tagged/name
+            if fingerprint(original,lambda:None)!=fingerprint(path,lambda:None):
+                raise ValueError('Audio frames changed')
+            tags=FLAC(path)
+            def number(key):
+                fields=tags.get(key,[])
+                if len(fields)!=1 or tag_number(fields[0]) is None:raise ValueError('Missing or ambiguous DR tag')
+                return tag_number(fields[0])
+            value=number('dynamic range')
+            albums.add(number('album dynamic range'))
+        else:
+            path=original
+            value=actual['tracks'][i]
+            albums.add(actual['album'])
+        result=analyze(path)
+        if result['integrity']!='verified':raise ValueError('Unverified fixture')
+        results.append(result)
+        print(name,'Resoneth',result['dynamic_range']['value'],'reference',value)
+    if len(albums)!=1:raise ValueError('Conflicting album tags')
+    print('Album Resoneth',album(results)['value'],'reference',albums.pop())
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('folder',type=Path)
-    parser.add_argument('--report',type=Path)
+    group=parser.add_mutually_exclusive_group()
+    group.add_argument('--report',type=Path)
+    group.add_argument('--tagged',type=Path)
     parser.add_argument('--component')
     args=parser.parse_args()
-    if args.report:
+    if args.report or args.tagged:
         if not args.component:parser.error('Specify component name and version')
-        compare(args.folder,args.report,args.component)
+        compare(args.folder,args.report,args.component,args.tagged)
     else:generate(args.folder)
