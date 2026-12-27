@@ -93,7 +93,6 @@ export function Playback({studio,player,players,run,busy,onTransferred,onStatus}
     const target=await api<Player & {queue_revision:number;queue_total:number}>(endpoint(destination.id)+"/status");
     if(!target.online||target.mpd!=="ok")
       throw Error("Cílový přehrávač není dostupný.");
-    if(target.queue_total>0&&!await confirmAction("Přesunout přehrávání na "+destination.name+" a nahradit jeho frontu ("+target.queue_total+" skladeb)?"))return;
     try{
       const result=await api<{warning?:string|null}>(base+"/transfer","POST",{
         target_id:destination.id,source_revision:now.revision,target_revision:target.queue_revision,
@@ -286,11 +285,11 @@ export function Playback({studio,player,players,run,busy,onTransferred,onStatus}
           <button title="Další skladba" aria-label="Další skladba" disabled={disabled||now.cursor+1>=now.total} onClick={()=>send("next")}><Icon name="next"/></button>
           <button title="Zastavit" aria-label="Zastavit" disabled={disabled||!track} onClick={()=>send("stop")}><Icon name="stop"/></button>
           <button title="Náhodné přehrávání fronty" aria-label="Náhodné přehrávání fronty" aria-pressed={queue.mode==="random"} className={queue.mode==="random"?"chosen":""} disabled={queueDisabled||!queue.total} onClick={()=>run("queue.mode",()=>update({operation:"mode",mode:queue.mode==="random"?"sequential":"random"}))}><Icon name="shuffle"/></button>
-          {players.some(p=>p.id!==player.id&&p.online)&&<label className="move-player" title="Přesunout přehrávání na jiné zařízení">
+          {players.some(p=>p.id!==player.id&&p.online)&&<label className="move-player" title="Přesunout přehrávání na jiné zařízení; přepíše cílovou frontu.">
             <Icon name="transfer"/>
             <select aria-label="Cílový přehrávač" value="" disabled={queueDisabled||settling||!track?.entry_id||(!playing&&now.state!=="pause"&&now.state!=="stop")}
               onChange={e=>{if(e.target.value)void movePlayback(e.target.value);}}>
-              <option value="" disabled>Přesunout přehrávání</option>
+              <option value="" disabled>Přesunout · nahradí frontu cíle</option>
               {players.filter(p=>p.id!==player.id&&p.online).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
             </select></label>}
           <div className="spacer"/>{track&&<>

@@ -4,7 +4,7 @@
 
 - Synchronize selected device header and Player state; prepared duration and unknown queue count.
 - Filter Wikidata candidates with preview-compatible type checks; localize provider errors, counts and formats.
-- Distinguish search editions and confirm replacement of nonempty destination queues. Preserve alpha.14 import and schema/protocol.
+- Distinguish search editions and explain replacement of destination queues. Preserve alpha.14 import and schema/protocol.
 - [Acceptance and remaining physical checks](docs/ALPHA15.md).
 
 ## 0.9.0-alpha.13 · Library Ingest & Quality Management · dev candidate

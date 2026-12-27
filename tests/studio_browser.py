@@ -640,6 +640,8 @@ def main(root):
             page.goto(f'http://127.0.0.1:{sock.getsockname()[1]}/?player=save-fixture')
             assert not page.get_by_role("button",name="Přesunout",exact=True).count()
             page.wait_for_function("document.title.startsWith('▶')")
+            expect(page.locator(".zone summary .player-state")).to_have_attribute("aria-label","Hraje")
+            expect(page.get_by_label("Cílový přehrávač",exact=True).locator("option").first).to_have_text("Přesunout · nahradí frontu cíle")
             assert page.locator("link[rel=icon]").count()==1
             actions=page.locator(".queue-head-actions")
             actions.get_by_role("button",name="100 náhodných skladeb").wait_for()

@@ -10,10 +10,12 @@ Baseline: alpha.14 `e0f85e4`, retaining import functionality, schema 7 and proto
 | RPL-04 | Unknown queue count is shown as a dash; confirmed empty queue shows zero. | First load, reload and offline failure. |
 | RPL-05 | Czech pluralization, provider format display and readable errors. | One/two/five candidates or selections, legacy cached format list. |
 | UX-01/04 | Search year, edition, audio format and full path hint; complete titles on hover. | Multiple releases with same track names. |
-| UX-02 | Confirm replacement of nonempty receiving queue; existing revision conflict protection remains. | Cancel and confirm on disposable queues. |
+| UX-02 | Explicit label explains destination queue replacement; existing direct handoff and revision guards remain. | Verify direct transfer and clear label. |
 
-Desktop Player at 800 × 480 is lower priority; dedicated Touch remains unchanged. No new transport features or forced provider matches. No audio, schema, import protocol or native client change. No physical deployment, main merge or release.
+Desktop Player at 800 × 480 is lower priority; dedicated Touch remains unchanged. Preserve the previously accepted direct handoff (OS09); no additional confirmation. No new transport features or forced provider matches. No audio, schema, import protocol or native client change. No physical deployment, main merge or release.
 
 Local checks: 11 Control unit tests passed; 2 focused Python tests passed (mock Wikidata and isolated SQLite search); TypeScript/Vite production build performed. Physical NAS/Player and existing alpha.14 A01–A14 acceptance remain open. Check Actions on this candidate before rollout.
 
 CI follow-up: first isolated-lab run started both containers but failed on a stale alpha.14 literal in the health assertion; compare to the repository VERSION instead. The full Core unit suite and Control unit/build steps passed on that first candidate. Recheck the new commit's full CI.
+
+Browser smoke on the previous candidate reached the direct transfer case and timed out on the added modal. The accepted direct-handoff interaction is restored; its label explicitly explains that the receiving queue is replaced. Added assertion for header state despite stale list state.
