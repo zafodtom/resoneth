@@ -56,4 +56,14 @@ CZ: Oprava kontextu Studia a doplnění testu; CI 52022997560 úspěšné; prakt
 - Physical DSM, mixed content and all device checks are not yet verified. No auto-deployment, DSM change or merge.
 
 ### HTTPS shared-peer follow-up
-Explicit HTTPS origin allowlist with actual Host matching for Docker shared gateway; no forwarded trust in this mode. Correct Core version constant to alpha.12. CI and physical DSM acceptance pending. / Doplněn režim pro sdílenou bránu, bez důvěry forwarded hlavičkám; CI a praktická akceptace čekají.
+Explicit HTTPS origin allowlist with actual Host matching for Docker shared gateway; no forwarded trust in this mode. Correct Core version constant to alpha.12. CI and physical DSM acceptance passed for 537a990. / Režim sdílené brány: CI a praktická akceptace úspěšné.
+
+#### HTTPS final acceptance (2026-12-27)
+
+- Tested implementation: 537a9901c8e237cbb9a218cb59af6ae99155ffcd. Checks run 52028286196 and Windows Player run 52028286181 completed successfully.
+- Owner rebuilt and deployed Core; health reports alpha.12, protocol 1, schema 6, touch 1.
+- Owner-provided PowerShell results: HTTPS same origin 200; foreign origin 403; HTTP proxy 200; direct HTTP 200; direct spoofed forwarded headers with HTTPS origin 403; incorrect origin port 403. All six expected outcomes passed.
+- Owner subsequently confirmed all practical checklist items work. Individual browser redirect traces were not supplied; shared-peer mode does not attest TLS or rewrite internal scheme. Keep trusted proxy IPs empty for shared peers and Core private.
+- HTTPS maintenance closed on owner acceptance. This does not close unrelated GUI, audio or storage acceptance items. No merge or release performed.
+
+CZ: Všech šest síťových testů a praktická kontrola uživatelem úspěšné; HTTPS údržba uzavřena. Ostatní akceptační položky nejsou tímto automaticky uzavřeny.
