@@ -56,3 +56,5 @@ Ověřeno podle kódu adaptérů a simulovaných odpovědí. Dostupnost údajů 
 Výběr se ověřuje proti krátkodobému náhledu, cílové identitě a revizi. Šestihodinová životnost se týká dočasných údajů Discogs. Výslovně potvrzená fakta zůstávají i po restartu. Automatická obnova nesmí přepsat uživatelem vymazané pole. Ruční oprava cizího textu zachovává dostupnou atribuci. UI odlišuje chybějící údaje a nepodporované položky u tří srovnávaných adaptérů.
 
 EN · Explicitly selected fields persist independently of temporary provider responses. Offline fixtures exercise the application contract. No live entitlement, completeness or redistribution rights were verified.
+
+Import alpha.14 využívá stejnou operaci compare. Detail vydání a seznam pozic jsou krátkodobé, bez uložení surové odpovědi. Výslovně vybraná faktická metadata do návrhu (názvy, interpreti, číslování a dostupná pole vydání) se ukládají s původem; žádné audio ukázky, vzdálené obaly ani profily se při této operaci nekopírují. MusicBrainz recording ID má samostatné potvrzení. Nenahrazuje se ručně editované pole, včetně ručně odstraněné hodnoty. Offline import zůstává nezávislý na externích službách.

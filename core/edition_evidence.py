@@ -60,6 +60,8 @@ def discogs_record(data):
         values = {x[key] for x in data.get(items) or [] if x.get(key)}
         if len(values)==1:
             out[field]=values.pop()
+    out.update(country=data.get('country'),label=', '.join(x['name'] for x in data.get('labels') or [] if x.get('name')))
+    out['positions']=discogs_positions(tracks)
     if all(t.get('type_','track')=='track' and not t.get('sub_tracks') for t in tracks):
         out.update(listing([(x.get('title'),clock(x.get('duration'))) for x in tracks]))
     return out
@@ -72,6 +74,10 @@ def apple_record(match, items):
     tracks = [x for x in items if x.get('wrapperType')=='track'
               and x.get('collectionId')==match['collectionId']]
     positions = [(int(x.get('discNumber') or 1),int(x.get('trackNumber') or 0)) for x in tracks]
+    out['positions']=[dict(disc=d,track=n,title=x.get('trackName'),artist=x.get('artistName'),
+                           seconds=(positive(x.get('trackTimeMillis')) or 0)/1000,
+                           external_id=str(x.get('trackId') or '')) for (d,n),x in zip(positions,tracks) if d>0 and n>0]
+    out['country']=match.get('country')
     if len(set(positions))==len(tracks) and all(min(p)>0 for p in positions) and out['count']:
         out.update(listing([(x.get('trackName'),(positive(x.get('trackTimeMillis')) or 0)/1000)
                             for _,x in sorted(zip(positions,tracks))],out['count']))
@@ -88,7 +94,9 @@ def brainz_record(data):
         out['release_type']=formats.pop()
     if len(numbers)==1:
         out['catalog_number']=numbers.pop()
+    out.update(country=data.get('country'),label=', '.join(x['label']['name'] for x in data.get('label-info') or [] if x.get('label',{}).get('name')))
     tracks=[]
+    positions=[]
     for i,m in enumerate(media,1):
         rows=m.get('tracks') or []
         if not rows or int(m.get('position',i))!=i or int(m.get('track-count',len(rows)))!=len(rows):
@@ -96,8 +104,15 @@ def brainz_record(data):
         for j,t in enumerate(rows,1):
             if int(t.get('position',j))!=j:
                 return out
-            tracks.append((t.get('title'),(positive(t.get('length')) or 0)/1000))
+            seconds=(positive(t.get('length')) or 0)/1000
+            rec=t.get('recording') or {}
+            credit=t.get('artist-credit') or rec.get('artist-credit') or []
+            positions.append(dict(disc=i,track=j,title=t.get('title'),seconds=seconds,
+                artist=''.join(str(c.get('name') or '')+str(c.get('joinphrase') or '') for c in credit),
+                external_id=rec.get('id')))
+            tracks.append((t.get('title'),seconds))
     out.update(listing(tracks,data.get('track-count')))
+    out['positions']=positions
     return out
 
 
@@ -109,7 +124,7 @@ def discogs_positions(rows):
         title=str(item.get('title') or '').strip()
         if not match or not 0<len(title)<=300 or item.get('type_','track')!='track' or item.get('sub_tracks'):
             continue
-        result.append(dict(disc=int(match[1] or 1),track=int(match[2]),title=title,seconds=clock(item.get('duration'))))
+        result.append(dict(disc=int(match[1] or 1),track=int(match[2]),title=title,seconds=clock(item.get('duration')),artist=', '.join(x['name'] for x in item.get('artists') or [] if x.get('name'))))
     return result
 
 

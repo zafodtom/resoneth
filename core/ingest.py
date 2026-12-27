@@ -71,10 +71,21 @@ class Preview(Revision):
 class ProviderSearch(Revision):
     provider:Literal['MusicBrainz','Discogs','iTunes','TheAudioDB']
 
-class ProviderSelect(Revision):
-    fields:list[Literal["album","albumartist","date"]]=Field(default_factory=list,max_length=3)
+class ProviderDetail(Revision):
     token:str=Field(max_length=64)
     external_id:str=Field(max_length=80)
+
+class TrackChoice(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    index:int=Field(ge=0,lt=500)
+    fields:list[Literal['title','artist','tracknumber','discnumber']]=Field(default_factory=list,max_length=4)
+    confirm_id:bool=False
+
+class ProviderSelect(ProviderDetail):
+    fields:list[Literal["album","albumartist","date","label","catalognumber"]]=Field(default_factory=list,max_length=5)
+    tracks:dict[str,TrackChoice]=Field(default_factory=dict,max_length=MAX_FILES)
+    missing_only:bool=True
+    confirm_id:bool=True
 
 class Confirm(Revision):
     hash:str=Field(min_length=64,max_length=64)
@@ -314,30 +325,84 @@ class Ingest:
         self.provider_previews[token]=(now+300,id,body.revision,body.provider,{h['external_id']:h for h in hits})
         return dict(token=token,hits=hits,state=result.state,retry=result.retry)
 
+    def provider_detail(self,id,body):
+        from . import ingest_external as ext
+        row=self.check(id,body.revision)
+        preview=self.provider_previews.get(body.token)
+        if not preview or preview[0]<=self.clock() or preview[1:3]!=(id,body.revision) or body.external_id not in preview[4]:
+            raise HTTPException(409,'Obnovte externí náhled.')
+        if row['state']!='draft' or preview[3] not in self.manager.adapters:
+            raise HTTPException(409,'Zdroj nebo návrh není připraven.')
+        hit=preview[4][body.external_id]
+        if 'comparison' not in hit:
+            result=self.manager.attempt(preview[3],'compare',dict(kind='release',external_id=body.external_id))
+            if result.state!='ready' or not isinstance(result.value,dict):
+                return dict(state=result.state,retry=result.retry)
+            raw=result.value
+            record={k:ext.clean(raw.get(k)) for k in ('name','credit','year','label','country','catalog_number','release_type')}
+            positions=[]
+            for r in (raw.get('positions') or [])[:500]:
+                if not isinstance(r,dict):continue
+                d,n=number(r.get('disc')),number(r.get('track'))
+                title=ext.clean(r.get('title'))
+                if not d or not n or not title:continue
+                key=ext.clean(r.get('external_id'))
+                if preview[3]=='MusicBrainz' and key:
+                    from uuid import UUID
+                    try:
+                        if str(UUID(key))!=key:key=''
+                    except ValueError:key=''
+                else:key='' # Only MusicBrainz recording identities are supported by Studio.
+                positions.append(dict(disc=d,track=n,title=title,artist=ext.clean(r.get('artist')),
+                    external_id=key,seconds=ext.positive(r.get('seconds'))))
+            record.update(count=number(raw.get('count')) or len(positions),url=ext.link(preview[3],body.external_id),
+                          tracks=positions,local=ext.compare(row['payload']['files'],positions))
+            hit['comparison']=record
+        return dict(state='ready',retry=0,**hit['comparison'])
+
     def provider_select(self,id,body):
-        row=self.check(id,body.revision);preview=self.provider_previews.pop(body.token,None)
+        row=self.check(id,body.revision);preview=self.provider_previews.get(body.token)
         if not preview or preview[0]<=self.clock() or preview[1:3]!=(id,body.revision) or body.external_id not in preview[4]:
             raise HTTPException(409,'Obnovte externí náhled.')
         if preview[3] not in self.manager.adapters:raise HTTPException(409,'Zdroj je vypnutý.')
         data=row['payload']
         if row['state']!='draft':raise HTTPException(409,'Návrh není připraven.')
-        if body.fields:
-            if preview[3]!='MusicBrainz':raise HTTPException(422,'Zdroj povoluje pouze výběr ID.')
-            hit=preview[4][body.external_id]
-            values=dict(album=hit['name'],albumartist=hit['credit'],date=year(hit['year']))
-            for k in body.fields:
-                value=values[k].strip()
-                if not value or any(ord(ch)<32 for ch in value):raise HTTPException(422,'Pole není dostupné.')
-                for item in data['files']:
-                    if item['role']!='audio' or not item['selected']:continue
-                    if item.get('provenance',{}).get(k,{}).get('source')=='manual':
-                        raise HTTPException(409,'Ručně upravené pole je chráněné.')
-                    item.setdefault('effective',{})[k]=value
-                    item.setdefault('provenance',{})[k]=dict(source=preview[3],external_id=body.external_id,at=self.clock())
-        links={x['provider']:x for x in data.get('links',[])}
-        links[preview[3]]=dict(provider=preview[3],external_id=body.external_id)
-        data['links']=list(links.values())
+        hit=preview[4][body.external_id]
+        detail=hit.get('comparison',{})
+        provider=preview[3]
+        if (body.fields or body.tracks) and provider not in ('MusicBrainz','Discogs','iTunes'):
+            raise HTTPException(422,'Zdroj povoluje pouze výběr ID.')
+        if provider!='MusicBrainz' and (body.fields or body.tracks) and not detail:
+            raise HTTPException(422,'Nejprve porovnejte vydání.')
+        def apply(item,k,value,external_id=body.external_id):
+            value=str(value or '').strip()
+            if not value or len(value)>300 or any(ord(ch)<32 for ch in value):
+                return
+            if item.get('provenance',{}).get(k,{}).get('source')=='manual':return
+            if body.missing_only and item.get('effective',{}).get(k) and item.get('provenance',{}).get(k,{}).get('source')!='inferred':return
+            item.setdefault('effective',{})[k]=value
+            item.setdefault('provenance',{})[k]=dict(source=provider,external_id=external_id,at=self.clock())
+        values=dict(album=detail.get('name') or hit['name'],albumartist=detail.get('credit') or hit['credit'],
+                    date=year(detail.get('year') or hit['year']),label=detail.get('label'),catalognumber=detail.get('catalog_number'))
+        audio={f['path']:f for f in data['files'] if f['role']=='audio' and f['selected']}
+        remote=detail.get('tracks',[])
+        if set(body.tracks)-set(audio) or len({t.index for t in body.tracks.values()})!=len(body.tracks):
+            raise HTTPException(422,'Párování musí být jednoznačné.')
+        if any(t.index>=len(remote) for t in body.tracks.values()):raise HTTPException(422,'Neznámá externí skladba.')
+        for item in audio.values():
+            for k in body.fields:apply(item,k,values[k])
+        for path,choice in body.tracks.items():
+            item=audio[path];r=remote[choice.index]
+            fields=dict(title=r['title'],artist=r['artist'],tracknumber=r['track'],discnumber=r['disc'])
+            for k in choice.fields:apply(item,k,fields[k],r['external_id'] or body.external_id)
+            if choice.confirm_id and r['external_id'] and provider=='MusicBrainz':
+                item['recording_id']=r['external_id']
+        if body.confirm_id:
+            links={x['provider']:x for x in data.get('links',[])}
+            links[provider]=dict(provider=provider,external_id=body.external_id)
+            data['links']=list(links.values())
         self.save(row,data,'draft',row['revision']+1)
+        self.provider_previews.pop(body.token,None)
         return self.draft(id)
 
     def candidates(self,album,artist,files,links=()):
@@ -477,7 +542,7 @@ class Ingest:
                     if data['kind']!='singles':effective['tracktotal']=str(sum(di==d for di in discs))
                     changes={k:v for k,v in effective.items() if v!=f.get('original',{}).get(k,'')}
                     planned.append(dict(source=f['path'],dest=dest,size=f['size'],mtime_ns=f['mtime_ns'],
-                        sha256=analysis.get('sha256',''),analysis=analysis,changes=changes,role='audio'))
+                        sha256=analysis.get('sha256',''),analysis=analysis,changes=changes,role='audio',recording_id=f.get('recording_id'),provenance=f.get('provenance',{})))
                 cover=None
                 for f in files:
                     if f['role']=='audio':continue
@@ -644,6 +709,8 @@ class Ingest:
                 raise ValueError('Audio receipt mismatch')
             value=read_tags(file,rel)
             value.update(id=uid(),path=rel,digest=evidence['analysis']['payload'],artwork=cover,scanning=True,**stat_info(file))
+            value['import_origin']=row.get('provenance',{})
+            value['recording_id']=row.get('recording_id')
             entries.append(value)
         with self.store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
@@ -657,6 +724,12 @@ class Ingest:
                 c.execute('INSERT INTO sources VALUES(?,?)',(t['id'],t['digest']))
                 c.execute('INSERT INTO media_info VALUES(?,?,?)',(t['id'],t.get('discs',0),int(t.get('embedded',False))))
                 project(c,t)
+                if t.get('recording_id'):
+                    c.execute("INSERT OR IGNORE INTO external_links VALUES('track',?,'MusicBrainz',?,'manual',?)",
+                              (t['id'],t['recording_id'],self.clock()))
+                for field,origin in t.get('import_origin',{}).items():
+                    c.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',
+                              (f'provenance:track:{t["id"]}:und:{field}',json.dumps(origin)))
             if plan['action']=='materials':
                 release=c.execute('SELECT folder FROM releases WHERE id=?',(plan['release_id'],)).fetchone()
                 if not release or release[0]+'/Artwork'!=plan['target'] or entries:
@@ -844,6 +917,9 @@ def router(ingest):
     @api.post('/drafts/{id}/external')
     def external(id:str,body:ProviderSearch):
         return JSONResponse(guarded(ingest.provider_search,id,body),headers={'Cache-Control':'no-store'})
+    @api.post('/drafts/{id}/external/detail')
+    def external_detail(id:str,body:ProviderDetail):
+        return JSONResponse(guarded(ingest.provider_detail,id,body),headers={'Cache-Control':'no-store'})
     @api.post('/drafts/{id}/external/select')
     def select(id:str,body:ProviderSelect):return guarded(ingest.provider_select,id,body)
     @api.post('/drafts/{id}/preview')

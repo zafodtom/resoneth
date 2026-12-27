@@ -273,3 +273,12 @@ Local targeted tests: import 25 (23 pass, 2 skipped); DR 6 (5 pass, 1 skipped). 
 English: fast tagged-FLAC preparation proves encoded identity, not decodability. Optional deep analysis, current-method DR writeback only to new copies with complete album evidence, vectorized PCM with scalar fallback, read-only catalogue DR projection and conservative draft metadata inference. No real NAS benchmark yet.
 
 Local targeted runs: import/metadata 32 (30 pass, 2 skipped), DR 7 (6 pass, 1 skipped), Studio 63 pass, Overview 3 pass. Final full CI pending.
+
+### Série 3 – E04, porovnání vydání a skladeb
+
+- Společný provider manager a stávající operace compare; detail je pouze dočasný náhled navázaný na návrh, revizi, zdroj a kandidáta. Opakované otevření téhož detailu v platném náhledu nevolá API.
+- MusicBrainz, Discogs a iTunes: dostupné detaily vydání (rok, formát, země, vydavatelství, katalogové číslo, počet skladeb a odkaz) a seznam skutečných pozic, názvů, interpretů a délek. TheAudioDB zatím pouze potvrzení ID.
+- Návrh jednoznačného párování z metadat bez dekódování, s ruční volbou a odmítnutím duplicitního mapování. Výběr názvu, interpreta, čísla disku/skladby jednotlivě nebo hromadný výběr názvů a interpretů. Výchozí režim doplňuje prázdné a nahradí pouze odvozené návrhy; ručně změněná i vymazaná pole chrání i při výslovném přepisování.
+- Potvrzení ID vydání je nezávislé na převzetí hodnot. MusicBrainz recording ID lze samostatně potvrdit pro spárovanou skladbu; při publikaci zůstává v external_links. Vybraná metadata v návrhu, původ jednotlivých polí v potvrzeném plánu a katalogových settings; neupravené vstupy zůstávají nedotčeny.
+- E04 zůstává otevřená: rozšířené role/ISRC, texty a další interní informace, volba a náhled lokálního/embedded/externího obalu, úplná akceptace poskytovatelů a reálný import.
+- Ověření: čtyři offline testy párování/adaptérů, pět stávajících testů edition evidence, tři testy výběru importu a lokální TypeScript kontrola komponenty Import. Úplná CI po commitu.

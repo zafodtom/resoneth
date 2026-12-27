@@ -119,3 +119,5 @@ SQLite v7 adds import drafts, immutable plans, jobs, reservations, receipts, eve
 [ALPHA14](docs/ALPHA14.md) supersedes the requirement to decode the same FLAC before and after each tag write. Exact verified copy, unchanged encoded frames and STREAMINFO, preserved source validation, immutable journal and no-clobber publication remain mandatory. No change to Core/Worker boundary, schema or protocol; existing receipts remain readable.
 
 Fast preparation records encoded-only verification separately from decoded PCM verification. DR measurements use the existing import_analysis store and current audio identity; tag values retain priority. Metadata inference modifies persistent draft only. Worker-only vector processing does not alter Core dependencies or protocol.
+
+Import E04: dočasný detail používá sdílený provider manager a edition evidence. Výběr je vázán tokenem na revizi návrhu; jednoznačné návrhy párování nečtou audio. Potvrzené recording ID MusicBrainz a původ polí jsou přeneseny teprve při atomickém katalogovém dokončení importu; samotný náhled nemění katalog ani soubory.

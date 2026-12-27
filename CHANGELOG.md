@@ -167,3 +167,5 @@ ST-22–26 experimental scene isolation, hidden clock updates and forced repaint
 - Fast encoded FLAC preparation when DR tags are complete; optional deep validation.
 - Worker-only vectorized DR measurement, missing-tag writeback to new FLAC copies, read-only catalogue DR fallback and provenance.
 - Infer conservative draft metadata from existing tags, explicit folder/track conventions and assigned genre aliases.
+
+- Alpha.14 development / série 3: importní porovnání externích vydání a pozic skladeb, ruční mapování, bezpečný výběr faktických metadat a nezávislé potvrzení identity (MusicBrainz recording ID). E04 částečně; rozšířené kredity a obaly zbývají.

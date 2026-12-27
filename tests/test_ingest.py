@@ -12,7 +12,7 @@ from unittest.mock import patch
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from core.db import Store,uid
-from core.ingest import Ingest,Revision,Analyze,Edit,Preview,Confirm,Group,ProviderSearch,ProviderSelect,read_metadata
+from core.ingest import Ingest,Revision,Analyze,Edit,Preview,Confirm,Group,ProviderSearch,ProviderDetail,ProviderSelect,read_metadata
 from core.ingest_shared import reserved_path,safe_path,file_hash,rename_noreplace
 from core.library import scan
 from core.main import create_app
@@ -410,13 +410,44 @@ class ImportFixture(unittest.TestCase):
             [dict(mbid=key,name='Other title',year='1998',credit='Other artist')])},{'MusicBrainz':30})
         hits=self.ingest.provider_search(d['id'],ProviderSearch(revision=d['revision'],provider='MusicBrainz'))
         result=self.ingest.provider_select(d['id'],ProviderSelect(revision=d['revision'],token=hits['token'],
-            external_id=key,fields=['album','date']))
+            external_id=key,fields=['album','date'],missing_only=False))
         item=result['payload']['files'][0]
         self.assertEqual(item['effective']['date'],'1998')
         self.assertEqual(item['original']['date'],'2001')
         self.assertEqual(item['effective']['albumartist'],'Fixture artist')
         self.assertEqual(item['provenance']['album']['external_id'],key)
         self.assertEqual(self.source.read_bytes(),b'x')
+
+    def test_external_track_selection_and_manual_protection(self):
+        self.source.write_bytes(b'x');d=self.discover();release=uid();recording=uid()
+        path=d['payload']['files'][0]['path']
+        d=self.ingest.edit(d['id'],Edit(revision=d['revision'],files={path:{'tags':{'title':'Manual title','artist':''}}}))
+        clock=[0];calls=[]
+        def adapter(op,row):
+            calls.append(op)
+            if op=='release':return Result('review',[dict(external_id=release,name='Candidate')])
+            return Result('ready',dict(name='Candidate',label='Label',positions=[
+                dict(disc=1,track=1,title='External title',artist='External artist',seconds=.1,external_id=recording)]))
+        self.ingest.manager=MetadataManager({'MusicBrainz':adapter},{'MusicBrainz':60},clock=lambda:clock[0])
+        hits=self.ingest.provider_search(d['id'],ProviderSearch(revision=d['revision'],provider='MusicBrainz'))
+        request=ProviderDetail(revision=d['revision'],token=hits['token'],external_id=release)
+        self.assertEqual(self.ingest.provider_detail(d['id'],request)['state'],'waiting')
+        clock[0]=1
+        detail=self.ingest.provider_detail(d['id'],request)
+        self.assertEqual(detail['local'][0]['index'],0)
+        self.assertEqual(self.ingest.provider_detail(d['id'],request),detail)
+        self.assertEqual(calls,['release','compare'])
+        d=self.ingest.provider_select(d['id'],ProviderSelect(**request.model_dump(),fields=['album','label'],
+            tracks={path:dict(index=0,fields=['title','artist'],confirm_id=True)},confirm_id=False))
+        item=d['payload']['files'][0]
+        self.assertEqual(item['effective']['title'],'Manual title')
+        self.assertEqual(item['effective']['artist'],'') # explicit manual deletion
+        self.assertEqual(item['effective']['album'],'Fixture album')
+        self.assertEqual(item['effective']['label'],'Label')
+        self.assertEqual(item['recording_id'],recording)
+        self.assertFalse(d['payload'].get('links'))
+        self.assertEqual(self.source.read_bytes(),b'x')
+        with self.assertRaises(HTTPException):self.ingest.provider_detail(d['id'],request)
 
     def test_existing_dr_report_is_evidence_only(self):
         from worker.analysis import read_dr_report
