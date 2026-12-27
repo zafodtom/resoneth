@@ -695,6 +695,7 @@ class ImportFixture(unittest.TestCase):
         self.assertEqual(result['error'],'InterruptedCleanup')
         self.assertEqual(result['files'][0]['recovery'],'restored')
         self.assertEqual(self.source.read_bytes(),original)
+        self.heartbeat()  # run_once uses wall time, this fixture advances the Core clock
         self.decision(job,'force')
         self.assertFalse(self.source.exists())
         self.assertTrue(self.store.one('SELECT id FROM tracks'))
