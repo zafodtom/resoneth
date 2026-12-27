@@ -633,6 +633,25 @@ def main(root):
             actions.get_by_role("button",name="100 náhodných skladeb").wait_for()
             assert actions.locator("button").count()==3
             assert actions.locator("svg text").text_content()=="100"
+            # GUI-08: failed edit remains visible after authoritative queue reload.
+            def failed_edit(route):
+                if route.request.method=="POST":
+                    route.fulfill(status=409,json={"detail":"Fixture edit conflict"})
+                else:
+                    route.continue_()
+            queue_pattern="**/players/save-fixture/queue*"
+            page.route(queue_pattern,failed_edit)
+            remove=page.locator('[data-queue-position="1"]').get_by_role("button",name=re.compile("^Odstranit z fronty:"))
+            expect(remove).to_be_enabled()
+            remove.click()
+            warning=page.get_by_role("alert").filter(has_text="Fixture edit conflict")
+            expect(warning).to_be_visible()
+            expect(remove).to_be_enabled()
+            expect(warning).to_be_visible()
+            assert "Obnovuji" not in warning.inner_text()
+            warning.get_by_role("button",name="Zavřít upozornění fronty").click()
+            expect(warning).to_have_count(0)
+            page.unroute(queue_pattern,failed_edit)
             seeks=[]
             page.route("**/info/*/track",lambda r:r.fulfill(json={"rows":[
                 {"language":"cs","data":{"translation":"Volný překlad"}},
