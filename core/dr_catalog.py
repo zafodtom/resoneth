@@ -3,6 +3,7 @@ import json
 from fastapi import HTTPException
 from .db import uid
 from .dr import METHOD,album
+from .identity import fingerprint
 from .ingest_shared import signature,safe_path,stat_info,reserved_path
 
 KEY='ingest:dr:current'
@@ -28,6 +29,7 @@ def results(engine,release):
     for row in rows:
         hit=cached.get(row['digest'])
         if hit:row.update(dynamic_range=json.loads(hit['result']),measured=hit['measured'])
+        row['dr_source']='tag' if row.get('dr') else METHOD if row.get('dynamic_range',{}).get('value') is not None else None
     return dict(tracks=rows,album=album(rows))
 
 def record(engine,result):
@@ -39,14 +41,19 @@ def record(engine,result):
 
 def control(engine,release,action):
     job=status(engine)
-    if action=='start':
+    if action in ('start','start_missing'):
         if job['state'] in ('running','paused') or not engine.online():
             raise HTTPException(409,'Probíhá měření nebo Worker není dostupný.')
         rows=tracks(engine,release)
         if not rows or len(rows)>2000 or any(not t['digest'] or reserved_path(t['source']) or
             not t['source'].lower().endswith(('.flac','.dsf')) for t in rows):
             raise HTTPException(409,'Vyberte indexované vydání FLAC nebo DSF s audio otisky.')
-        job=dict(release=release,method=METHOD,state='running',index=0,total=len(rows),revision=signature(rows),errors=0)
+        if action=='start_missing':
+            display=results(engine,release)['tracks']
+            targets={r['id'] for r in display if not r.get('dr') and r.get('dynamic_range',{}).get('value') is None}
+            rows=[r for r in rows if r['id'] in targets]
+        job=dict(release=release,method=METHOD,state='running' if rows else 'completed',index=0,total=len(rows),revision=signature(rows),errors=0)
+        if action=='start_missing':job['targets']=[r['id'] for r in rows]
     else:
         if job.get('release')!=release or (job['state'],action) not in (
                 ('running','pause'),('paused','resume'),('running','cancel'),('paused','cancel')):
@@ -59,11 +66,21 @@ def tick(engine):
     job=status(engine)
     if job['state']!='running':return
     rows=tracks(engine,job['release'])
+    if 'targets' in job:
+        targets=set(job['targets']);rows=[r for r in rows if r['id'] in targets]
     if job.get('method')!=METHOD or signature(rows)!=job['revision']:
         job['state']='stale';save(engine,job);return
     row=rows[job['index']]
     try:
         if 'request' not in job:
+            cached=engine.store.one("SELECT result FROM import_analysis WHERE audio_identity=? AND method=? ORDER BY measured DESC,version DESC,parameters DESC LIMIT 1",(row['digest'],METHOD))
+            if cached and json.loads(cached['result']).get('value') is not None:
+                file=safe_path(engine.root,row['source'],file=True)
+                if (stat_info(file)!={k:row[k] for k in ('size','mtime_ns')} or
+                    fingerprint(file,lambda:None)!=row['digest']):raise ValueError('Stale source')
+                job['reused']=job.get('reused',0)+1
+                advance(engine,job,rows)
+                return
             files=[{k:row[k] for k in ('source','size','mtime_ns','digest')}]
             job['request']=dict(version=1,id=uid(),epoch=uid(),action='catalog_dr',files=files,hash=signature(files))
             save(engine,job)
@@ -81,6 +98,9 @@ def tick(engine):
         if result['dynamic_range']['value'] is None:job['errors']+=1
     except (OSError,ValueError,KeyError,IndexError,TypeError):
         job['errors']+=1
+    advance(engine,job,rows)
+
+def advance(engine,job,rows):
     job.pop('request',None)
     job['index']+=1
     if job['index']==job['total']:

@@ -2,10 +2,11 @@
 import os
 import shutil
 import time
+import subprocess
 from pathlib import Path
 from core.ingest_shared import (safe_path,directory,relparts,reserved_path,stat_info,file_hash,
     classify,signature,uuid_text,read_json,atomic_json,rename_noreplace,fsync_dir,canonical,MAX_FILES,canon)
-from .analysis import analyze,read_dr_report,streaminfo
+from .analysis import analyze,read_dr_report,streaminfo,inspect_flac
 from core.identity import fingerprint
 from core.dr import METHOD
 
@@ -19,7 +20,7 @@ def checked_source(root,row):
     return path
 
 TAG_FIELDS=frozenset(('albumartist','artist','album','title','date','originaldate','tracknumber',
-    'tracktotal','discnumber','disctotal','genre','label','catalognumber','edition'))
+    'tracktotal','discnumber','disctotal','genre','label','catalognumber','edition','DYNAMIC RANGE','ALBUM DYNAMIC RANGE'))
 
 def write_tags(path,changes):
     if not changes:return
@@ -29,6 +30,10 @@ def write_tags(path,changes):
     audio=FLAC(path)
     for field,value in changes.items():
         if not isinstance(value,str) or len(value)>1000:raise ValueError('Invalid tag')
+        if field in ('DYNAMIC RANGE','ALBUM DYNAMIC RANGE'):
+            # Independent protection, even for an old or malformed Core plan.
+            if audio.get(field) or audio.get('TXXX:'+field):continue
+            if not value.isascii() or not value.isdecimal() or not 0<=int(value)<=999:raise ValueError('Invalid DR tag')
         if value:audio[field]=[value]
         elif field in audio:del audio[field]
     audio.save()
@@ -90,12 +95,22 @@ def analyze_request(root,req):
         file=checked_source(root,row)
         if classify(row['source'])=='audio':
             cached=row.get('cached') or {}
-            if (cached.get('integrity')=='verified' and cached.get('sha256') and
-                    cached.get('dynamic_range',{}).get('method')==METHOD and
-                    file_hash(file)==cached['sha256']):
+            mode=row.get('mode','deep')
+            if mode not in ('deep','measure','inspect'):raise ValueError('Invalid analysis mode')
+            usable=(cached.get('integrity')=='verified' and cached.get('dynamic_range',{}).get('method')==METHOD and (mode!='deep' or cached.get('deep_checked',True))
+                    or mode=='inspect' and cached.get('integrity')=='encoded_only')
+            if usable and cached.get('sha256') and file_hash(file)==cached['sha256']:
                 value={k:v for k,v in cached.items() if k!='source'}
                 value['reused_analysis']=True
-            else:value=analyze(file)
+            elif mode=='inspect' and file.suffix.lower()=='.flac':
+                value=inspect_flac(file)
+            else:
+                try:value=analyze(file,deep=mode=='deep')
+                except subprocess.TimeoutExpired:
+                    if mode=='deep' or file.suffix.lower()!='.flac':raise
+                    value=inspect_flac(file)
+                if mode!='deep' and file.suffix.lower()=='.flac' and value.get('integrity')=='unsupported':
+                    value=inspect_flac(file)
         else:value=dict(sha256=file_hash(file),integrity='not_audio')
         if file.name.casefold()=='foo_dr.txt':
             value['report']=read_dr_report(file)
@@ -133,8 +148,8 @@ def stage(root,req,journal):
             # The exact copied bytes were already verified by analysis. A tag-only
             # edit cannot change decoded samples if STREAMINFO and frames are identical.
             before=row['analysis']
-            if (before.get('integrity')!='verified' or before.get('sha256')!=copied_hash
-                    or not before.get('pcm_sha256') or not before.get('payload')):
+            if (before.get('integrity') not in ('verified','encoded_only') or before.get('sha256')!=copied_hash
+                    or (before.get('integrity')=='verified' and not before.get('pcm_sha256')) or not before.get('payload')):
                 raise ValueError('Source audio verification failed')
             changes=row.get('changes',{})
             step=time.monotonic()
@@ -148,7 +163,7 @@ def stage(root,req,journal):
                     raise ValueError('Audio changed during tag editing')
                 final_hash=file_hash(dest)
             else:final_hash=copied_hash
-            after=dict(before,sha256=final_hash,verification='prior_pcm_identical_frames')
+            after=dict(before,sha256=final_hash,verification='prior_pcm_identical_frames' if before['integrity']=='verified' else 'identical_encoded_frames')
             timings['audio_verify_seconds']=round(time.monotonic()-step,3)
         else:after=dict(sha256=copied_hash,integrity='not_audio')
         result.append(dict(dest=row['dest'],sha256=after['sha256'],analysis=after,timings=timings))

@@ -24,6 +24,7 @@ USER 19012:19014
 CMD ["python","-m","core"]
 
 FROM runtime AS labworker
+RUN pip install --no-cache-dir "numpy>=2,<3"
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg flac && rm -rf /var/lib/apt/lists/*
 COPY worker/ worker/
 COPY scripts/dr_reference.py scripts/dr_reference.py

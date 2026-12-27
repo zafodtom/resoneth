@@ -132,6 +132,8 @@ class Store:
                 SELECT e.id AS entry_id,e.position,t.*,EXISTS(SELECT 1 FROM unavailable WHERE track_id=t.id) AS unavailable FROM queue_entries e
                 JOIN tracks t ON e.track_id=t.id WHERE e.device_id=? AND e.position>=?
                 ORDER BY e.position LIMIT ?""",(device_id,offset,limit))]
+            from .dr import apply_catalog_display
+            apply_catalog_display(c,q["items"])
             q["context"] = json.loads(q["context"])
             return q
 

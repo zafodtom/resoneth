@@ -1,3 +1,4 @@
 -r ../core/requirements.txt
 -r ../player/linux/requirements.txt
 httpx>=0.28,<1
+numpy>=2,<3

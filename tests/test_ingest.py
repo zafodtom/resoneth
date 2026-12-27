@@ -12,7 +12,7 @@ from unittest.mock import patch
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from core.db import Store,uid
-from core.ingest import Ingest,Revision,Edit,Preview,Confirm,Group,ProviderSearch,ProviderSelect,read_metadata
+from core.ingest import Ingest,Revision,Analyze,Edit,Preview,Confirm,Group,ProviderSearch,ProviderSelect,read_metadata
 from core.ingest_shared import reserved_path,safe_path,file_hash,rename_noreplace
 from core.library import scan
 from core.main import create_app
@@ -26,7 +26,7 @@ def tags(file,rel):
         date='2001',originaldate='2001',tracknumber='1',tracktotal='1',discnumber='1',disctotal='1',genre='Test')
     return dict(raw_tags=raw,title=raw['title'],artist=raw['artist'],album=raw['album'],
         album_artist=raw['albumartist'],genre=raw['genre'],disc=1,track=1,duration=0.1,
-        sample_rate=44100,bits=16,channels=1,codec='FLAC',dr=None,album_dr=None,discs=1,embedded=False)
+        sample_rate=44100,bits=16,channels=1,codec='FLAC',dr='07',album_dr='08',discs=1,embedded=False)
 
 class ImportFixture(unittest.TestCase):
     def setUp(self):
@@ -55,7 +55,7 @@ class ImportFixture(unittest.TestCase):
     def ready(self):
         self.tone()
         d=self.discover()
-        d=self.ingest.analyze(d['id'],Revision(revision=d['revision']))
+        d=self.ingest.analyze(d['id'],Analyze(revision=d['revision'],deep=True))
         worker.run_once(self.music,self.requests,self.results)
         self.ingest.tick()
         d=self.ingest.draft(d['id']);self.heartbeat()
@@ -245,7 +245,7 @@ class ImportFixture(unittest.TestCase):
         self.ingest.discover();self.clock+=62;self.ingest.discover();self.heartbeat()
         d=self.ingest.draft(self.ingest.list()[0]['id'])
         d=self.ingest.edit(d['id'],Edit(revision=d['revision'],files={'_nove/fixture/tone.flac':{'tags':{'title':'New fixture title'}}}))
-        d=self.ingest.analyze(d['id'],Revision(revision=d['revision']))
+        d=self.ingest.analyze(d['id'],Analyze(revision=d['revision'],deep=True))
         worker.run_once(self.music,self.requests,self.results);self.ingest.tick()
         d=self.ingest.draft(d['id']);self.heartbeat()
         plan=self.ingest.preview(d['id'],Preview(revision=d['revision']))
@@ -259,9 +259,56 @@ class ImportFixture(unittest.TestCase):
         self.assertEqual(row['title'],'New fixture title')
         final=self.music/row['path']
         self.assertEqual(FLAC(final)['custom-fixture-tag'],['preserve'])
+        self.assertEqual(FLAC(final)['DYNAMIC RANGE'],[str(plan['dynamic_range']['value'])])
+        self.assertEqual(FLAC(final)['ALBUM DYNAMIC RANGE'],[str(plan['dynamic_range']['value'])])
         self.assertEqual(analyze(final)['pcm_sha256'],pcm)
         self.assertEqual(file_hash(self.source),before)
         self.assertEqual(FLAC(self.source)['title'],['Tone'])
+
+    def test_quick_preparation_never_decodes_tagged_source(self):
+        from worker.analysis import inspect_flac
+        self.tone();d=self.discover()
+        self.ingest.analyze(d['id'],Analyze(revision=d['revision']))
+        with patch('worker.ingest.analyze',side_effect=AssertionError('unexpected decode')):
+            worker.run_once(self.music,self.requests,self.results);self.ingest.tick()
+            d=self.ingest.draft(d['id']);self.heartbeat()
+            proof=d['payload']['files'][0]['analysis']
+            self.assertEqual(proof['integrity'],'encoded_only')
+            self.assertNotIn('pcm_sha256',proof)
+            self.assertEqual(proof['payload'],inspect_flac(self.source)['payload'])
+            p=self.ingest.preview(d['id'],Preview(revision=d['revision']))
+            self.assertEqual(p['blockers'],[])
+            self.assertTrue(any('bez ověření dekódovatelnosti' in w for w in p['warnings']))
+            job=self.confirm(d,p);self.step_publish()
+            worker.run_once(self.music,self.requests,self.results)
+            with patch('core.ingest.read_tags',tags):self.ingest.tick()
+        receipt=json.loads(self.store.one('SELECT published FROM import_receipts WHERE job_id=?',(job['id'],))['published'])
+        self.assertEqual(receipt['files'][0]['analysis']['verification'],'identical_encoded_frames')
+
+    def test_optional_deep_analysis_after_quick(self):
+        self.tone();d=self.discover()
+        self.ingest.analyze(d['id'],Analyze(revision=d['revision']))
+        worker.run_once(self.music,self.requests,self.results);self.ingest.tick()
+        d=self.ingest.draft(d['id']);self.heartbeat()
+        self.ingest.analyze(d['id'],Analyze(revision=d['revision'],deep=True))
+        worker.run_once(self.music,self.requests,self.results);self.ingest.tick()
+        self.assertEqual(self.ingest.draft(d['id'])['payload']['files'][0]['analysis']['integrity'],'verified')
+
+    def test_missing_dr_is_planned_without_overwriting_existing(self):
+        d,p=self.ready()
+        self.assertNotIn('DYNAMIC RANGE',p['files'][0]['changes'])
+        self.assertNotIn('ALBUM DYNAMIC RANGE',p['files'][0]['changes'])
+        data=d['payload'];data['files'][0]['technical']['dr']=None
+        data['files'][0]['technical']['album_dr']=None
+        self.ingest.save(d,data,'draft',d['revision']+1);d=self.ingest.draft(d['id'])
+        p=self.ingest.preview(d['id'],Preview(revision=d['revision']))
+        self.assertEqual(p['files'][0]['changes']['DYNAMIC RANGE'],str(p['dynamic_range']['value']))
+        self.assertEqual(p['files'][0]['changes']['ALBUM DYNAMIC RANGE'],str(p['dynamic_range']['value']))
+        d['payload']['files'][0]['effective']['tracktotal']='2'
+        self.ingest.save(d,d['payload'],'draft',d['revision']+1);d=self.ingest.draft(d['id'])
+        p=self.ingest.preview(d['id'],Preview(revision=d['revision']))
+        self.assertIn('DYNAMIC RANGE',p['files'][0]['changes'])
+        self.assertNotIn('ALBUM DYNAMIC RANGE',p['files'][0]['changes'])
 
     def test_confirmed_import_does_not_decode_again(self):
         d,p=self.ready()
@@ -280,7 +327,7 @@ class ImportFixture(unittest.TestCase):
     def test_repeat_analysis_reuses_verified_identical_source(self):
         d,p=self.ready()
         first=d['payload']['files'][0]['analysis']
-        self.ingest.analyze(d['id'],Revision(revision=d['revision']))
+        self.ingest.analyze(d['id'],Analyze(revision=d['revision'],deep=True))
         with patch('worker.ingest.analyze',side_effect=AssertionError('unexpected decode')):
             worker.run_once(self.music,self.requests,self.results)
             self.ingest.tick()
@@ -307,13 +354,15 @@ class ImportFixture(unittest.TestCase):
         except ImportError:self.skipTest('mutagen unavailable locally')
         from worker.ingest import write_tags
         self.tone()
-        f=FLAC(self.source);f['custom-field']=['one','two'];f['replaygain_track_gain']=['-4.00 dB'];f.save()
+        f=FLAC(self.source);f['custom-field']=['one','two'];f['DYNAMIC RANGE']=['07'];f['replaygain_track_gain']=['-4.00 dB'];f.save()
         before=analyze(self.source)
-        write_tags(self.source,{'title':'Edited fixture','originaldate':'2000'})
+        write_tags(self.source,{'title':'Edited fixture','originaldate':'2000','DYNAMIC RANGE':'12','ALBUM DYNAMIC RANGE':'09'})
         after=analyze(self.source);f=FLAC(self.source)
         self.assertEqual(before['pcm_sha256'],after['pcm_sha256'])
         self.assertEqual(before['payload'],after['payload'])
         self.assertEqual(f['custom-field'],['one','two'])
+        self.assertEqual(f['DYNAMIC RANGE'],['07'])
+        self.assertEqual(f['ALBUM DYNAMIC RANGE'],['09'])
         self.assertEqual(f['replaygain_track_gain'],['-4.00 dB'])
         self.assertEqual(f['title'],['Edited fixture'])
 
@@ -326,7 +375,7 @@ class ImportFixture(unittest.TestCase):
         release=self.store.one('SELECT id FROM releases')['id']
         booklet=self.incoming/'booklet.pdf';booklet.write_bytes(b'%PDF-fixture')
         self.tone();d=self.discover()
-        self.ingest.analyze(d['id'],Revision(revision=d['revision']))
+        self.ingest.analyze(d['id'],Analyze(revision=d['revision'],deep=True))
         worker.run_once(self.music,self.requests,self.results);self.ingest.tick()
         d=self.ingest.draft(d['id']);self.heartbeat()
         body=Preview(revision=d['revision'],action='materials',release_id=release)
@@ -404,7 +453,7 @@ class ImportFixture(unittest.TestCase):
         self.tone()
         shutil.copyfile(self.source,self.incoming/'two.flac')
         d=self.discover();key=d['id']
-        active=self.ingest.analyze(key,Revision(revision=d['revision']))
+        active=self.ingest.analyze(key,Analyze(revision=d['revision'],deep=True))
         paused=self.ingest.pause(key,Revision(revision=active['revision']))
         worker.run_once(self.music,self.requests,self.results)
         restarted=Ingest(self.store,self.music,self.requests,self.results)

@@ -260,3 +260,16 @@ Nevydávej plánovanou práci za dokončenou. Nezastavuj se u pouhé analýzy, p
 English: Approved alpha.14 scope above. First implementation targets unnecessary decoding, unchanged-draft cache and DSM CPU quota compatibility. Preserve all publication and recovery boundaries. Existing library is never edited. No new release or physical acceptance claimed.
 
 Local targeted tests: import 25 (23 pass, 2 skipped); DR 6 (5 pass, 1 skipped). Skips due to missing local Mutagen; CI with installed dependencies remains required.
+
+## E01–E03 / druhý implementační checkpoint
+
+- Předchozí SHA 3ac5333: Checks 52108037895 a Windows Player 52108037919 PASS.
+- E01: běžná příprava otagovaného FLAC používá jediný průchod zakódovanými daty, SHA256 souboru i rámců, validaci STREAMINFO a metadata bounds. Neprokazuje plnou dekódovatelnost; náhled tuto skutečnost výslovně upozorňuje. Při chybějícím DR proběhne měření FFmpeg; volitelná hloubková kontrola může navíc využít flac --test. Zjištěné poškození blokuje import, nemožnost měření bez zjištěného poškození může použít pouze označenou kontrolu rámců. Při importu se zachovávají kontrolní podmínky, staging, journal, no-clobber a RO Core.
+- E02: doplnění pouze chybějících standardních track DR tagů z v2 měření; album DR jen z úplné měřené skupiny se souvislým číslováním a odpovídajícími deklarovanými počty. Worker nezávisle odmítá změnu existujícího DR tagu. Knihovna, přehrávač a detail preferují skutečné tagy před aktuálním měřením podle audio identity. Změny stávající knihovny pouze v DB, nikdy v hudebních souborech. Opakované měření vydání používá cache po ověření aktuálního otisku; akce pro chybějící DR ve vybraném vydání. Globální dávka všech vydání zůstává otevřená.
+- Worker/lab používají NumPy pro blokové zpracování PCM, fallback původní smyčka. Core a běžný přehrávač bez nové závislosti. Lokální syntetický test 6 s stereo 96 kHz: samotný Meter scalar 0,3929 s, vector 0,0367 s, obě DR 2, rozdíl v nezaokrouhleném výsledku přibližně 1,3e-12 dB. Nejde o měření NAS ani kompletního dekódování; zachovat reference a toleranci numeriky.
+- E03: konzervativní doplnění návrhu z jednotných tagů, explicitní složky Artist - Album (rok), CD/Disc, číslovaných souborů a schválených aliasů žánru. Číselný název bez skutečného názvu skladby zůstane nevyplněný; žádná identita z holého názvu složky. Původní tagy v návrhu zachovány, odvozené pole má provenance. Rozhraní má oddělené běžné připravení a hloubkovou kontrolu, Peak/RMS na dvě desetinná místa.
+- E01–E03 nyní částečně implementovány; zbývá praktické měření, další odstranění redundantní I/O, globální DR dávka, výběr existujících interpretů a úplný workflow společných metadat. E04–E06 a zbývající E07–E09 otevřené. Verze stále alpha.13 baseline do dalšího checkpointu; žádné nasazení ani release.
+
+English: fast tagged-FLAC preparation proves encoded identity, not decodability. Optional deep analysis, current-method DR writeback only to new copies with complete album evidence, vectorized PCM with scalar fallback, read-only catalogue DR projection and conservative draft metadata inference. No real NAS benchmark yet.
+
+Local targeted runs: import/metadata 32 (30 pass, 2 skipped), DR 7 (6 pass, 1 skipped), Studio 63 pass, Overview 3 pass. Final full CI pending.

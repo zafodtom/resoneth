@@ -342,7 +342,7 @@ export default function Studio(props:Props){
         ["genres","edit","Správa žánrů","Struktura a přiřazení"]
       ] as const).map(([id,icon,label,desc])=><button key={id} onClick={()=>go(initial(id),true)}><Icon name={icon}/><strong>{label}</strong><small>{desc}</small></button>)}</div></>}
       {section==="dr"&&<DynamicRange/>}
-      {section==="dr"&&info&&<section className="panel studio-panel"><h2>DR ze značek skladeb</h2>
+      {section==="dr"&&info&&<section className="panel studio-panel"><h2>Pokrytí DR skladeb</h2>
         <p>{num(info.dr)} / {num(info.tracks)} skladeb s údajem DR</p>
         <button onClick={()=>switchArea("library",initial("tracks","Bez DR",{status:"no_dr"}))}>Zobrazit bez DR ({num(info.tracks-info.dr)})</button></section>}
       {section==="ingest"&&<ImportWorkspace/>}
@@ -462,7 +462,8 @@ export default function Studio(props:Props){
           "Album interpret":detail.album_artist,"Disk / skladba":[detail.disc||"—",detail.track||"—"].join(" / "),
           "Žánr":detail.genres.map(g=>[g.main,g.sub].filter(Boolean).join(" / ")).join(", "),
           "Formát":[detail.codec,detail.sample_rate&&num(detail.sample_rate/1000)+" kHz",detail.bits&&detail.bits+" bit",detail.channels&&detail.channels+" kan."].filter(Boolean).join(" · "),
-          "DR skladby / vydání (tag)":dr(detail.dr)+" / "+dr(detail.album_dr),
+          "DR skladby / vydání":dr(detail.dr)+" / "+dr(detail.album_dr),
+          "Původ DR":(detail.dr_source==="tag"?"Tag":detail.dr_source?"Měření Resoneth":"—")+" / "+(detail.album_dr_source==="tag"?"Tag":detail.album_dr_source?"Měření Resoneth":"—"),
           "Délka":clock(detail.duration),"Soubor":detail.path,"Velikost":num(detail.size/1e6)+" MB","Kontrola":detail.issues,
           "Poslech":detail.events+"× · "+duration(detail.listened),"Naposledy":detail.last&&date(detail.last)
         }).map(([k,v])=><React.Fragment key={k}><dt>{k}</dt><dd>{v||"—"}</dd></React.Fragment>)}</dl>

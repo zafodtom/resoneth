@@ -47,7 +47,8 @@ export function DynamicRange(){
  <option value="">Vyberte vydání</option>
  {selected&&!list?.items.some(x=>x.id===selected)&&<option value={selected}>Vybrané vydání mimo filtr</option>}
  {list?.items.map(r=><option key={r.id} value={r.id}>{r.artist} – {r.title} · {r.folder}</option>)}</select>
- <button disabled={!selected||!list?.online||busy||active||!result?.tracks.length} onClick={()=>void run("start",selected)}>Změřit vydání</button></div>
+ <button disabled={!selected||!list?.online||busy||active||!result?.tracks.length} onClick={()=>void run("start",selected)}>Změřit vydání</button>
+ <button disabled={!selected||!list?.online||busy||active||!result?.tracks.length} onClick={()=>void run("start_missing",selected)}>Změřit chybějící DR</button></div>
  {result&&<><h3>Odhad DR alba {result.album.value??"—"} · {result.album.measured}/{result.album.tracks} skladeb</h3>
  <div style={{overflowX:"auto"}}><table><thead><tr><th>Skladba</th><th>Tag DR</th><th>Tag alba</th><th>Odhad DR</th><th>Poslední měření</th></tr></thead>
  <tbody>{result.tracks.map(t=><tr key={t.id}><td>{t.title}</td><td>{t.dr||"—"}</td><td>{t.album_dr||"—"}</td>

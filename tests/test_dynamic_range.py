@@ -22,6 +22,25 @@ class TestRange(unittest.TestCase):
         for x in samples:m.add(x)
         return m.finish()
 
+    def test_vector_meter_rounding_and_boundaries(self):
+        try:import numpy as np
+        except ImportError:self.skipTest('NumPy unavailable')
+        from worker.analysis import pcm_block
+        import struct
+        samples=np.array([-(1<<23),-1,0,1,(1<<23)-1,400],dtype=np.int32)
+        packed=b''.join(int(x).to_bytes(3,'little',signed=True) for x in samples)
+        self.assertEqual(pcm_block(packed,3,2).flatten().tolist(),samples.tolist())
+        rng=np.random.default_rng(42)
+        for width in (2,3,4):
+            for channels in (1,2,6):
+                frames=rng.integers(-(1<<(8*width-1)),1<<(8*width-1),size=(1103,channels),dtype=np.int64).astype(np.float64)/(1<<(8*width-1))
+                scalar=Meter(100,channels);vector=Meter(100,channels)
+                for x in frames.flat:scalar.add(float(x))
+                for start in range(0,len(frames),113):vector.add_frames(frames[start:start+113])
+                a,b=scalar.finish(),vector.finish()
+                self.assertEqual((a['value'],a['blocks'],a['used']),(b['value'],b['blocks'],b['used']))
+                self.assertAlmostEqual(a['db'],b['db'],places=9)
+
     def test_reference_peaks_and_energy(self):
         # Ten blocks. Second peak 0.5. Top two mean energies (1 + 0.25)/30.
         r=self.measure([1]+[0]*29+([.5]+[0]*29)*9)
@@ -99,6 +118,18 @@ class TestRange(unittest.TestCase):
             self.assertEqual(result['tracks'][0]['dr'],'07')
             self.assertEqual(result['tracks'][0]['album_dr'],'08')
             self.assertEqual(file_hash(path),before)
+            # Cached measurement is also used on restart without another worker decode.
+            request_count=len(list(req.glob('*.catalog_dr.json')))
+            dr_catalog.control(engine,rid,'start');engine.tick()
+            self.assertEqual(dr_catalog.status(engine)['reused'],1)
+            self.assertEqual(len(list(req.glob('*.catalog_dr.json'))),request_count)
+            from core.library import search
+            self.assertEqual(search(store,'',0,10)['items'][0]['dr_source'],'tag')
+            store.execute("UPDATE tracks SET dr=NULL,album_dr=NULL")
+            displayed=search(store,'',0,10)['items'][0]
+            self.assertEqual((displayed['dr'],displayed['album_dr'],displayed['dr_source']),('41','41','resoneth-dr-v2'))
+            self.assertIsNone(store.one('SELECT dr FROM tracks')['dr'])
+            self.assertEqual(dr_catalog.control(engine,rid,'start_missing')['total'],0)
             store.execute("UPDATE sources SET digest='other'")
             self.assertIsNone(dr_catalog.results(engine,rid)['album']['value'])
 

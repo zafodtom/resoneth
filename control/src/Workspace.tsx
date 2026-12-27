@@ -73,7 +73,7 @@ function TrackForm({row,done,dirty,highlight}:{highlight?:string;row:Detail;done
       <button type="button" disabled={busy} onClick={()=>{change({});dirty(false);say("");}}>Vrátit úpravy</button></div>
     <h3>Technické údaje</h3>
     <dl>{Object.entries({"Formát":row.codec,"Délka":clock(row.duration),"Rozlišení":row.bits&&row.bits+" bit","Vzorkování":row.sample_rate&&row.sample_rate/1000+" kHz",
-      "Kanály":row.channels,"DR":row.dr,"Velikost":row.size&&(row.size/1048576).toFixed(1)+" MB"}).map(([k,v])=><div key={k} className={highlight==="duration"&&k==="Délka"?"finding":""}><dt>{k}</dt><dd>{v||"—"}</dd></div>)}</dl>
+      "Kanály":row.channels,"DR":row.dr,"Původ DR":row.dr_source==="tag"?"Tag":row.dr_source?"Měření Resoneth":"—","Velikost":row.size&&(row.size/1048576).toFixed(1)+" MB"}).map(([k,v])=><div key={k} className={highlight==="duration"&&k==="Délka"?"finding":""}><dt>{k}</dt><dd>{v||"—"}</dd></div>)}</dl>
     <small>Zdroj obalu · {row.cover_source||"nezjištěn"}</small>
     {row.issues&&<p>{row.issues}</p>}
   </form>;

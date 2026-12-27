@@ -9,6 +9,7 @@ from .management import normalize, CREDITS
 from pydantic import Field
 from .db import uid
 from .catalog import key
+from .dr import apply_catalog_display, apply_release_display, DISPLAY_DR_SQL
 from .models import Model
 
 class ScanSettings(Model):
@@ -242,7 +243,7 @@ def studio_router(store):
             args.extend([genre,sub or '',sub or ''])
         if status!='all':
             conditions.append(dict(available='u.track_id IS NULL',missing='u.track_id IS NOT NULL',
-                issues="c.issues<>''",no_dr="coalesce(t.dr,'')=''",liked='p.value=1',disliked='p.value=-1')[status])
+                issues="c.issues<>''",no_dr="coalesce("+DISPLAY_DR_SQL+",'')=''",liked='p.value=1',disliked='p.value=-1')[status])
         where = ' WHERE '+' AND '.join(conditions) if conditions else ''
         base = ' FROM '+source+where
         if view=='artists':
@@ -288,7 +289,7 @@ def studio_router(store):
                 base = ' FROM '+source+' JOIN history h ON h.track_id=t.id JOIN devices d ON d.id=h.device_id'+where
             sql = """SELECT t.id,t.title name,t.artist,t.album,t.album_artist,t.disc,t.track,t.duration,
                 t.codec,t.bits,t.sample_rate,t.dr,t.album_dr,t.genre,coalesce(p.value,0) preference,
-                c.issues,u.since,c.release_id,a.id album_id"""+extra+base
+                c.issues,u.since,c.release_id,a.id album_id,"""+DISPLAY_DR_SQL+" dr_sort"+extra+base
         if letter:
             sql = 'SELECT * FROM ('+sql+') WHERE initial(name)=?'
             args.append(letter)
@@ -297,7 +298,7 @@ def studio_router(store):
             order['year']='CAST(year AS INTEGER)'
         if view in ('tracks','history'):
             order['disc']='disc DESC,track' if desc else 'disc,track'
-            order.update(album='sort_text(album)',codec='sort_text(codec)',dr='CAST(dr AS REAL)')
+            order.update(album='sort_text(album)',codec='sort_text(codec)',dr='CAST(dr_sort AS REAL)')
         else:
             order['count']='n'
         if view=='history':
@@ -308,7 +309,12 @@ def studio_router(store):
             c.execute('BEGIN')
             total = c.execute('SELECT count(*) FROM ('+sql+')',args).fetchone()[0]
             rows = c.execute('SELECT * FROM ('+sql+') ORDER BY '+by+','+tie+' LIMIT ? OFFSET ?',(*args,limit,offset))
-            return {'total':total,'items':[dict(row) for row in rows]}
+            items=[dict(row) for row in rows]
+            if view in ('tracks','history'):
+                apply_catalog_display(c,items)
+                for item in items:item.pop('dr_sort',None)
+            elif view=='releases':apply_release_display(c,items)
+            return {'total':total,'items':items}
 
     @router.get('/discs/{release}')
     def discs(release:str):
@@ -324,6 +330,7 @@ def studio_router(store):
             LEFT JOIN preferences p ON p.track_id=t.id WHERE t.id=?""",(id,))
         if not row:
             raise HTTPException(404,'Neznámá skladba')
+        with store.connect() as c:apply_catalog_display(c,[row])
         row['raw_tags'] = json.loads(row['raw_tags'] or 'null')
         row.update({k:(row['raw_tags'] or {}).get(k,'') for k in CREDITS})
         row['raw_tags']=dict(row['raw_tags'] or {},**{k:row[k] for k in ('title','artist','album','album_artist','genre','disc','track','year')})

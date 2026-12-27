@@ -5,7 +5,7 @@ import threading
 import time
 
 TABLES = {
-    'catalog': ('tracks','catalog','albums','releases','unavailable','settings'),
+    'catalog': ('tracks','catalog','albums','releases','unavailable','settings','import_analysis'),
     'history': ('history','devices'),
     'ratings': ('preferences',),
 }
@@ -15,6 +15,7 @@ def install(c):
     c.execute("""CREATE TABLE IF NOT EXISTS overview_sections(
         name TEXT PRIMARY KEY, revision INTEGER NOT NULL DEFAULT 0,
         built INTEGER NOT NULL DEFAULT -1, updated REAL NOT NULL DEFAULT 0, payload TEXT)""")
+    new_dr_projection=not c.execute("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='ov_import_analysis_INSERT'").fetchone()
     for section,tables in TABLES.items():
         c.execute('INSERT OR IGNORE INTO overview_sections(name) VALUES(?)',(section,))
         for table in tables:
@@ -26,6 +27,7 @@ def install(c):
                     UPDATE overview_sections SET revision=revision+1 WHERE name='{section}';
                     END""")
 
+    if new_dr_projection:c.execute("UPDATE overview_sections SET built=-1 WHERE name='catalog'")
 
 def calculate(c, section):
     def one(sql):
@@ -39,7 +41,10 @@ def calculate(c, section):
                     ORDER BY d.name,h.reason""")]}
     return {
         **one("""SELECT count(*) tracks,coalesce(sum(duration),0) seconds,
-            count(dr) dr,count(DISTINCT release_id) releases,count(DISTINCT r.album_id) albums,
+            count(nullif(t.dr,'')) + (SELECT count(DISTINCT s.track_id) FROM import_analysis ia
+                JOIN sources s ON s.digest=ia.audio_identity JOIN tracks dt ON dt.id=s.track_id
+                WHERE ia.method='resoneth-dr-v2' AND json_extract(ia.result,'$.value') IS NOT NULL AND coalesce(dt.dr,'')='') dr,
+            count(DISTINCT release_id) releases,count(DISTINCT r.album_id) albums,
             count(nullif(issues,'')) problems FROM tracks t JOIN catalog c ON t.id=c.track_id
             JOIN releases r ON r.id=c.release_id"""),
         **one("""SELECT count(*) artists FROM (SELECT artist FROM tracks UNION

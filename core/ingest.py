@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from typing import Literal
 from .db import uid
 from . import dr, dr_catalog
+from .ingest_metadata import infer
 from .library import read_tags,FIELDS
 from .management import project
 from .ingest_shared import (safe_path,enumerate_files,classify,default_selected,canon,component,
@@ -34,7 +35,7 @@ def read_metadata(file,relative):
     # Do not use the incoming folder as the artist/album identity.
     effective={k:tags.get(k) or '' for k in FIELDS_EDIT}
     return dict(effective=effective,original=effective.copy(),
-                technical={k:value.get(k) for k in ('duration','sample_rate','bits','channels','codec','dr','album_dr','embedded')})
+                technical=dict({k:value.get(k) for k in ('duration','sample_rate','bits','channels','codec','dr','album_dr','embedded')},compilation=tags.get('compilation')))
 
 def number(value):
     text=str(value).split('/')[0]
@@ -47,6 +48,9 @@ def year(value):
 class Revision(BaseModel):
     model_config=ConfigDict(extra='forbid')
     revision:int=Field(ge=1)
+
+class Analyze(Revision):
+    deep:bool=False
 
 class Edit(Revision):
     files:dict[str,dict]=Field(max_length=MAX_FILES)
@@ -136,6 +140,7 @@ class Ingest:
                     if item['role']=='audio':
                         try:item.update(read_metadata(safe_path(self.root,item['path'],file=True),item['path']))
                         except Exception:item['error']='Metadata nelze přečíst.'
+                infer(payload,self.store,now)
                 self.save(existing,payload,'draft',existing['revision']+1)
                 continue
             if existing and existing['state'] in ('confirmed','analyzing','analysis_paused'):continue
@@ -224,13 +229,22 @@ class Ingest:
         if row['state']!='draft' or not self.online():raise HTTPException(409,'Návrh nebo Worker není připraven.')
         self.current(row)
         # Bound each request to one decode. Persist the remaining work before sending.
-        files=[dict(source=f['path'],size=f['size'],mtime_ns=f['mtime_ns']) for f in row['payload']['files'] if f['role']=='audio' or f['selected']]
+        files=[dict(source=f['path'],size=f['size'],mtime_ns=f['mtime_ns']) for f in row['payload']['files'] if f['selected']]
         payload=row['payload']
         payload.pop('analysis_error',None)
-        previous={item['path']:item.pop('analysis',None) for item in payload['files']}
+        if not files:raise HTTPException(422,'Vyberte soubory.')
+        previous={item['path']:item.pop('analysis',None) for item in payload['files'] if item['selected']}
+        deep=getattr(body,'deep',False)
+        selected_audio=[f for f in payload['files'] if f['role']=='audio' and f['selected']]
+        need_album=any(dr.tag_number(f.get('technical',{}).get('album_dr')) is None for f in selected_audio)
+        by_path={f['path']:f for f in payload['files']}
+        for entry in files:
+            item=by_path[entry['source']]
+            if item['role']=='audio':
+                entry['mode']='deep' if deep else 'measure' if (need_album or dr.tag_number(item.get('technical',{}).get('dr')) is None) else 'inspect'
         for entry in files:
             cached=previous.get(entry['source'])
-            if cached and cached.get('integrity')=='verified':entry['cached']=cached
+            if cached and cached.get('integrity') in ('verified','encoded_only'):entry['cached']=cached
         payload['pending_audio']=[x for x in files if classify(x['source'])=='audio']
         payload['analysis_total']=len(payload['pending_audio'])
         materials=[x for x in files if classify(x['source'])!='audio']
@@ -453,8 +467,10 @@ class Ingest:
                 # Imported tracks are written only after verified PCM checks; keep DSD blocked.
                 for f,t,d,n in zip(audio,fields,discs,tracks):
                     analysis=f.get('analysis',{})
-                    if analysis.get('integrity')!='verified' or Path(f['path']).suffix.lower()!='.flac':
+                    if analysis.get('integrity') not in ('verified','encoded_only') or Path(f['path']).suffix.lower()!='.flac':
                         blockers.append('Chybí ověřená integrita nebo bezpečný zapisovač: '+PurePosixPath(f['path']).name)
+                    elif analysis.get('integrity')=='encoded_only':
+                        warnings.append('Pouze kontrola zakódovaných rámců, bez ověření dekódovatelnosti: '+PurePosixPath(f['path']).name)
                     digits=3 if max(x for x,di in zip(tracks,discs) if di==d)>99 else 2
                     dest=(f'CD{d}/' if max(discs)>1 and data['kind']!='singles' else '')+component(str(n).zfill(digits)+' - '+t['artist']+' - '+t['title'])+Path(f['path']).suffix.lower()
                     effective=dict(t,tracknumber=str(n),discnumber=str(d),disctotal=str(max(discs)))
@@ -503,6 +519,28 @@ class Ingest:
         if not materials:
             summary=dr.album([f.get('analysis',{}) for f in audio])
             plan['dynamic_range']=summary
+            # Track readings use the current measured method only. Album tags require
+            # complete selected membership, contiguous positions and matching declared totals.
+            by_source={f['path']:f for f in audio}
+            complete=(data['kind']!='singles' and len(audio)==sum(f['role']=='audio' for f in data['files']))
+            positions={}
+            for item in audio:
+                t=item.get('effective',{})
+                d=number(t.get('discnumber',''));n=number(t.get('tracknumber',''))
+                positions.setdefault(d,[]).append(n)
+            complete=bool(complete and positions and sorted(positions)==list(range(1,max(positions)+1))
+                and all(sorted(ns)==list(range(1,len(ns)+1)) for ns in positions.values())
+                and all(number(f.get('effective',{}).get('disctotal',''))==len(positions)
+                    and number(f.get('effective',{}).get('tracktotal',''))==len(positions[number(f.get('effective',{}).get('discnumber',''))]) for f in audio))
+            for row in planned:
+                if row['role']!='audio' or not row['source'].lower().endswith('.flac'):continue
+                item=by_source[row['source']]
+                tech=item.get('technical',{})
+                reading=item.get('analysis',{}).get('dynamic_range',{})
+                if reading.get('method')==dr.METHOD and reading.get('value') is not None and not tech.get('dr'):
+                    row['changes']['DYNAMIC RANGE']=str(reading['value'])
+                if complete and summary['value'] is not None and not tech.get('album_dr'):
+                    row['changes']['ALBUM DYNAMIC RANGE']=str(summary['value'])
             for item in audio:
                 reading=item.get('analysis',{}).get('dynamic_range',{})
                 if reading and reading.get('method')!=dr.METHOD:
@@ -510,6 +548,8 @@ class Ingest:
                     if note not in plan['warnings']:plan['warnings'].append(note)
                     continue
                 actual=reading.get('value')
+                if actual is None and not item.get('technical',{}).get('dr'):
+                    plan['warnings'].append(f"{PurePosixPath(item['path']).name} · DR nebylo možné určit.")
                 tagged=dr.tag_number(item.get('technical',{}).get('dr'))
                 if actual is not None and tagged is not None and actual!=tagged:
                     plan['warnings'].append(f"{PurePosixPath(item['path']).name} · DR tag {tagged}, odhad {actual}.")
@@ -600,7 +640,7 @@ class Ingest:
             evidence=published[row['dest']]
             if file_hash(file)!=evidence['sha256']:raise ValueError('Published hash mismatch')
             if row['role']!='audio':continue
-            if any(evidence['analysis'].get(k)!=row['analysis'].get(k) for k in ('pcm_sha256','payload','rate','channels','bits','samples','md5')):
+            if any(evidence['analysis'].get(k)!=row['analysis'].get(k) for k in ('integrity','pcm_sha256','payload','rate','channels','bits','samples','md5')):
                 raise ValueError('Audio receipt mismatch')
             value=read_tags(file,rel)
             value.update(id=uid(),path=rel,digest=evidence['analysis']['payload'],artwork=cover,scanning=True,**stat_info(file))
@@ -779,7 +819,7 @@ def router(ingest):
     @api.get('/dr/{release}')
     def dr_results(release:str):return dr_catalog.results(ingest,release)
     @api.post('/dr/{release}/{action}')
-    def dr_control(release:str,action:Literal['start','pause','resume','cancel']):
+    def dr_control(release:str,action:Literal['start','start_missing','pause','resume','cancel']):
         return guarded(dr_catalog.control,ingest,release,action)
     @api.get('/status')
     def status():return dict(configured=ingest.configured,online=ingest.online(),replacement=False)
@@ -800,7 +840,7 @@ def router(ingest):
     @api.post('/drafts/{id}/resume')
     def resume(id:str,body:Revision):return guarded(ingest.resume,id,body)
     @api.post('/drafts/{id}/analyze')
-    def analyze(id:str,body:Revision):return guarded(ingest.analyze,id,body)
+    def analyze(id:str,body:Analyze):return guarded(ingest.analyze,id,body)
     @api.post('/drafts/{id}/external')
     def external(id:str,body:ProviderSearch):
         return JSONResponse(guarded(ingest.provider_search,id,body),headers={'Cache-Control':'no-store'})

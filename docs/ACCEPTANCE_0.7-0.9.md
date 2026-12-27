@@ -403,3 +403,5 @@ Dedicated [lab instructions](../deployment/lab/README.md) and standalone compose
 ## Alpha.14 — acceptance
 
 Approved A01–A14 in [ALPHA14](ALPHA14.md). Practical acceptance remains pending; first implementation includes regression tests for no decode during staging, unchanged-source analysis reuse and rejection of altered frames. No physical benchmark, deployment or release.
+
+Second alpha.14 checkpoint: added quick vs deep analysis, frame proof, reference/vector DR checks, cache reuse, source-tag preservation, complete album DR plan and draft inference tests. Physical A01–A14, timing and full CI pending.

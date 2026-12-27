@@ -9,6 +9,20 @@ import tempfile
 from pathlib import Path
 from core.identity import fingerprint
 from core.ingest_shared import file_hash,stat_info
+try:
+    import numpy as np
+except ImportError:
+    np=None
+
+def pcm_block(buf,width,channels):
+    """Native little-endian PCM; int24 sign extension without Python sample loops."""
+    if width==3:
+        b=np.frombuffer(buf,dtype=np.uint8).reshape(-1,3).astype(np.int32)
+        values=b[:,0]|(b[:,1]<<8)|(b[:,2]<<16)
+        values=(values^0x800000)-0x800000
+    else:values=np.frombuffer(buf,dtype='<i2' if width==2 else '<i4')
+    return values.reshape(-1,channels)
+
 
 def streaminfo(file):
     with file.open('rb') as f:
@@ -20,6 +34,40 @@ def streaminfo(file):
     raw=int.from_bytes(data[10:18],'big')
     return dict(rate=raw>>44,channels=((raw>>41)&7)+1,bits=((raw>>36)&31)+1,
                 samples=raw&((1<<36)-1),md5=data[18:34].hex())
+
+def inspect_flac(file):
+    """Read-only encoded-frame identity and STREAMINFO, no decoder invocation.
+    This is not a proof of decodability or decoded PCM integrity.
+    """
+    before=stat_info(file)
+    meta=streaminfo(file)
+    if not meta['rate'] or not meta['samples']:raise ValueError('Invalid STREAMINFO')
+    full=hashlib.sha256();payload=hashlib.sha256()
+    with file.open('rb') as f:
+        header=f.read(4)
+        if header!=b'fLaC':raise ValueError('Invalid FLAC marker')
+        full.update(header)
+        for i in range(1024):
+            block=f.read(4)
+            if len(block)!=4 or (block[0]&127)==127:raise ValueError('Invalid FLAC metadata')
+            full.update(block)
+            remaining=int.from_bytes(block[1:],'big')
+            if i==0 and ((block[0]&127)!=0 or remaining!=34):raise ValueError('Invalid STREAMINFO')
+            if i and (block[0]&127)==0:raise ValueError('Repeated STREAMINFO')
+            while remaining:
+                chunk=f.read(min(remaining,1024*1024))
+                if not chunk:raise ValueError('Truncated metadata')
+                full.update(chunk);remaining-=len(chunk)
+            if block[0]&128:break
+        else:raise ValueError('Too many metadata blocks')
+        first=f.read(2)
+        if len(first)!=2 or first[0]!=255 or first[1]&254!=248:raise ValueError('Missing FLAC frame sync')
+        full.update(first);payload.update(first)
+        while chunk:=f.read(1024*1024):
+            full.update(chunk);payload.update(chunk)
+    if stat_info(file)!=before:raise ValueError('File changed during inspection')
+    return dict(meta,sha256=full.hexdigest(),payload='.flac:'+payload.hexdigest(),
+                integrity='encoded_only',dr_state='not_measured',method='flac-encoded-v1')
 
 def dsf_structure(file):
     """Validate a conservative canonical DSF layout; not a decoder or tag-writer proof."""
@@ -68,7 +116,7 @@ def dsf_structure(file):
                 bit_order=bits,samples=samples,block_size=block,dsd_data_sha256=sha.hexdigest(),
                 method='dsf-structure-v1')
 
-def analyze(file):
+def analyze(file,deep=True):
     before=stat_info(file)
     result=dict(sha256=file_hash(file),integrity='unsupported',dr_state='unverified')
     if file.suffix.lower()=='.dsf':
@@ -93,7 +141,7 @@ def analyze(file):
         return result
     if not shutil.which('ffmpeg'):
         return result
-    if shutil.which('flac'):
+    if deep and shutil.which('flac'):
         tested=subprocess.run(['flac','--silent','--test',str(file)],stdin=subprocess.DEVNULL,
                               stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=3600)
         if tested.returncode:
@@ -118,23 +166,33 @@ def analyze(file):
                 chunk=proc.stdout.read(1024*1024)
                 if not chunk:break
                 sha.update(chunk);md5.update(chunk);count+=len(chunk)
-                buf=carry+chunk;n=len(buf)//width*width;carry=buf[n:]
-                # Calculate sample peak/RMS, not a purported TT DR algorithm.
-                if width==2: values=(x[0] for x in struct.iter_unpack('<h',buf[:n]))
-                elif width==4: values=(x[0] for x in struct.iter_unpack('<i',buf[:n]))
-                else: values=(int.from_bytes(buf[i:i+3],'little',signed=True) for i in range(0,n,3))
+                frame=width*meta['channels']
+                buf=carry+chunk;n=len(buf)//frame*frame;carry=buf[n:]
+                if not n:continue
                 limit=1<<(meta['bits']-1)
-                for x in values:
-                    normalized=x/limit
-                    meter.add(normalized)
-                    peak=max(peak,abs(x));power+=normalized*normalized
-                    clip+=int(x in (-limit,limit-1))
+                if np is not None:
+                    values=pcm_block(buf[:n],width,meta['channels'])
+                    normalized=values.astype(np.float64)/limit
+                    meter.add_frames(normalized)
+                    peak=max(peak,float(np.abs(normalized).max())*limit)
+                    power+=float(np.sum(normalized*normalized,dtype=np.float64))
+                    clip+=int(np.count_nonzero((values==-limit)|(values==limit-1)))
+                else:
+                    if width==2: values=(x[0] for x in struct.iter_unpack('<h',buf[:n]))
+                    elif width==4: values=(x[0] for x in struct.iter_unpack('<i',buf[:n]))
+                    else: values=(int.from_bytes(buf[i:i+3],'little',signed=True) for i in range(0,n,3))
+                    for x in values:
+                        normalized=x/limit
+                        meter.add(normalized)
+                        peak=max(peak,abs(x));power+=normalized*normalized
+                        clip+=int(x in (-limit,limit-1))
             status=proc.wait()
         finally:
             timer.cancel()
             if proc.poll() is None:proc.kill();proc.wait()
             proc.stdout.close()
-    if timed.is_set() or status or carry or count!=meta['samples']*meta['channels']*width:
+    if timed.is_set():return dict(result,dr_state='timeout')
+    if status or carry or count!=meta['samples']*meta['channels']*width:
         return dict(result,integrity='corrupt')
     if meta['md5']!='0'*32 and meta['md5']!=md5.hexdigest():
         return dict(result,integrity='corrupt')
@@ -144,7 +202,7 @@ def analyze(file):
     return dict(result,integrity='verified',dynamic_range=meter.finish(),pcm_sha256=sha.hexdigest(),
                 decoded_md5=md5.hexdigest(),peak_dbfs=db(peak/(1<<(meta['bits']-1))),
                 rms_dbfs=db(math.sqrt(power/(count//width))),clipping_samples=clip,
-                method='ffmpeg-pcm-v1',decoder=subprocess.check_output(['ffmpeg','-version'],text=True).splitlines()[0][:200])
+                deep_checked=deep,method='ffmpeg-pcm-v1',decoder=subprocess.check_output(['ffmpeg','-version'],text=True).splitlines()[0][:200])
 
 def read_dr_report(file):
     """Report evidence only. Never infer track identity from report order."""
@@ -172,17 +230,27 @@ def dsd_metrics(file,info):
     timer=threading.Timer(3600,proc.kill);timer.daemon=True;timer.start()
     peak=power=count=clip=0
     limit=info['samples']*88200//info['rate']
+    carry=b''
     try:
         while True:
             chunk=proc.stdout.read(65536)
             if not chunk:break
-            if len(chunk)%4:return dict(pcm_state='invalid')
-            for (x,) in struct.iter_unpack('<f',chunk):
-                if not math.isfinite(x):return dict(pcm_state='invalid')
-                meter.add(x)
-                count+=1;peak=max(peak,abs(x));power+=x*x;clip+=int(abs(x)>=1)
+            buf=carry+chunk;frame=4*channels;n=len(buf)//frame*frame;carry=buf[n:]
+            if not n:continue
+            if np is not None:
+                values=np.frombuffer(buf[:n],dtype='<f4').astype(np.float64).reshape(-1,channels)
+                if not np.isfinite(values).all():return dict(pcm_state='invalid')
+                meter.add_frames(values)
+                count+=values.size;peak=max(peak,float(np.abs(values).max()))
+                power+=float(np.sum(values*values,dtype=np.float64))
+                clip+=int(np.count_nonzero(np.abs(values)>=1))
+            else:
+                for (x,) in struct.iter_unpack('<f',buf[:n]):
+                    if not math.isfinite(x):return dict(pcm_state='invalid')
+                    meter.add(x)
+                    count+=1;peak=max(peak,abs(x));power+=x*x;clip+=int(abs(x)>=1)
             if count>(limit+4096)*channels:return dict(pcm_state='invalid')
-        if proc.wait() or not count or count%channels or abs(count//channels-limit)>1:
+        if proc.wait() or carry or not count or count%channels or abs(count//channels-limit)>1:
             return dict(pcm_state='unverified')
     finally:
         timer.cancel()

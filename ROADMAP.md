@@ -114,3 +114,5 @@ E01–E09 have an additive FLAC import candidate and E10 isolated regression evi
 ## Alpha.14 — current development
 
 [Approved R01–R08 and E00–E09](docs/ALPHA14.md). First checkpoint E00 / partial E01 and E07: remove repeated PCM decoding during staging, reuse verified unchanged draft analysis, remove CPU quota. Remaining scope and physical acceptance open.
+
+Second checkpoint: E01–E03 further implemented (quick/deep, DR, metadata inference), see [ALPHA14](docs/ALPHA14.md). E04–E06 next; complete A01–A14 after explicit deployment authorization.

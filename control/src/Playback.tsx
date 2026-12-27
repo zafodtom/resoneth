@@ -337,7 +337,7 @@ export function Playback({studio,player,players,run,busy,onTransferred}:{studio:
           playing={playing&&online&&!degraded&&!transition} seek={!disabled&&duration&&(playing||now.state==="pause")?position=>send("seek",{position}):undefined}/>:tab==="track"?<div className="rows info-content">
           <div className="info-title"><h2>{track.title}</h2>{actions}</div><p className="muted">{track.artist} · {track.album}</p>
           <Article reload={revision} direct reading key={track.id} track={track.id}/>
-          <details><summary>Technické údaje</summary><dl><dt>Formát souboru</dt><dd>{sourceFormat(track)}</dd><dt>Délka</dt><dd>{clock(track.duration)}</dd><dt>Žánr</dt><dd>{track.genre||"—"}</dd><dt>Disk / skladba</dt><dd>{track.disc||"—"} / {track.track||"—"}</dd><dt>Dynamický rozsah</dt><dd>{track.dr||"—"}</dd><dt>Výstup ALSA</dt><dd>{format||"—"}</dd></dl></details>
+          <details><summary>Technické údaje</summary><dl><dt>Formát souboru</dt><dd>{sourceFormat(track)}</dd><dt>Délka</dt><dd>{clock(track.duration)}</dd><dt>Žánr</dt><dd>{track.genre||"—"}</dd><dt>Disk / skladba</dt><dd>{track.disc||"—"} / {track.track||"—"}</dd><dt>Dynamický rozsah</dt><dd>{track.dr||"—"}{track.dr_source&&track.dr_source!=="tag"?" (měření Resoneth)":""}</dd><dt>Výstup ALSA</dt><dd>{format||"—"}</dd></dl></details>
         </div>:<div className="rows info-content">
           <div className="info-title"><h2>{tab==="artist"?artist:album}</h2>{actions}</div><Article reload={revision} reading key={track.id+tab} track={track.id} direct initialKind={tab}/>
           {tab==="album"&&<details><summary>Vydání</summary><Article reload={revision} track={track.id} direct reading initialKind="release"/></details>}
