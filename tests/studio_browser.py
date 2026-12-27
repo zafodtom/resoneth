@@ -259,7 +259,10 @@ def check(page):
     page.get_by_text('Import Worker není dostupný. Uložené výsledky lze prohlížet.',exact=True).wait_for()
     assert page.get_by_role('button',name='Změřit vydání').is_disabled()
     nav.get_by_role('link',name='Studio',exact=True).click()
-    hit('Import alb')
+    page.wait_for_url(re.compile(r'/studio(?:\?.*)?$'))
+    assert page.get_by_role('button',name='Import alb',exact=True).count()==0
+    nav.get_by_role('link',name='Nástroje',exact=True).click()
+    tab('Import alb')
     page.get_by_role('button',name='Vyhledat nová alba',exact=True).wait_for()
     page.get_by_text('Import Worker není povolený',exact=True).wait_for()
     nav.get_by_role('link',name='Systém',exact=True).click()
@@ -599,7 +602,8 @@ def main(root):
             page.get_by_role('link',name='Nástroje',exact=True).click()
             page.locator("aside").get_by_text("Nástroje",exact=True).click()
             page.locator('.task-grid').wait_for()
-            assert page.locator('.task-grid button').count()==6
+            assert page.locator('.task-grid button').count()==7
+            assert 'Import alb' in page.locator('.task-grid button').first.inner_text()
             # Non-empty history: verify actual column geometry, including the day separator.
             def history_fixture(route):
                 route.fulfill(json={"total":1,"items":[{"id":"2","event_id":"history-fixture","name":"Long fixture track title","artist":"Fixture artist","album":"Fixture album","duration":180,"elapsed":28,"ended":1766620800,"player":"Osiris","reason":"change","codec":"FLAC","dr":"6","track":3}]})
