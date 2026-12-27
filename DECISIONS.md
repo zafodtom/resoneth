@@ -263,3 +263,8 @@ Alpha.14 fourth series: keep Core/Worker and schema v7; no new services or privi
 
 ## Alpha.15 — Player acceptance corrections
 Selected Player header uses the same observed transport state as Player. A transfer retains the accepted direct behavior; the UI explains that the receiving queue is replaced. Existing revision guards remain. Wikidata results use the same type check as preview, without automatic identity confirmation. / Upozornění na nahrazení fronty cíle bez nového dialogu; typ položky neprokazuje identitu.
+
+
+## 2026-12-27 · Alpha.16 — Import Workflow Refactoring
+
+Owner approved the consolidated import concept in [docs/ALPHA16_IMPORT_REFACTORING.md](docs/ALPHA16_IMPORT_REFACTORING.md). It supersedes conflicting alpha.14 design requirements but preserves the existing Core-only DB ownership, restricted Import Worker, no-clobber publication, audio-payload preservation, and recovery boundaries. Key decisions: import is a simple Tools workflow; year-only editing/display is global while existing precise source values are not destructively discarded; import can enrich the shared artist/album/track encyclopedia; source deletion is a separately confirmed operation and can be forced within safe path boundaries; completed import records are removed rather than archived; only failed/incomplete processes and minimal pending source-cleanup state remain. No AI enrichment/translation, production deployment, main merge, tag or release is authorized. Specification and implementation status must remain distinct.
