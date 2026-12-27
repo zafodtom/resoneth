@@ -273,3 +273,61 @@ class ImportFixture(unittest.TestCase):
         self.assertEqual(f['custom-field'],['one','two'])
         self.assertEqual(f['replaygain_track_gain'],['-4.00 dB'])
         self.assertEqual(f['title'],['Edited fixture'])
+
+    def test_artwork_addition_without_replacing_album(self):
+        old=self.music/'Existing'/'Album'/'1.flac'
+        old.parent.mkdir(parents=True);old.write_bytes(b'old fixture')
+        self.store.execute("INSERT INTO jobs(id,state,started) VALUES('before','running',1)")
+        scan(self.store,self.music,'before',read=tags)
+        existing=self.store.all('SELECT * FROM tracks')
+        release=self.store.one('SELECT id FROM releases')['id']
+        booklet=self.incoming/'booklet.pdf';booklet.write_bytes(b'%PDF-fixture')
+        self.tone();d=self.discover()
+        self.ingest.analyze(d['id'],Revision(revision=d['revision']))
+        worker.run_once(self.music,self.requests,self.results);self.ingest.tick()
+        d=self.ingest.draft(d['id']);self.heartbeat()
+        body=Preview(revision=d['revision'],action='materials',release_id=release)
+        plan=self.ingest.preview(d['id'],body)
+        self.assertEqual(plan['blockers'],[])
+        self.assertEqual(plan['target'],'Existing/Album/Artwork')
+        self.confirm(d,plan);self.step_publish()
+        worker.run_once(self.music,self.requests,self.results);self.ingest.tick()
+        self.assertEqual(self.store.one('SELECT state FROM import_jobs')['state'],'completed')
+        self.assertEqual(self.store.all('SELECT * FROM tracks'),existing)
+        self.assertEqual((old.parent/'Artwork'/'booklet.pdf').read_bytes(),booklet.read_bytes())
+        self.assertEqual(old.read_bytes(),b'old fixture')
+
+    def test_identical_foreign_tree_must_not_be_rolled_back(self):
+        d,p=self.ready();job=self.confirm(d,p);self.step_publish()
+        worker.run_once(self.music,self.requests,self.results)
+        target=self.music/p['target'];saved=self.music/'original'
+        target.rename(saved);shutil.copytree(saved,target)
+        with patch('core.ingest.read_tags',tags):self.ingest.tick()
+        self.assertEqual(self.store.one('SELECT state FROM import_jobs')['state'],'recovery_required')
+        self.ingest.recover(job['id'],Confirm(revision=d['revision'],hash=p['hash'],confirm=True))
+        self.ingest.tick();worker.run_once(self.music,self.requests,self.results);self.ingest.tick()
+        self.assertTrue(target.is_dir());self.assertTrue(saved.is_dir())
+        self.assertEqual(self.store.one('SELECT error FROM import_jobs')['error'],'rollback_unverified')
+        self.assertTrue(self.store.one('SELECT 1 FROM import_reservations'))
+
+    def test_explicit_brainz_fields_with_provenance(self):
+        self.source.write_bytes(b'x');d=self.discover();key=uid()
+        self.ingest.manager=MetadataManager({'MusicBrainz':lambda op,row:Result('review',
+            [dict(mbid=key,name='Other title',year='1998',credit='Other artist')])},{'MusicBrainz':30})
+        hits=self.ingest.provider_search(d['id'],ProviderSearch(revision=d['revision'],provider='MusicBrainz'))
+        result=self.ingest.provider_select(d['id'],ProviderSelect(revision=d['revision'],token=hits['token'],
+            external_id=key,fields=['album','date']))
+        item=result['payload']['files'][0]
+        self.assertEqual(item['effective']['date'],'1998')
+        self.assertEqual(item['original']['date'],'2001')
+        self.assertEqual(item['effective']['albumartist'],'Fixture artist')
+        self.assertEqual(item['provenance']['album']['external_id'],key)
+        self.assertEqual(self.source.read_bytes(),b'x')
+
+    def test_existing_dr_report_is_evidence_only(self):
+        from worker.analysis import read_dr_report
+        f=self.incoming/'foo_dr.txt'
+        f.write_text('DR11   -0.10 dB  -12.75 dB  3:21 01-Fixture\nOfficial DR value: DR11\n')
+        self.assertEqual(read_dr_report(f),dict(status='reported_only',album=11,tracks=[11]))
+        f.write_text('DR10\nOfficial DR value: DR08')
+        self.assertEqual(read_dr_report(f)['status'],'unrecognized')

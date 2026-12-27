@@ -78,6 +78,7 @@ def directory(root, relative):
         p=safe_path(root,'/'.join(relparts(relative)[:i]),missing=True)
         try:
             p.mkdir()
+            fsync_dir(p.parent)
         except FileExistsError:
             if not p.is_dir() or p.is_symlink(): raise
     return safe_path(root,relative)
@@ -165,7 +166,8 @@ def default_selected(path):
 def enumerate_files(root,relative):
     start=safe_path(root,relative)
     rows=[]
-    for base,dirs,files in os.walk(start,followlinks=False):
+    def failed(exc): raise exc
+    for base,dirs,files in os.walk(start,followlinks=False,onerror=failed):
         for d in dirs:
             safe_path(root,str((Path(base)/d).relative_to(root)))
         for name in sorted(files):

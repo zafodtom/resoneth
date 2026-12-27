@@ -61,11 +61,13 @@ class Merge(Revision):
 class Preview(Revision):
     action:Literal['add','keep_both','replace','materials','defer']='add'
     allow_duplicate:bool=False
+    release_id:str=Field(default="",max_length=80)
 
 class ProviderSearch(Revision):
     provider:Literal['MusicBrainz','Discogs','iTunes','TheAudioDB']
 
 class ProviderSelect(Revision):
+    fields:list[Literal["album","albumartist","date"]]=Field(default_factory=list,max_length=3)
     token:str=Field(max_length=64)
     external_id:str=Field(max_length=80)
 
@@ -175,6 +177,8 @@ class Ingest:
                 for k,v in tags.items():
                     if not isinstance(v,str) or len(v)>1000 or any(ord(x)<32 for x in v):
                         raise HTTPException(422,'Neplatná hodnota tagu.')
+                    if f.get('effective',{}).get(k,'')!=v.strip():
+                        f.setdefault('provenance',{})[k]=dict(source='manual',at=self.clock())
                     f.setdefault('effective',{})[k]=v.strip()
         payload['kind']=body.kind
         self.save(row,payload,'draft',row['revision']+1)
@@ -271,7 +275,7 @@ class Ingest:
         self.provider_previews={k:v for k,v in self.provider_previews.items() if v[0]>now}
         while len(self.provider_previews)>=32:self.provider_previews.pop(next(iter(self.provider_previews)))
         token=uid()
-        self.provider_previews[token]=(now+300,id,body.revision,body.provider,{h['external_id'] for h in hits})
+        self.provider_previews[token]=(now+300,id,body.revision,body.provider,{h['external_id']:h for h in hits})
         return dict(token=token,hits=hits,state=result.state,retry=result.retry)
 
     def provider_select(self,id,body):
@@ -280,6 +284,20 @@ class Ingest:
             raise HTTPException(409,'Obnovte externí náhled.')
         if preview[3] not in self.manager.adapters:raise HTTPException(409,'Zdroj je vypnutý.')
         data=row['payload']
+        if row['state']!='draft':raise HTTPException(409,'Návrh není připraven.')
+        if body.fields:
+            if preview[3]!='MusicBrainz':raise HTTPException(422,'Zdroj povoluje pouze výběr ID.')
+            hit=preview[4][body.external_id]
+            values=dict(album=hit['name'],albumartist=hit['credit'],date=year(hit['year']))
+            for k in body.fields:
+                value=values[k].strip()
+                if not value or any(ord(ch)<32 for ch in value):raise HTTPException(422,'Pole není dostupné.')
+                for item in data['files']:
+                    if item['role']!='audio' or not item['selected']:continue
+                    if item.get('provenance',{}).get(k,{}).get('source')=='manual':
+                        raise HTTPException(409,'Ručně upravené pole je chráněné.')
+                    item.setdefault('effective',{})[k]=value
+                    item.setdefault('provenance',{})[k]=dict(source=preview[3],external_id=body.external_id,at=self.clock())
         links={x['provider']:x for x in data.get('links',[])}
         links[preview[3]]=dict(provider=preview[3],external_id=body.external_id)
         data['links']=list(links.values())
@@ -337,75 +355,110 @@ class Ingest:
         self.current(row)
         data=row['payload'];files=[f for f in data['files'] if f['selected']];audio=[f for f in files if f['role']=='audio']
         blockers=[];warnings=[];planned=[];target='';candidates=[]
+        revision=self.store.one("SELECT revision FROM overview_sections WHERE name='catalog'")['revision']
+        materials=body.action=='materials'
+        parent_id=None
         try:
             if not audio:raise ValueError('Vyberte zvukové soubory.')
             fields=[f.get('effective',{}) for f in audio]
             first=fields[0];artist=first.get('albumartist') or first.get('artist','');album=first.get('album','')
             if not artist or not album:raise ValueError('Doplňte interpreta alba a album.')
-            if any(not t.get('albumartist') or t.get('albumartist')!=artist or t.get('album')!=album or not t.get('title') or not t.get('artist') for t in fields):
-                raise ValueError('Doplňte povinná metadata a sjednoťte album / interpreta alba.')
-            discs=[number(t.get('discnumber', '')) for t in fields];tracks=[number(t.get('tracknumber','')) for t in fields]
-            if not all(discs) or not all(tracks) or len(set(zip(discs,tracks)))!=len(tracks):raise ValueError('Chybějící nebo kolidující čísla skladeb/disků.')
-            original=year(first.get('originaldate','')) or year(first.get('date',''))
-            if not original:warnings.append('Chybí původní rok; v názvu se nepoužije.')
-            if any(not t.get('genre') for t in fields):warnings.append('Chybí žánr.')
-            formats={'DSD' if Path(f['path']).suffix.lower()!='.flac' else 'Hi-Res' if ((f.get('technical',{}).get('bits') or 0)>16 or (f.get('technical',{}).get('sample_rate') or 0)>44100) else 'FLAC' for f in audio}
-            if len(formats)!=1:raise ValueError('Smíšené formáty vyžadují rozdělení.')
-            fmt=next(iter(formats))
-            parent={'compilation':'VariousArtists','soundtrack':'OST'}.get(data['kind'],component(artist))
-            folder=component(artist+' - '+album+(' ('+original+')' if original else '')+' ['+fmt+']'+(' '+first['edition'] if first.get('edition') else ''))
-            if data['kind']=='singles':folder='_Singles'
-            target=parent+'/'+folder
-            if safe_path(self.root,target,missing=True).exists():blockers.append('Cílový adresář již existuje.')
-            # Imported tracks are written only after verified PCM checks; keep DSD blocked.
-            for f,t,d,n in zip(audio,fields,discs,tracks):
-                analysis=f.get('analysis',{})
-                if analysis.get('integrity')!='verified' or Path(f['path']).suffix.lower()!='.flac':
-                    blockers.append('Chybí ověřená integrita nebo bezpečný zapisovač: '+PurePosixPath(f['path']).name)
-                digits=3 if max(x for x,di in zip(tracks,discs) if di==d)>99 else 2
-                dest=(f'CD{d}/' if max(discs)>1 and data['kind']!='singles' else '')+component(str(n).zfill(digits)+' - '+t['artist']+' - '+t['title'])+Path(f['path']).suffix.lower()
-                effective=dict(t,tracknumber=str(n),discnumber=str(d),disctotal=str(max(discs)))
-                if data['kind']!='singles':effective['tracktotal']=str(sum(di==d for di in discs))
-                changes={k:v for k,v in effective.items() if v!=f.get('original',{}).get(k,'')}
-                planned.append(dict(source=f['path'],dest=dest,size=f['size'],mtime_ns=f['mtime_ns'],
-                    sha256=analysis.get('sha256',''),analysis=analysis,changes=changes,role='audio'))
-            cover=None
-            for f in files:
-                if f['role']=='audio':continue
-                if data['kind']=='singles':warnings.append('Doprovodný soubor Singles nebude importován.');continue
-                name=PurePosixPath(f['path']).name;ext=Path(name).suffix.lower()
-                if f['role']=='artwork':
-                    if cover is None and ext=='.jpg' and Path(name).stem.casefold() in ('cover','folder','front'):
-                        from PIL import Image
-                        try:
-                            with Image.open(safe_path(self.root,f['path'],file=True),formats=['JPEG']) as image:
-                                if image.width*image.height>40_000_000:raise ValueError('Obal je příliš velký.')
-                                image.verify()
-                        except (OSError,ValueError):
-                            blockers.append('Hlavní obal nelze ověřit.')
-                        dest='cover.jpg';cover=f
-                    else:dest='Artwork/'+component(name)
-                elif ext=='.lrc':
-                    # Map sidecar only when original stem matches exactly one selected audio.
-                    matches=[r for r in planned if Path(r['source']).stem==Path(name).stem]
-                    if len(matches)!=1:warnings.append('LRC bez jednoznačné skladby zůstane na vstupu.');continue
-                    dest=str(PurePosixPath(matches[0]['dest']).with_suffix('.lrc'))
-                else:dest=component(name)
-                selected=f.get('analysis',{})
-                if not selected.get('sha256'):blockers.append('Doprovodný soubor nebyl ověřen: '+name)
-                planned.append(dict(source=f['path'],dest=dest,size=f['size'],mtime_ns=f['mtime_ns'],
-                    sha256=selected.get('sha256',''),changes={},role=f['role']))
-            if not cover and not any(f.get('technical',{}).get('embedded') for f in audio):warnings.append('Chybí hlavní obal.')
-            if len({canon(r['dest']) for r in planned})!=len(planned):blockers.append('Kolize názvů souborů.')
             candidates=self.candidates(album,artist,audio)
-            if candidates and not (body.action=='keep_both' and body.allow_duplicate):blockers.append('Existuje možné vydání nebo duplicita. Rozhodněte výslovně.')
-            if body.action not in ('add','keep_both'):blockers.append('Tato operace není bezpečnostně uvolněna.')
+            if materials:
+                candidate=next((x for x in candidates if x['id']==body.release_id),None)
+                if not candidate:raise ValueError('Vyberte odpovídající vydání.')
+                parent=candidate['folder']
+                if len(relparts(parent))<2 or reserved_path(parent) or parent.endswith('/_Singles'):
+                    raise ValueError('Neplatné umístění vydání.')
+                album_dir=safe_path(self.root,parent)
+                st=album_dir.lstat()
+                if not album_dir.is_dir():raise ValueError('Vydání není dostupné.')
+                parent_id=[st.st_dev,st.st_ino]
+                target=parent+'/Artwork'
+                if safe_path(self.root,target,missing=True).exists():blockers.append('Artwork již existuje.')
+                for f in files:
+                    if f['role']!='artwork':continue
+                    digest=f.get('analysis',{}).get('sha256')
+                    if not digest:blockers.append('Ověřte materiály.')
+                    planned.append(dict(source=f['path'],dest=component(PurePosixPath(f['path']).name),
+                        size=f['size'],mtime_ns=f['mtime_ns'],sha256=digest,role='artwork',changes={}))
+                if not planned:blockers.append('Vyberte obrázky nebo PDF.')
+                warnings.append('Pouze nová složka Artwork. Audio, hlavní obal a metadata vydání zůstanou beze změny.')
+            else:
+                if any(not t.get('albumartist') or t.get('albumartist')!=artist or t.get('album')!=album or not t.get('title') or not t.get('artist') for t in fields):
+                    raise ValueError('Doplňte povinná metadata a sjednoťte album / interpreta alba.')
+                discs=[number(t.get('discnumber', '')) for t in fields];tracks=[number(t.get('tracknumber','')) for t in fields]
+                if not all(discs) or not all(tracks) or len(set(zip(discs,tracks)))!=len(tracks):raise ValueError('Chybějící nebo kolidující čísla skladeb/disků.')
+                original=year(first.get('originaldate','')) or year(first.get('date',''))
+                if not original:warnings.append('Chybí původní rok; v názvu se nepoužije.')
+                if not data.get('links'):warnings.append('Chybí potvrzená externí identita.')
+                if len(files)<len(data['files']):warnings.append('Nezvolené soubory zůstanou ve vstupní složce.')
+                if any(sorted(n for n,di in zip(tracks,discs) if di==d)!=list(range(1,1+discs.count(d))) for d in set(discs)):
+                    warnings.append('Číslování skladeb není souvislé. Zkontrolujte úplnost.')
+                for item in files:
+                    report=item.get('analysis',{}).get('report',{})
+                    if report.get('status')=='reported_only':
+                        if len(report['tracks'])!=len(audio):warnings.append('Počet skladeb v DR reportu se liší od výběru.')
+                        if any(str(f.get('technical',{}).get('album_dr') or '').upper().removeprefix('DR').lstrip('0') not in ('',str(report['album'])) for f in audio):
+                            warnings.append('Album DR v reportu se liší od tagů.')
+                if any(not t.get('genre') for t in fields):warnings.append('Chybí žánr.')
+                formats={'DSD' if Path(f['path']).suffix.lower()!='.flac' else 'Hi-Res' if ((f.get('technical',{}).get('bits') or 0)>16 or (f.get('technical',{}).get('sample_rate') or 0)>44100) else 'FLAC' for f in audio}
+                if len(formats)!=1:raise ValueError('Smíšené formáty vyžadují rozdělení.')
+                fmt=next(iter(formats))
+                if fmt=='Hi-Res':warnings.append('Hi-Res popisuje parametry souboru. Původ masteringu není ověřen.')
+                parent={'compilation':'VariousArtists','soundtrack':'OST'}.get(data['kind'],component(artist))
+                folder=component(artist+' - '+album+(' ('+original+')' if original else '')+' ['+fmt+']'+(' '+first['edition'] if first.get('edition') else ''))
+                if data['kind']=='singles':folder='_Singles'
+                target=parent+'/'+folder
+                if safe_path(self.root,target,missing=True).exists():blockers.append('Cílový adresář již existuje.')
+                # Imported tracks are written only after verified PCM checks; keep DSD blocked.
+                for f,t,d,n in zip(audio,fields,discs,tracks):
+                    analysis=f.get('analysis',{})
+                    if analysis.get('integrity')!='verified' or Path(f['path']).suffix.lower()!='.flac':
+                        blockers.append('Chybí ověřená integrita nebo bezpečný zapisovač: '+PurePosixPath(f['path']).name)
+                    digits=3 if max(x for x,di in zip(tracks,discs) if di==d)>99 else 2
+                    dest=(f'CD{d}/' if max(discs)>1 and data['kind']!='singles' else '')+component(str(n).zfill(digits)+' - '+t['artist']+' - '+t['title'])+Path(f['path']).suffix.lower()
+                    effective=dict(t,tracknumber=str(n),discnumber=str(d),disctotal=str(max(discs)))
+                    if data['kind']!='singles':effective['tracktotal']=str(sum(di==d for di in discs))
+                    changes={k:v for k,v in effective.items() if v!=f.get('original',{}).get(k,'')}
+                    planned.append(dict(source=f['path'],dest=dest,size=f['size'],mtime_ns=f['mtime_ns'],
+                        sha256=analysis.get('sha256',''),analysis=analysis,changes=changes,role='audio'))
+                cover=None
+                for f in files:
+                    if f['role']=='audio':continue
+                    if data['kind']=='singles':warnings.append('Doprovodný soubor Singles nebude importován.');continue
+                    name=PurePosixPath(f['path']).name;ext=Path(name).suffix.lower()
+                    if f['role']=='artwork':
+                        if cover is None and ext=='.jpg' and Path(name).stem.casefold() in ('cover','folder','front'):
+                            from PIL import Image
+                            try:
+                                with Image.open(safe_path(self.root,f['path'],file=True),formats=['JPEG']) as image:
+                                    if image.width*image.height>40_000_000:raise ValueError('Obal je příliš velký.')
+                                    image.verify()
+                            except (OSError,ValueError):
+                                blockers.append('Hlavní obal nelze ověřit.')
+                            dest='cover.jpg';cover=f
+                        else:dest='Artwork/'+component(name)
+                    elif ext=='.lrc':
+                        # Map sidecar only when original stem matches exactly one selected audio.
+                        matches=[r for r in planned if Path(r['source']).stem==Path(name).stem]
+                        if len(matches)!=1:warnings.append('LRC bez jednoznačné skladby zůstane na vstupu.');continue
+                        dest=str(PurePosixPath(matches[0]['dest']).with_suffix('.lrc'))
+                    else:dest=component(name)
+                    selected=f.get('analysis',{})
+                    if not selected.get('sha256'):blockers.append('Doprovodný soubor nebyl ověřen: '+name)
+                    planned.append(dict(source=f['path'],dest=dest,size=f['size'],mtime_ns=f['mtime_ns'],
+                        sha256=selected.get('sha256',''),changes={},role=f['role']))
+                if not cover and not any(f.get('technical',{}).get('embedded') for f in audio):warnings.append('Chybí hlavní obal.')
+            if len({canon(r['dest']) for r in planned})!=len(planned):blockers.append('Kolize názvů souborů.')
+            if candidates and not materials and not (body.action=='keep_both' and body.allow_duplicate):blockers.append('Existuje možné vydání nebo duplicita. Rozhodněte výslovně.')
+            if body.action not in ('add','keep_both','materials'):blockers.append('Tato operace není bezpečnostně uvolněna.')
             if shutil.disk_usage(self.root).free < sum(f['size'] for f in planned)+1024*1024:blockers.append('Nedostatek volného místa.')
         except (ValueError,OSError) as exc:
             blockers.append(str(exc) if isinstance(exc,ValueError) else 'Zdroj nebo cíl není dostupný.')
-        plan=dict(action='add',decision=body.action,target=target,files=planned,candidates=candidates,
-                  catalog_revision=self.store.one("SELECT revision FROM overview_sections WHERE name='catalog'")['revision'],
-                  links=data.get('links',[]),
+        plan=dict(action='materials' if materials else 'add',release_id=body.release_id if materials else '',parent_id=parent_id,decision=body.action,target=target,files=planned,candidates=candidates,
+                  catalog_revision=revision,
+                  links=[] if materials else data.get('links',[]),
                   warnings=list(dict.fromkeys(warnings)),blockers=list(dict.fromkeys(blockers)),
                   excluded=[f['path'] for f in data['files'] if f['path'] not in {r['source'] for r in planned}])
         digest=signature(plan)
@@ -474,6 +527,8 @@ class Ingest:
 
     def commit(self,job,plan,result):
         if result.get('target')!=plan['target']:raise ValueError('Invalid target receipt')
+        st=safe_path(self.root,plan['target']).lstat()
+        if result.get('directory_id')!=[st.st_dev,st.st_ino]:raise ValueError('Published directory changed')
         published={f['dest']:f for f in result['files']}
         if set(published)!={f['dest'] for f in plan['files']}:raise ValueError('Incomplete published tree')
         tree=enumerate_files(self.root,plan['target'])
@@ -501,15 +556,20 @@ class Ingest:
                 c.execute('INSERT INTO sources VALUES(?,?)',(t['id'],t['digest']))
                 c.execute('INSERT INTO media_info VALUES(?,?,?)',(t['id'],t.get('discs',0),int(t.get('embedded',False))))
                 project(c,t)
-            releases={c.execute('SELECT release_id FROM catalog WHERE track_id=?',(t['id'],)).fetchone()[0] for t in entries}
-            if len(releases)!=1:raise ValueError('Imported release identity is ambiguous')
-            release=next(iter(releases))
-            for link in plan.get('links',[]):
-                if c.execute("SELECT 1 FROM external_links WHERE kind='release' AND entity=? AND provider=? AND external_id<>? AND state IN ('manual','automatic')",
-                             (release,link['provider'],link['external_id'])).fetchone():
-                    raise ValueError('Confirmed external identity conflict')
-                c.execute("INSERT OR IGNORE INTO external_links VALUES('release',?,?,?,'manual',?)",
-                          (release,link['provider'],link['external_id'],self.clock()))
+            if plan['action']=='materials':
+                release=c.execute('SELECT folder FROM releases WHERE id=?',(plan['release_id'],)).fetchone()
+                if not release or release[0]+'/Artwork'!=plan['target'] or entries:
+                    raise ValueError('Release changed')
+            else:
+                releases={c.execute('SELECT release_id FROM catalog WHERE track_id=?',(t['id'],)).fetchone()[0] for t in entries}
+                if len(releases)!=1:raise ValueError('Imported release identity is ambiguous')
+                release=next(iter(releases))
+                for link in plan.get('links',[]):
+                    if c.execute("SELECT 1 FROM external_links WHERE kind='release' AND entity=? AND provider=? AND external_id<>? AND state IN ('manual','automatic')",
+                                 (release,link['provider'],link['external_id'])).fetchone():
+                        raise ValueError('Confirmed external identity conflict')
+                    c.execute("INSERT OR IGNORE INTO external_links VALUES('release',?,?,?,'manual',?)",
+                              (release,link['provider'],link['external_id'],self.clock()))
             c.execute('INSERT INTO import_receipts VALUES(?,?,?,?)',(job['id'],job['plan_hash'],json.dumps(result),self.clock()))
             c.execute("UPDATE import_jobs SET state='completed',error=NULL,updated=? WHERE id=?",(self.clock(),job['id']))
             c.execute("UPDATE import_drafts SET state='completed',updated=? WHERE id=?",(self.clock(),job['draft_id']))

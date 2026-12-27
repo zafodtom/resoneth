@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 from core.ingest_shared import (safe_path,directory,relparts,reserved_path,stat_info,file_hash,
     classify,signature,uuid_text,read_json,atomic_json,rename_noreplace,fsync_dir,canonical,MAX_FILES,canon)
-from .analysis import analyze
+from .analysis import analyze,read_dr_report
 
 def checked_source(root,row):
     if relparts(row['source'])[0]!='_nove' or len(relparts(row['source']))<2:
@@ -40,10 +40,14 @@ def copy_exclusive(source,dest):
     fsync_dir(dest.parent)
 
 def validate_plan(plan):
-    if plan['action']!='add':
+    if plan['action'] not in ('add','materials') or plan.get('blockers'):
         raise ValueError('Replacement not enabled until player/backup proof')
     parts=relparts(plan['target'])
-    if len(parts)!=2 or reserved_path(plan['target']):raise ValueError('Invalid target')
+    if reserved_path(plan['target']):raise ValueError('Invalid target')
+    if plan['action']=='materials':
+        if len(parts)<3 or parts[-1]!='Artwork' or not plan.get('release_id'):
+            raise ValueError('Invalid artwork target')
+    elif len(parts)!=2:raise ValueError('Invalid album target')
     rows=plan['files']
     if not isinstance(rows,list) or not 1<=len(rows)<=MAX_FILES:raise ValueError('Invalid files')
     seen=set()
@@ -51,11 +55,25 @@ def validate_plan(plan):
         relparts(row['source']);relparts(row['dest'])
         if reserved_path(row['dest']) or canon(row['dest']) in seen:raise ValueError('Destination collision')
         seen.add(canon(row['dest']))
-        if classify(row['source'])=='unknown':raise ValueError('Unknown file')
+        kind=classify(row['source'])
+        if kind=='unknown' or kind!=row.get('role') or classify(row['dest'])!=kind:
+            raise ValueError('Invalid media role')
+        if Path(row['source']).suffix.lower()!=Path(row['dest']).suffix.lower():
+            raise ValueError('Unexpected extension')
+        if plan['action']=='materials' and (kind!='artwork' or '/' in row['dest'] or row.get('changes')):
+            raise ValueError('Artwork only')
         if classify(row['source'])=='audio' and Path(row['source']).suffix.lower()!='.flac':
             raise ValueError('Unverified audio writer')
 
+def directory_id(path):
+    stat=path.lstat()
+    if not path.is_dir() or path.is_symlink():raise ValueError('Unsafe directory')
+    return [stat.st_dev,stat.st_ino]
+
 def matching_tree(root,relative,files):
+    expected_dirs={str(p) for row in files for p in Path(row['dest']).parents if str(p)!='.'}
+    base=safe_path(root,relative)
+    if {str(p.relative_to(base)) for p in base.rglob('*') if p.is_dir()}!=expected_dirs:return False
     from core.ingest_shared import enumerate_files
     actual=enumerate_files(root,relative)
     expected={relative+'/'+r['dest']:r['sha256'] for r in files}
@@ -71,6 +89,9 @@ def analyze_request(root,req):
         if classify(row['source'])=='audio':
             value=analyze(file)
         else:value=dict(sha256=file_hash(file),integrity='not_audio')
+        if file.name.casefold()=='foo_dr.txt':
+            value['report']=read_dr_report(file)
+            if file_hash(file)!=value['sha256']:raise ValueError('Report changed')
         if stat_info(file)!={k:row[k] for k in ('size','mtime_ns')}:raise ValueError('Source changed')
         result.append(dict(source=row['source'],**value))
     return dict(files=result)
@@ -107,7 +128,7 @@ def stage(root,req,journal):
         else:after=dict(sha256=file_hash(dest),integrity='not_audio')
         result.append(dict(dest=row['dest'],sha256=after['sha256'],analysis=after))
     if not matching_tree(root,relative,result):raise ValueError('Staging tree mismatch')
-    atomic_json(journal,dict(id=job,epoch=req['epoch'],hash=req['hash'],phase='verified',files=result))
+    atomic_json(journal,dict(id=job,epoch=req['epoch'],hash=req['hash'],phase='verified',files=result,directory_id=directory_id(staging)))
     return dict(files=result)
 
 def publish(root,req,journal):
@@ -119,6 +140,8 @@ def publish(root,req,journal):
     files=old['files']
     source=safe_path(root,relative,missing=True)
     target=safe_path(root,plan['target'],missing=True)
+    if directory_id(source if source.exists() else target)!=old.get('directory_id'):
+        raise ValueError('Directory identity changed')
     if old['phase'] in ('publishing','published') and not source.exists() and target.exists():
         if not matching_tree(root,plan['target'],files):raise ValueError('Uncertain publication')
     else:
@@ -126,13 +149,15 @@ def publish(root,req,journal):
             raise ValueError('Target conflict or staging mismatch')
         # Revalidate original sources, even after the user confirmed.
         for row in plan['files']:checked_source(root,row)
-        directory(root,relparts(plan['target'])[0])
+        if plan['action']=='materials':
+            if directory_id(target.parent)!=plan['parent_id']:raise ValueError('Album directory changed')
+        else:directory(root,relparts(plan['target'])[0])
         target=safe_path(root,plan['target'],missing=True)
         atomic_json(journal,dict(old,phase='publishing'))
         rename_noreplace(source,target)
         if not matching_tree(root,plan['target'],files):raise ValueError('Published tree mismatch')
     atomic_json(journal,dict(old,phase='published'))
-    return dict(files=files,target=plan['target'])
+    return dict(files=files,target=plan['target'],directory_id=old['directory_id'])
 
 def rollback(root,req,journal):
     plan=req['plan'];validate_plan(plan)
@@ -143,10 +168,12 @@ def rollback(root,req,journal):
     files=old['files']
     source=safe_path(root,relative,missing=True)
     target=safe_path(root,plan['target'],missing=True)
+    if directory_id(source if source.exists() else target)!=old.get('directory_id'):
+        raise ValueError('Rollback directory identity mismatch')
     if not target.exists() and source.exists():
         if not matching_tree(root,relative,files):raise ValueError('Staging mismatch')
     else:
-        if source.exists() or not target.exists() or not matching_tree(root,plan['target'],files):
+        if old["phase"] not in ("publishing","published","rolling_back") or source.exists() or not target.exists() or not matching_tree(root,plan['target'],files):
             raise ValueError('Uncertain rollback')
         atomic_json(journal,dict(old,phase='rolling_back'))
         rename_noreplace(target,source)

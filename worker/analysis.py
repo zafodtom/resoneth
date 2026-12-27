@@ -74,6 +74,7 @@ def analyze(file):
         try:
             result.update(dsf_structure(file))
             result['payload']=fingerprint(file,lambda:None)
+            result.update(dsd_metrics(file,result))
         except ValueError:
             result['integrity']='structural_unverified'
         if stat_info(file)!=before or file_hash(file)!=result['sha256']:
@@ -140,3 +141,48 @@ def analyze(file):
                 decoded_md5=md5.hexdigest(),peak_dbfs=db(peak/(1<<(meta['bits']-1))),
                 rms_dbfs=db(math.sqrt(power/(count//width))),clipping_samples=clip,
                 method='ffmpeg-pcm-v1',decoder=subprocess.check_output(['ffmpeg','-version'],text=True).splitlines()[0][:200])
+
+def read_dr_report(file):
+    """Report evidence only. Never infer track identity from report order."""
+    import re
+    if file.stat().st_size>512*1024:return dict(status='too_large')
+    raw=file.read_bytes()
+    try:
+        body=raw.decode('utf-16' if raw.startswith((b'\xff\xfe',b'\xfe\xff')) else 'utf-8-sig')
+    except UnicodeError:return dict(status='unsupported_encoding')
+    album=re.findall(r'(?im)^\s*Official DR value\s*:\s*DR(\d{1,2})\s*$',body)
+    tracks=re.findall(r'(?im)^\s*DR(\d{1,2})[ \t]+-?[\d.,]+[ \t]+dB[ \t]+-?[\d.,]+[ \t]+dB\b',body)
+    if len(album)!=1 or not tracks or len(tracks)>2000:return dict(status='unrecognized')
+    return dict(status='reported_only',album=int(album[0]),tracks=list(map(int,tracks)))
+
+def dsd_metrics(file,info):
+    """Offline analytical PCM only. No PCM reaches playback or a stored media file."""
+    if not shutil.which('ffmpeg'):return dict(pcm_state='unavailable')
+    channels=info['channels']
+    cmd=['ffmpeg','-nostdin','-v','error','-xerror','-threads','1','-i',str(file),
+         '-map','0:a:0','-af','aresample=88200:filter_size=64:cutoff=0.95',
+         '-c:a','pcm_f32le','-f','f32le','pipe:1']
+    import threading
+    proc=subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+    timer=threading.Timer(3600,proc.kill);timer.daemon=True;timer.start()
+    peak=power=count=clip=0
+    limit=info['samples']*88200//info['rate']
+    try:
+        while True:
+            chunk=proc.stdout.read(65536)
+            if not chunk:break
+            if len(chunk)%4:return dict(pcm_state='invalid')
+            for (x,) in struct.iter_unpack('<f',chunk):
+                if not math.isfinite(x):return dict(pcm_state='invalid')
+                count+=1;peak=max(peak,abs(x));power+=x*x;clip+=int(abs(x)>=1)
+            if count>(limit+4096)*channels:return dict(pcm_state='invalid')
+        if proc.wait() or not count or count%channels or abs(count//channels-limit)>1:
+            return dict(pcm_state='unverified')
+    finally:
+        timer.cancel()
+        if proc.poll() is None:proc.kill();proc.wait()
+        proc.stdout.close()
+    return dict(pcm_state='analytical_only',pcm_method='ffmpeg native DSD decode, swr 88200 Hz filter_size=64 cutoff=0.95, 0 dB gain, f32le',
+                decoder=subprocess.check_output(['ffmpeg','-version'],text=True).splitlines()[0][:200],
+                peak_dbfs=20*math.log10(peak) if peak else None,
+                rms_dbfs=10*math.log10(power/count) if power else None,clipping_samples=clip)
