@@ -1,6 +1,6 @@
 # Resoneth 0.9.0-alpha.12 — GUI Refinement & Stabilization
 
-Implementation candidate committed; baseline Checks passed (5619f48, run 51933561915); maintenance Checks passed at 865d171 (run 52022997560); physical acceptance pending. Baseline alpha.11 08a52ca. Dev only; no deployment, merge, tag or release. Trimenor applies. Preserve SQLite v6, API v1, read-only audio, playback, queue, history, ratings, playlists and client compatibility.
+Implementation candidate committed; baseline Checks passed (5619f48, run 51933561915); maintenance Checks passed at 865d171 (run 52022997560); remaining GUI acceptance open; HTTPS accepted. Baseline alpha.11 08a52ca. Dev only; owner deployed HTTPS candidate; no merge, tag or release. Trimenor applies. Preserve SQLite v6, API v1, read-only audio, playback, queue, history, ratings, playlists and client compatibility.
 
 ## Requirements
 
@@ -67,3 +67,6 @@ Explicit HTTPS origin allowlist with actual Host matching for Docker shared gate
 - HTTPS maintenance closed on owner acceptance. This does not close unrelated GUI, audio or storage acceptance items. No merge or release performed.
 
 CZ: Všech šest síťových testů a praktická kontrola uživatelem úspěšné; HTTPS údržba uzavřena. Ostatní akceptační položky nejsou tímto automaticky uzavřeny.
+
+### GUI-08 maintenance follow-up
+Queue operation warnings and recoverable queue read errors separated in 12e7370. Browser regression for failed edit followed by successful authoritative reload added in 7cc92f6. Final CI and physical GUI recovery acceptance pending. No deferred features implemented.
