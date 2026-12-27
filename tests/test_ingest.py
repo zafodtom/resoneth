@@ -91,8 +91,8 @@ class ImportFixture(unittest.TestCase):
         self.assertEqual(classify('a.mkv'),'video')
         files=[dict(role='audio',source='_nove/A/CD1/song.flac',dest='CD1/01 - Song.flac')]
         cue='_nove/A/album.cue'
-        self.assertEqual(cue_bytes(b'FILE "CD1/song.flac" WAVE\\r\\n',cue,files),
-                         b'FILE "CD1/01 - Song.flac" WAVE\\r\\n')
+        self.assertEqual(cue_bytes(b'FILE "CD1/song.flac" WAVE\r\n',cue,files),
+                         b'FILE "CD1/01 - Song.flac" WAVE\r\n')
         for ref in ('../song.flac','/song.flac','missing.flac'):
             with self.assertRaises(ValueError):cue_bytes(f'FILE "{ref}" WAVE'.encode(),cue,files)
 
@@ -485,6 +485,62 @@ class ImportFixture(unittest.TestCase):
         self.assertEqual(self.ingest.job_detail(job['id'])['state'],'completed')
         self.heartbeat()
         return d,p,job
+
+    def decision(self,job,mode):
+        from core.ingest import SourceAction
+        body=SourceAction(folder='_nove/fixture',mode=mode)
+        preview=self.ingest.source_action(job['id'],body)
+        self.ingest.source_action(job['id'],body.model_copy(update=dict(confirm=True,digest=preview['digest'])))
+        worker.run_once(self.music,self.requests,self.results)
+        self.ingest.finish_imports()
+
+    def test_standard_detaches_and_closes(self):
+        extra=self.incoming/'untouched.bin';extra.write_bytes(b'other')
+        d,p,job=self.completed_fixture()
+        self.ingest.finish_imports()
+        self.assertFalse(self.ingest.list())
+        self.assertFalse(self.store.all('SELECT * FROM import_jobs'))
+        self.decision(job,'standard')
+        self.assertFalse(self.source.exists())
+        self.assertTrue(extra.exists())
+        self.assertFalse(self.ingest.pending_sources())
+        self.assertTrue(self.store.one('SELECT id FROM tracks'))
+        self.assertFalse(self.store.all('PRAGMA foreign_key_check'))
+
+    def test_changed_original_needs_new_force_preview(self):
+        from core.ingest import SourceAction
+        d,p,job=self.completed_fixture()
+        self.ingest.finish_imports()
+        self.source.write_bytes(b'changed')
+        self.decision(job,'standard')
+        self.assertTrue(self.source.exists())
+        body=SourceAction(folder='_nove/fixture',mode='force')
+        old=self.ingest.source_action(job['id'],body)
+        self.source.write_bytes(b'replaced again')
+        with self.assertRaises(HTTPException):
+            self.ingest.source_action(job['id'],body.model_copy(update=dict(confirm=True,digest=old['digest'])))
+        self.decision(job,'force')
+        self.assertFalse(self.source.exists())
+        self.assertFalse(self.ingest.pending_sources())
+
+    def test_folder_rejects_aliases_then_removes_only_preview(self):
+        from core.ingest import SourceAction
+        d,p,job=self.completed_fixture()
+        self.ingest.finish_imports()
+        other=self.music/'_nove'/'other';other.mkdir()
+        foreign=other/'keep.bin';foreign.write_bytes(b'protected')
+        alias=self.incoming/'link'
+        for method in (alias.symlink_to,alias.hardlink_to):
+            method(foreign)
+            with self.assertRaises(ValueError):
+                self.ingest.source_action(job['id'],SourceAction(folder='_nove/fixture',mode='folder'))
+            alias.unlink()
+        (self.incoming/'extras').mkdir()
+        (self.incoming/'extras'/'other.bin').write_bytes(b'excluded')
+        self.decision(job,'folder')
+        self.assertFalse(self.incoming.exists())
+        self.assertEqual(foreign.read_bytes(),b'protected')
+        self.assertTrue((self.music/p['target']/p['files'][0]['dest']).exists())
 
     def test_cleanup_explicit_and_never_excluded(self):
         excluded=self.incoming/'unknown.bin';excluded.write_bytes(b'leave')

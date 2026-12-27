@@ -121,6 +121,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
         while True:
             try:
                 await asyncio.to_thread(ingest.tick)
+                if ingest.configured:await asyncio.to_thread(ingest.finish_imports)
                 if ingest.configured and time.monotonic()-last>=ingest.scan_seconds:
                     def detect():
                         with ingest.lock:

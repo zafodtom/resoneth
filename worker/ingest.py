@@ -7,6 +7,7 @@ from pathlib import Path
 from core.ingest_shared import (safe_path,directory,relparts,reserved_path,stat_info,file_hash,
     classify,signature,uuid_text,read_json,atomic_json,rename_noreplace,fsync_dir,canonical,MAX_FILES,canon,generated_cover)
 from .analysis import analyze,read_dr_report,streaminfo,inspect_flac
+from core.ingest_shared import source_snapshot,folder_identity,file_identity
 from core.identity import fingerprint
 from core.dr import METHOD
 
@@ -211,6 +212,7 @@ def publish(root,req,journal):
             st=checked_source(root,row).stat(follow_symlinks=False)
             identities[row['source']]=[st.st_dev,st.st_ino,st.st_ctime_ns]
         old.setdefault('source_ids',identities)
+        old.setdefault('folders',{'/'.join(relparts(p)[:2]):folder_identity(root,'/'.join(relparts(p)[:2])) for p in identities})
         if plan['action']=='materials':
             if directory_id(target.parent)!=plan['parent_id']:raise ValueError('Album directory changed')
         else:directory(root,relparts(plan['target'])[0])
@@ -219,7 +221,7 @@ def publish(root,req,journal):
         rename_noreplace(source,target)
         if not matching_tree(root,plan['target'],files):raise ValueError('Published tree mismatch')
     atomic_json(journal,dict(old,phase='published'))
-    return dict(files=files,target=plan['target'],directory_id=old['directory_id'],stage_seconds=old.get('stage_seconds'))
+    return dict(files=files,target=plan['target'],directory_id=old['directory_id'],stage_seconds=old.get('stage_seconds'),folders=old.get('folders',{}))
 
 def rollback(root,req,journal):
     plan=req['plan'];validate_plan(plan)
@@ -291,11 +293,91 @@ def cleanup(root,req,journal):
         except (ValueError,OSError):outcome.append(dict(source=name,state='retained'))
     return dict(files=outcome)
 
+def pinned_parent(root,name,dirs):
+    fd=os.open(root,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    try:
+        parts=relparts(name)
+        for i,part in enumerate(parts[:-1],1):
+            child=os.open(part,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=fd)
+            os.close(fd);fd=child
+            st=os.fstat(fd)
+            if dirs['/'.join(parts[:i])]!=[st.st_dev,st.st_ino]:raise ValueError('Directory replaced')
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+def remove_sources(root,req,results):
+    import hashlib,stat
+    plan=req['plan'];mode=plan['mode'];snap=plan['snapshot'];folder=snap['folder']
+    if mode not in ('standard','force','folder'):raise ValueError('Invalid operation')
+    published=read_json(results/(uuid_text(plan['job'])+'.journal.json'))
+    if (published.get('phase')!='published' or published['id']!=plan['job'] or published['hash']!=plan['hash']
+            or published['epoch']!=req['epoch'] or published.get('folders',{}).get(folder)!=snap['dirs'][folder]):
+        raise ValueError('Missing source proof')
+    target=plan['target']
+    if reserved_path(target) or directory_id(safe_path(root,target))!=published['directory_id']:
+        raise ValueError('Target changed')
+    if mode=='standard' and not matching_tree(root,target,published['files']):raise ValueError('Destination changed')
+    originals=plan['originals']
+    if not originals or not set(originals)<=set(published['source_ids']):raise ValueError('Unknown originals')
+    if source_snapshot(root,folder,None if mode=='folder' else originals)!=snap:raise ValueError('Refresh source preview')
+    marker=results/(req['id']+'.sources-started')
+    with marker.open('xb') as f:os.fsync(f.fileno())
+    fsync_dir(results)
+    outcome=[]
+    for name,expected in snap['files'].items():
+        state='retained'
+        try:
+            if expected is None:state='absent';continue
+            parent=pinned_parent(root,name,snap['dirs'])
+            try:
+                leaf=relparts(name)[-1]
+                fd=os.open(leaf,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=parent)
+                with os.fdopen(fd,'rb') as stream:
+                    before=os.fstat(fd)
+                    if not stat.S_ISREG(before.st_mode) or before.st_nlink!=1 or file_identity(before)!=expected:continue
+                    if mode=='standard' and (published['source_ids'][name]!=expected[:3] or
+                            hashlib.file_digest(stream,'sha256').hexdigest()!=originals[name]['sha256']):continue
+                    linked=os.stat(leaf,dir_fd=parent,follow_symlinks=False)
+                    if linked.st_nlink!=1 or file_identity(linked)!=expected:continue
+                    # Pin a private name before unlink. If a replacement wins the rename,
+                    # restore it without overwriting anything and stop this entry.
+                    import secrets,ctypes
+                    token=os.fsencode('.resoneth-'+secrets.token_hex(16))
+                    rename=ctypes.CDLL(None,use_errno=True).renameat2
+                    if rename(parent,os.fsencode(leaf),parent,token,1):continue
+                    moved=os.stat(token,dir_fd=parent,follow_symlinks=False)
+                    if moved.st_nlink!=1 or not os.path.samestat(moved,before) or moved.st_size!=before.st_size or moved.st_mtime_ns!=before.st_mtime_ns:
+                        rename(parent,token,parent,os.fsencode(leaf),1)
+                        continue
+                    os.unlink(token,dir_fd=parent)
+                    state='removed';os.fsync(parent)
+            finally:os.close(parent)
+        except FileNotFoundError:state='absent'
+        except (OSError,ValueError):pass
+        finally:
+            outcome.append(dict(source=name,state=state))
+            atomic_json(results/(req['id']+'.progress.json'),dict(files=outcome))
+    if mode=='folder' and all(x['state']!='retained' for x in outcome):
+        for name in sorted(snap['dirs'],key=lambda n:-n.count('/')):
+            if name=='_nove':continue
+            try:
+                parent=pinned_parent(root,name,snap['dirs'])
+                try:
+                    leaf=relparts(name)[-1]
+                    st=os.stat(leaf,dir_fd=parent,follow_symlinks=False)
+                    if [st.st_dev,st.st_ino]!=snap['dirs'][name]:raise ValueError('Directory replaced')
+                    os.rmdir(leaf,dir_fd=parent);os.fsync(parent)
+                finally:os.close(parent)
+            except (OSError,ValueError):outcome.append(dict(source=name,state='retained'))
+    return dict(files=outcome)
+
 def handle(root,requests,results,path):
     req=read_json(path)
     job=uuid_text(req['id']);uuid_text(req['epoch'])
     action=req['action']
-    if req.get('version')!=1 or action not in ('catalog_dr','analyze','stage','publish','rollback','cleanup') or path.name!=job+'.'+action+'.json':
+    if req.get('version')!=1 or action not in ('catalog_dr','analyze','stage','publish','rollback','cleanup','sources') or path.name!=job+'.'+action+'.json':
         raise ValueError('Invalid IPC envelope')
     dest=results/path.name
     if dest.exists():return
@@ -323,6 +405,7 @@ def handle(root,requests,results,path):
                 else:raise ValueError('Uncertain staging; inspection required')
             else:value=stage(root,req,journal)
         elif action=='publish':value=publish(root,req,journal)
+        elif action=='sources':value=remove_sources(root,req,results)
         elif action=='cleanup':value=cleanup(root,req,journal)
         else:value=rollback(root,req,journal)
         envelope=dict(ok=True,**value)

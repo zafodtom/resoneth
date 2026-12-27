@@ -110,6 +110,13 @@ class Confirm(Revision):
     hash:str=Field(min_length=64,max_length=64)
     confirm:bool=False
 
+class SourceAction(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    folder:str=Field(max_length=1600)
+    mode:Literal['standard','force','folder','keep']
+    digest:str=Field(default='',max_length=64)
+    confirm:bool=False
+
 class Ingest:
     def __init__(self,store,root,requests=None,results=None,clock=time.time,manager=None):
         self.store=store;self.root=Path(root);self.requests=Path(requests) if requests else None
@@ -155,14 +162,20 @@ class Ingest:
         if not incoming.exists():return []
         if not incoming.is_dir():raise HTTPException(409,'_nove není adresář.')
         now=self.clock()
+        pending={folder for item in self.pending_sources() for folder in item['folders']}
         for folder in sorted(incoming.iterdir()):
             if folder.name.startswith('.') or folder.is_symlink() or not folder.is_dir():continue
             source='_nove/'+folder.name
+            if source in pending:continue
             try:
                 rows=enumerate_files(self.root,source)
             except (OSError,ValueError):continue
             if not any(classify(r['path'])=='audio' for r in rows):continue
             stamp=signature(rows)
+            key='incoming-seen:'+signature(source)
+            seen=self.store.one('SELECT value FROM settings WHERE key=?',(key,))
+            if seen and seen['value']==stamp:continue
+            if seen:self.store.execute('DELETE FROM settings WHERE key=?',(key,))
             existing=self.store.one('SELECT * FROM import_drafts WHERE source_key=? ORDER BY created DESC LIMIT 1',(source,))
             if existing and existing['signature']==stamp:
                 if existing['state']!='stabilizing' or now-existing['stable_since']<STABILITY_SECONDS:continue
@@ -949,9 +962,114 @@ class Ingest:
             c.execute('INSERT INTO import_events SELECT ?,coalesce(max(seq),0)+1,?,? FROM import_events WHERE job_id=?',
                       (job['id'],'completed',self.clock(),job['id']))
 
+    def pending_sources(self):
+        return [json.loads(r['value']) for r in self.store.all("SELECT value FROM settings WHERE key GLOB 'pending-source:*'")]
+
+    def finish_imports(self):
+        """Background maintenance. Keep only the proof needed for a separate source decision."""
+        with self.lock:
+            for job in self.store.all("SELECT * FROM import_jobs WHERE state='completed'"):
+                key=job['id']
+                if (self.requests/(key+'.cleanup.json')).exists() and not (self.results/(key+'.cleanup.json')).exists():continue
+                detail=self.job_detail(key)
+                saved=self.store.one('SELECT payload FROM import_plans WHERE draft_id=? AND revision=?',(job['draft_id'],job['revision']))
+                receipt=self.store.one('SELECT * FROM import_receipts WHERE job_id=?',(key,))
+                if not saved or not receipt or receipt['plan_hash']!=job['plan_hash']:continue
+                plan=json.loads(saved['payload'])
+                if signature(plan)!=job['plan_hash']:continue
+                evidence=json.loads(receipt['published'])
+                folders={}
+                for row in plan['files']:
+                    if row.get('generated'):continue
+                    folder='/'.join(relparts(row['source'])[:2])
+                    folders.setdefault(folder,{})[row['source']]={k:row[k] for k in ('sha256','dest','role')}
+                totals={}
+                for f in evidence['files']:
+                    for k,v in f.get('timings',{}).items():totals[k]=round(totals.get(k,0)+v,3)
+                pending=dict(job,folders=folders,identities=evidence.get('folders',{}),target=plan['target'],
+                             release_id=detail.get('release_id'),timings=totals,elapsed=detail.get('elapsed'),
+                             stage_seconds=detail.get('stage_seconds'),total=detail['total'],excluded=detail['excluded'])
+                with self.store.connect() as c:
+                    c.execute('BEGIN IMMEDIATE')
+                    c.execute('INSERT INTO settings VALUES(?,?)',('pending-source:'+key,json.dumps(pending)))
+                    c.execute('DELETE FROM import_events WHERE job_id=?',(key,))
+                    c.execute('DELETE FROM import_receipts WHERE job_id=?',(key,))
+                    c.execute('DELETE FROM import_jobs WHERE id=?',(key,))
+                    c.execute('DELETE FROM import_plans WHERE draft_id=? AND revision=?',(job['draft_id'],job['revision']))
+                    c.execute('DELETE FROM import_drafts WHERE id=? AND NOT EXISTS(SELECT 1 FROM import_jobs WHERE draft_id=?)',(job['draft_id'],job['draft_id']))
+            for item in self.pending_sources():
+                req=item.get('request')
+                if not req:continue
+                self.send(req)
+                result=self.result(req)
+                if result is None:continue
+                folder=req['plan']['snapshot']['folder']
+                item.pop('request')
+                remaining=[r for r in result.get('files',[]) if r['state']=='retained']
+                if result.get('ok') and not remaining:
+                    self.close_source(item,folder)
+                else:
+                    item['cleanup']=dict(state='failed',files=result.get('files',[]),error=result.get('error'))
+                    self.save_source(item)
+
+    def save_source(self,item):
+        self.store.execute('UPDATE settings SET value=? WHERE key=?',(json.dumps(item),'pending-source:'+item['id']))
+
+    def close_source(self,item,folder):
+        item['folders'].pop(folder)
+        item.pop('cleanup',None)
+        with self.store.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            if item['folders']:
+                c.execute('UPDATE settings SET value=? WHERE key=?',(json.dumps(item),'pending-source:'+item['id']))
+            else:c.execute('DELETE FROM settings WHERE key=?',('pending-source:'+item['id'],))
+
+    def source_action(self,id,body):
+        from .ingest_shared import source_snapshot
+        item=next((x for x in self.pending_sources() if x['id']==id),None)
+        folder=body.folder
+        if not item or folder not in item['folders'] or item.get('request'):
+            raise HTTPException(409,'Rozhodnutí už není aktuální.')
+        originals=item['folders'][folder]
+        if body.mode=='keep':
+            if not body.confirm:raise HTTPException(409,'Potvrďte ponechání.')
+            try:
+                rows=enumerate_files(self.root,folder)
+                self.store.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',('incoming-seen:'+signature(folder),signature(rows)))
+            except FileNotFoundError:pass
+            self.close_source(item,folder)
+            return dict(closed=True)
+        if not self.online():raise HTTPException(409,'Worker není dostupný.')
+        if body.mode=='folder':
+            for draft in self.store.all("SELECT payload FROM import_drafts WHERE state NOT IN ('completed','cancelled')"):
+                if any(f['path'].startswith(folder+'/') for f in json.loads(draft['payload'])['files']):
+                    raise HTTPException(409,'Složku používá jiný návrh.')
+            if any(x['id']!=id and folder in x['folders'] for x in self.pending_sources()):
+                raise HTTPException(409,'Dokončete ostatní rozhodnutí pro tuto složku.')
+        if body.mode=='standard':
+            for original in originals.values():
+                if original['role']=='audio' and not self.store.one('SELECT 1 FROM tracks WHERE path=?',(item['target']+'/'+original['dest'],)):
+                    raise HTTPException(409,'Cílová skladba není v katalogu.')
+        snapshot=source_snapshot(self.root,folder,None if body.mode=='folder' else originals)
+        if item['identities'].get(folder)!=snapshot['dirs'][folder]:
+            raise HTTPException(409,'Složka byla nahrazena nebo chybí doklad její identity.')
+        plan=dict(mode=body.mode,job=id,hash=item['plan_hash'],target=item['target'],originals=originals,snapshot=snapshot)
+        digest=signature(plan)
+        if not body.confirm:return dict(digest=digest,files=list(snapshot['files']),directories=len(snapshot['dirs'])-1)
+        if body.digest!=digest:raise HTTPException(409,'Obsah se změnil. Zopakujte kontrolu.')
+        item['request']=dict(version=1,id=uid(),epoch=item['epoch'],hash=digest,action='sources',plan=plan)
+        item['cleanup']=dict(state='pending')
+        self.save_source(item)
+        self.send(item['request'])
+        return dict(pending=True)
+
     def job_detail(self,id):
         job=self.store.one('SELECT * FROM import_jobs WHERE id=?',(id,))
-        if not job:raise HTTPException(404,'Úloha neexistuje.')
+        if not job:
+            item=next((x for x in self.pending_sources() if x['id']==id),None)
+            if not item:return dict(id=id,state='closed')
+            return dict({k:item[k] for k in ('id','state','revision','target','release_id','elapsed','total','excluded','stage_seconds','timings')},
+                        folders=list(item['folders']),cleanup=item.get('cleanup',dict(state='retained')))
         events=self.store.all('SELECT phase,at FROM import_events WHERE job_id=? ORDER BY seq',(id,))
         saved=self.store.one('SELECT payload FROM import_plans WHERE draft_id=? AND revision=?',(job['draft_id'],job['revision']))
         if not saved:return dict(job,events=events)
@@ -1205,13 +1323,17 @@ def router(ingest):
     @api.post('/drafts/{id}/cancel')
     def cancel(id:str,body:Revision):return guarded(ingest.cancel,id,body)
     @api.get('/jobs')
-    def jobs():return ingest.store.all('SELECT * FROM import_jobs ORDER BY updated DESC LIMIT 100')
+    def jobs():return ingest.store.all("SELECT * FROM import_jobs WHERE state NOT IN ('completed','cancelled','rolled_back') ORDER BY updated DESC LIMIT 100")
+    @api.get('/sources')
+    def sources():return [dict(id=x['id'],folders=list(x['folders']),state=x.get('cleanup',{}).get('state')) for x in ingest.pending_sources()]
+    @api.post('/sources/{id}')
+    def source_action(id:str,body:SourceAction):return guarded(ingest.source_action,id,body)
     @api.post('/jobs/{id}/cancel')
     def cancel_job(id:str,body:Confirm):return guarded(ingest.cancel_job,id,body)
     @api.post('/jobs/{id}/recovery')
     def recover(id:str,body:Confirm):return guarded(ingest.recover,id,body)
     @api.post('/jobs/{id}/cleanup')
-    def cleanup(id:str,body:Confirm):return guarded(ingest.cleanup,id,body)
+    def cleanup(id:str,body:Confirm):raise HTTPException(409,'Použijte samostatnou kontrolu originálů.')
     @api.get('/jobs/{id}')
     def job(id:str):return guarded(ingest.job_detail,id)
     return api

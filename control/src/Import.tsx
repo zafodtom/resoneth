@@ -20,7 +20,7 @@ type Tab="overview"|"metadata"|"tracks"|"editions"|"artwork";
 const tabs:Record<Tab,string>={overview:"Přehled",metadata:"Metadata",tracks:"Skladby",editions:"Externí zdroje",artwork:"Obaly a soubory"};
 const terminal=["completed","cancelled","failed","rolled_back"];
 const albumFields=["albumartist","album","date","originaldate","genre","label","catalognumber","edition"];
-type JobDetail=Job&{cover_credit?:{source:string;license:string}|null;total?:number;target?:string;excluded?:number;elapsed?:number;stage_seconds?:number;release_id?:string;events?:{phase:string;at:number}[];progress?:{done:number;total:number;file:string};cleanup?:{state:string;files?:{source:string;state:string}[]}};
+type JobDetail=Job&{folders?:string[];timings?:Record<string,number>;cover_credit?:{source:string;license:string}|null;total?:number;target?:string;excluded?:number;elapsed?:number;stage_seconds?:number;release_id?:string;events?:{phase:string;at:number}[];progress?:{done:number;total:number;file:string};cleanup?:{state:string;files?:{source:string;state:string}[]}};
 type WorkerStatus={configured:boolean;online:boolean;incoming_readable?:boolean;requests_writable?:boolean;results_readable?:boolean;library_readable?:boolean;worker_permissions?:Record<string,boolean>};
 let lastDraft="";
 const isYear=(k:string)=>k==="date"||k==="originaldate";
@@ -30,6 +30,7 @@ const draftTabs=new Map<string,Tab>();
 const unsaved=new Map<string,Draft>();
 export function ImportWorkspace({openRelease}:{openRelease?:(id:string)=>void}={}){
  const [marked,mark]=useState<string[]>([]),[query,setQuery]=useState({artist:"",album:"",year:""}),[diffOnly,setDiffOnly]=useState(false);
+ const [sources,setSources]=useState<{id:string;folders:string[];state?:string}[]>([]);
  const [list,setList]=useState<Brief[]>([]),[jobs,setJobs]=useState<Job[]>([]),[worker,setWorker]=useState<WorkerStatus>({configured:false,online:false});
  const [draft,setDraft]=useState<Draft|null>(null),[dirty,setDirty]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(""),[plan,setPlan]=useState<Plan|null>(null);
  const [tab,setTab]=useState<Tab>("overview"),[history,setHistory]=useState(false),[trackFocus,setTrackFocus]=useState(""),[lyrics,setLyrics]=useState<{path:string;source?:string;text?:string;instrumental?:boolean}|null>(null),[job,setJob]=useState<JobDetail|null>(null);
@@ -43,9 +44,9 @@ export function ImportWorkspace({openRelease}:{openRelease?:(id:string)=>void}={
  if(draft&&dirty)unsaved.set(draft.id,draft);
  selected.current=draft?{id:draft.id,revision:draft.revision,state:draft.state,dirty}:null;
  async function refresh(){
-  const [l,j,w]=await Promise.all([api<Brief[]>("/import/drafts"),api<Job[]>("/import/jobs"),api<typeof worker>("/import/status")]);
-  if(!live.current)return;setList(l);setJobs(j);setWorker(w);
-  if(jobId.current){const id=jobId.current;const current=await api<JobDetail>("/import/jobs/"+id);if(live.current&&jobId.current===id)setJob(current);}
+  const [s,l,j,w]=await Promise.all([api<typeof sources>("/import/sources"),api<Brief[]>("/import/drafts"),api<Job[]>("/import/jobs"),api<typeof worker>("/import/status")]);
+  if(!live.current)return;setSources(s);setList(l);setJobs(j);setWorker(w);
+  if(jobId.current){const id=jobId.current;const current=await api<JobDetail>("/import/jobs/"+id);if(live.current&&jobId.current===id){if(current.state==="closed"){jobId.current="";setJob(null);}else setJob(current);}}
   const old=selected.current,next=l.find(x=>x.id===old?.id);
   if(old&&!next&&!old.dirty&&!busyRef.current&&old.state==="confirmed"){setDraft(null);setPlan(null);lastDraft="";}
   if(!old&&lastDraft&&l.some(x=>x.id===lastDraft)&&!busyRef.current){
@@ -68,6 +69,20 @@ export function ImportWorkspace({openRelease}:{openRelease?:(id:string)=>void}={
   let active=true;const timer=window.setTimeout(()=>{api<Plan>("/import/drafts/"+draft.id+"/preview","POST",{revision:draft.revision,action,release_id:release,allow_duplicate:action==="keep_both"}).then(p=>{if(active)setPlan(p);}).catch(()=>{});},400);
   return()=>{active=false;clearTimeout(timer);};},[draft?.id,draft?.revision,draft?.state,dirty,busy,tab,action,release,plan]);
  useEffect(()=>{if(!artistQuery.trim()){setArtists([]);return;}let live=true;const timer=window.setTimeout(()=>api<string[]>("/import/artists?q="+encodeURIComponent(artistQuery)).then(v=>{if(live)setArtists(v);}).catch(()=>{}),250);return()=>{live=false;clearTimeout(timer);};},[artistQuery]);
+ async function decide(id:string,folder:string,mode:string){
+  const url="/import/sources/"+id;
+  if(mode==="keep"){
+   if(!window.confirm("Ponechat originály a uzavřít správu složky "+folder+"?"))return;
+   await api(url,"POST",{mode,folder,confirm:true});
+  }else{
+   const preview=await api<{digest:string;files:string[];directories:number}>(url,"POST",{folder,mode});
+   const warning=mode==="folder"?"Odstranit CELOU složku včetně neimportovaných souborů a podsložek":mode==="force"?"VYNUCENĚ odstranit i změněné originály na importovaných cestách":"Odstranit pouze shodné ověřené originály";
+   if(!window.confirm(warning+"?\n"+folder+" · "+preview.files.length+" souborů\n"+preview.files.slice(0,20).join("\n")+(preview.files.length>20?"\n…":"")))return;
+   if(mode!=="standard"&&window.prompt("Pro trvalé odstranění opište cestu "+folder)!==folder)return;
+   await api(url,"POST",{folder,mode,confirm:true,digest:preview.digest});
+  }
+  await refresh();
+ }
  async function showJob(id:string){jobId.current=id;setJob(await api<JobDetail>("/import/jobs/"+id));}
  function chooseTab(t:Tab){setTab(t);if(draft)draftTabs.set(draft.id,t);}
 
@@ -84,7 +99,7 @@ export function ImportWorkspace({openRelease}:{openRelease?:(id:string)=>void}={
  const editable=draft?.state==="draft"&&!busy;
  const path=draft?"/import/drafts/"+draft.id:"";
  return <section className="panel studio-panel import-workspace">
- <div className="s-tools"><button disabled={busy} onClick={()=>void run(async()=>{await api("/import/discover","POST",{});})}>Vyhledat nová alba</button><button aria-pressed={history} onClick={()=>setHistory(v=>!v)}>{history?"Aktivní importy":"Historie importů"}</button>
+ <div className="s-tools"><button disabled={busy} onClick={()=>void run(async()=>{await api("/import/discover","POST",{});})}>Vyhledat nová alba</button><button aria-pressed={history} onClick={()=>setHistory(v=>!v)}>{history?"Aktivní importy":"Chybové úlohy"}</button>
  <small role="status">{worker.online?"Import Worker dostupný":worker.configured?"Čekám na Import Worker":"Import Worker není povolený"}</small></div>
  {error&&<p role="alert">{error}</p>}
  <details><summary>Diagnostika importu</summary><dl className="import-diagnostics">{Object.entries({"Core: hudba RO":worker.library_readable,"Core: vstupy":worker.incoming_readable,"Core: requests RW":worker.requests_writable,"Core: results RO":worker.results_readable,"Worker: hudba RW":worker.worker_permissions?.library_writable,"Worker: vstupy RW":worker.worker_permissions?.incoming_writable,"Worker: requests RO":worker.worker_permissions?.requests_readable,"Worker: results RW":worker.worker_permissions?.results_writable}).map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v===undefined?"Neověřeno":v?"Dostupné":"Nedostupné"}</dd></div>)}</dl></details>
@@ -162,11 +177,17 @@ export function ImportWorkspace({openRelease}:{openRelease?:(id:string)=>void}={
  <details open><summary>Výsledné soubory ({plan.files.length})</summary><ul>{plan.files.map(f=><li key={f.source}>{f.dest}{Object.keys(f.changes).length>0&&<small> · Změny tagů: {Object.entries(f.changes).map(([k,v])=>k+"="+v).join(", ")}</small>}</li>)}</ul></details>{plan.excluded.length>0&&<details><summary>Neimportované soubory ({plan.excluded.length})</summary><ul>{plan.excluded.map(p=><li key={p}>{p}</li>)}</ul></details>}
  <button disabled={!editable||dirty||!!plan.blockers.length||!worker.online} onClick={()=>{if(window.confirm(action==="materials"?"Přidat pouze vybrané obrázky a PDF do nové složky Artwork?":"Importovat ověřené kopie do nového adresáře? Vstupní soubory zůstanou zachovány."))void run(async()=>{const j=await api<Job>(path+"/confirm","POST",{revision:plan.revision,hash:plan.hash,confirm:true});await showJob(j.id);setDraft(await api<Draft>(path));setPlan(null);});}}>Potvrdit import</button></div>}
  </>}</>}
- <h2>{history?"Historie úloh":"Aktivní úlohy"}</h2>{jobs.filter(j=>history?terminal.includes(j.state):!terminal.includes(j.state)).map(j=><div className="s-tools" key={j.id}><span>{state(j.state)} {j.error||""}</span><button onClick={()=>void run(()=>showJob(j.id))}>{list.find(d=>d.id===j.draft_id)?.source||j.id.slice(0,8)} · detail</button>{["staging","waiting_safe"].includes(j.state)&&<button disabled={busy} onClick={()=>{if(window.confirm("Zrušit před publikací? Pracovní kopie zůstanou zachovány."))void run(async()=>{await api("/import/jobs/"+j.id+"/cancel","POST",{revision:j.revision,hash:j.plan_hash,confirm:true});});}}>Zrušit</button>}{j.state==="recovery_required"&&<button disabled={busy} onClick={()=>{if(window.confirm("Vrátit ověřený nový adresář do pracovní složky?"))void run(async()=>{await api("/import/jobs/"+j.id+"/recovery","POST",{revision:j.revision,hash:j.plan_hash,confirm:true});});}}>Obnova</button>}</div>)}
+ {!!sources.length&&<section><h2>Originály po importu</h2>{sources.map(s=><button key={s.id} onClick={()=>void run(()=>showJob(s.id))}>{s.folders.join(", ")} · {s.state==="failed"?"Vyžaduje pozornost":s.state==="pending"?"Probíhá odstranění":"Rozhodnout"}</button>)}</section>}
+ <h2>{history?"Chybové úlohy":"Nedokončené úlohy"}</h2>{jobs.filter(j=>!history||j.state==="failed"||!!j.error).map(j=><div className="s-tools" key={j.id}><span>{state(j.state)} {j.error||""}</span><button onClick={()=>void run(()=>showJob(j.id))}>{list.find(d=>d.id===j.draft_id)?.source||j.id.slice(0,8)} · detail</button>{["staging","waiting_safe"].includes(j.state)&&<button disabled={busy} onClick={()=>{if(window.confirm("Zrušit před publikací? Pracovní kopie zůstanou zachovány."))void run(async()=>{await api("/import/jobs/"+j.id+"/cancel","POST",{revision:j.revision,hash:j.plan_hash,confirm:true});});}}>Zrušit</button>}{j.state==="recovery_required"&&<button disabled={busy} onClick={()=>{if(window.confirm("Vrátit ověřený nový adresář do pracovní složky?"))void run(async()=>{await api("/import/jobs/"+j.id+"/recovery","POST",{revision:j.revision,hash:j.plan_hash,confirm:true});});}}>Obnova</button>}</div>)}
  {job&&<section className="panel studio-panel"><h3>Výsledek / průběh úlohy</h3><p role="status">{state(job.state)} · {job.target||"—"} · {job.total??0} souborů</p>{job.progress&&<><progress value={job.progress.done} max={job.progress.total}/><p>{job.progress.done}/{job.progress.total} · {job.progress.file}</p></>}{job.events?.map((e,i)=><small key={i}>{new Date(e.at*1000).toLocaleTimeString("cs-CZ")} · {state(e.phase)} </small>)}
  {job.state==="completed"&&<>{job.cover_credit&&<p>Obal: {job.cover_credit.license} {job.cover_credit.source.startsWith("https://")&&<a href={job.cover_credit.source} target="_blank" rel="noreferrer">Zdroj</a>}</p>}<p>Indexace dokončena · {job.excluded??0} neimportovaných souborů · {job.elapsed?.toFixed(1)||"—"} s celkem · {job.stage_seconds?.toFixed(1)||"—"} s příprava</p>{job.release_id&&openRelease&&<button onClick={()=>openRelease(job.release_id!)}>Otevřít vydání v knihovně</button>}
  <p>Originály: {job.cleanup?.state==="pending"?"Probíhá kontrola a odstranění":job.cleanup?.state==="completed"?"Kontrola dokončena":job.cleanup?.state==="failed"?"Nelze bezpečně odstranit":"Ponechány"}</p>{job.cleanup?.files?.map(f=><small key={f.source}>{f.source.split("/").at(-1)} · {f.state==="removed"?"odstraněno":f.state==="absent"?"již chybí":"ponecháno"} </small>)}
- {job.cleanup?.state==="retained"&&<button disabled={busy||!worker.online} onClick={()=>{if(window.confirm("Trvale odstranit pouze nezměněné a ověřené originály tohoto dokončeného importu? Neimportované soubory zůstanou zachovány."))void run(async()=>{setJob(await api<JobDetail>("/import/jobs/"+job.id+"/cleanup","POST",{revision:job.revision,hash:job.plan_hash,confirm:true}));});}}>Odstranit ověřené originály</button>}</>}
+ {job.timings&&<p>{Object.entries(job.timings).map(([k,v])=>k+" "+v+" s").join(" · ")}</p>}
+ {job.folders?.map(folder=><fieldset key={folder} disabled={busy||job.cleanup?.state==="pending"}><legend>{folder}</legend>
+ <button onClick={()=>void run(()=>decide(job.id,folder,"keep"))}>Ponechat originály</button>
+ <button disabled={!worker.online} onClick={()=>void run(()=>decide(job.id,folder,"standard"))}>Odstranit ověřené originály</button>
+ <details><summary>Další možnosti odstranění</summary><button disabled={!worker.online} onClick={()=>void run(()=>decide(job.id,folder,"force"))}>Vynutit odstranění importovaných originálů</button>
+ <button disabled={!worker.online} onClick={()=>void run(()=>decide(job.id,folder,"folder"))}>Odstranit celou vstupní složku</button></details></fieldset>)}</>}
  <button onClick={()=>{jobId.current="";setJob(null);}}>Zavřít detail</button></section>}
  </section>;
 }

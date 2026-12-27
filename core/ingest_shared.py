@@ -198,6 +198,46 @@ def cue_bytes(raw,source,rows):
     if not found:raise ValueError('Missing FILE')
     return ''.join(output).encode('utf-8-sig' if raw.startswith(b'\xef\xbb\xbf') else 'utf-8')
 
+def file_identity(st):
+    return [st.st_dev,st.st_ino,st.st_ctime_ns,st.st_size,st.st_mtime_ns]
+
+def folder_identity(root,path):
+    folder=safe_path(root,path)
+    st=folder.lstat()
+    if not stat.S_ISDIR(st.st_mode):raise ValueError('Not a directory')
+    return [st.st_dev,st.st_ino]
+
+def source_snapshot(root,folder,names=None):
+    """Bound a confirmation to one incoming directory and its exact observed entries."""
+    parts=relparts(folder)
+    if len(parts)!=2 or parts[0]!='_nove' or parts[1].startswith('.') or reserved_path(parts[1]):
+        raise ValueError('Invalid source directory')
+    base=safe_path(root,folder)
+    dirs={'_nove':folder_identity(root,'_nove'),folder:folder_identity(root,folder)}
+    if dirs[folder][0]!=dirs['_nove'][0]:raise ValueError('Nested mount')
+    files={}
+    if names is None:
+        names=[row['path'] for row in enumerate_files(root,folder)]
+        def fail(exc):raise exc
+        for parent,children,_ in os.walk(base,onerror=fail):
+            for child in children:
+                path=(Path(parent)/child).relative_to(root).as_posix()
+                dirs[path]=folder_identity(root,path)
+                if len(dirs)>MAX_FILES:raise ValueError('Too many directories')
+    for name in sorted(names):
+        tokens=relparts(name)
+        if tokens[:2]!=parts or len(tokens)<3:raise ValueError('Outside source')
+        try:
+            path=safe_path(root,name,file=True)
+            for i in range(3,len(tokens)):
+                directory='/'.join(tokens[:i])
+                dirs[directory]=folder_identity(root,directory)
+            files[name]=file_identity(path.lstat())
+        except FileNotFoundError:files[name]=None
+    if any(v[0]!=dirs[folder][0] for v in [*dirs.values(),*files.values()] if v):
+        raise ValueError('Nested mount')
+    return dict(folder=folder,dirs=dirs,files=files)
+
 def generated_cover(row):
     """The only synthetic plan entry. Bounded JPEG bytes, hash-bound to immutable plan."""
     import base64
