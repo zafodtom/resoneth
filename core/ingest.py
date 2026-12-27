@@ -174,9 +174,9 @@ class Ingest:
         return self.list()
 
     def list(self):
-        return [dict(id=r['id'],source=r['source_key'],revision=r['revision'],state=r['state'],
-                     files=len(json.loads(r['payload'])['files']),updated=r['updated'])
-                for r in self.store.all('SELECT * FROM import_drafts ORDER BY updated DESC LIMIT 200')]
+        return self.store.all("""SELECT id,source_key AS source,revision,state,updated,
+            json_array_length(payload,'$.files') AS files FROM import_drafts
+            ORDER BY state IN ('completed','cancelled'),updated DESC LIMIT 200""")
 
     def current(self,row):
         for f in row['payload']['files']:
@@ -239,7 +239,7 @@ class Ingest:
             c.execute('BEGIN IMMEDIATE')
             c.execute('UPDATE import_drafts SET payload=?,revision=revision+1,updated=? WHERE id=? AND revision=?',
                 (json.dumps(dict(row['payload'],files=kept)),now,id,row['revision']))
-            c.execute('DELETE FROM import_plans WHERE draft_id=?',(id,))
+            c.execute('DELETE FROM import_plans WHERE draft_id=? AND NOT EXISTS (SELECT 1 FROM import_jobs j WHERE j.draft_id=import_plans.draft_id AND j.revision=import_plans.revision)',(id,))
             c.execute('INSERT INTO import_drafts VALUES(?,?,?,?,?,?,?,?,?)',
                 (new,row['source_key']+'#'+new,1,'draft',signature(moved),now,
                  json.dumps(dict(kind=row['payload']['kind'],files=moved)),now,now))
@@ -781,6 +781,7 @@ class Ingest:
         saved=self.store.one('SELECT * FROM import_plans WHERE draft_id=? AND revision=?',(id,body.revision))
         if not saved or saved['hash']!=body.hash:raise HTTPException(409,'Neaktuální náhled.')
         plan=json.loads(saved['payload'])
+        if row['state']!='draft' or signature(plan)!=body.hash:raise HTTPException(409,'Neaktuální náhled.')
         if plan['blockers'] or not plan['target']:raise HTTPException(409,'Náhled obsahuje blokátory.')
         self.revalidate(plan)
         job=uid();epoch=uid()
@@ -788,7 +789,9 @@ class Ingest:
             with self.store.connect() as c:
                 c.execute('BEGIN IMMEDIATE')
                 c.execute('INSERT INTO import_jobs VALUES(?,?,?,?,?,?,?,NULL)',(job,id,body.revision,body.hash,epoch,'staging',self.clock()))
-                c.execute("UPDATE import_drafts SET state='confirmed',updated=? WHERE id=? AND revision=?",(self.clock(),id,body.revision))
+                if c.execute("UPDATE import_drafts SET state='confirmed',updated=? WHERE id=? AND revision=? AND state='draft' AND EXISTS (SELECT 1 FROM import_plans WHERE draft_id=? AND revision=? AND hash=?)",
+                             (self.clock(),id,body.revision,id,body.revision,body.hash)).rowcount!=1:
+                    raise HTTPException(409,'Neaktuální náhled.')
                 c.execute('INSERT INTO import_events VALUES(?,?,?,?)',(job,1,'staging',self.clock()))
         except sqlite3.IntegrityError:raise HTTPException(409,'Jiný import již probíhá.')
         return self.store.one('SELECT * FROM import_jobs WHERE id=?',(job,))
@@ -942,6 +945,7 @@ class Ingest:
         saved=self.store.one('SELECT payload FROM import_plans WHERE draft_id=? AND revision=?',(job['draft_id'],job['revision']))
         if not receipt or receipt['plan_hash']!=body.hash or not saved:raise HTTPException(409,'Chybí doklad úspěšné indexace.')
         plan=json.loads(saved['payload'])
+        if signature(plan)!=body.hash:raise HTTPException(409,'Neplatný plán importu.')
         # Check that every imported audio file is still indexed and present.
         for r in plan['files']:
             if r['role']=='audio' and not self.store.one('SELECT id FROM tracks WHERE path=?',(plan['target']+'/'+r['dest'],)):
@@ -966,11 +970,13 @@ class Ingest:
     def tick(self):
         if not self.configured:return
         with self.lock:
-            try:dr_catalog.tick(self)
-            except (ValueError,OSError,sqlite3.Error):pass
-            for d in self.store.all("SELECT * FROM import_drafts WHERE state='analyzing'"):
-                try:self.reconcile_analysis(decode(d))
-                except (ValueError,OSError,sqlite3.Error):continue
+            # Analysis writes advance the catalog revision held by a confirmed import.
+            if not self.store.one("SELECT 1 FROM import_jobs WHERE state NOT IN ('completed','cancelled','failed','rolled_back')"):
+                try:dr_catalog.tick(self)
+                except (ValueError,OSError,sqlite3.Error):pass
+                for d in self.store.all("SELECT * FROM import_drafts WHERE state='analyzing'"):
+                    try:self.reconcile_analysis(decode(d))
+                    except (ValueError,OSError,sqlite3.Error):continue
             for job in self.store.all("SELECT * FROM import_jobs WHERE state IN ('staging','waiting_safe','publishing','recovery_required','rolling_back')"):
                 saved=self.store.one('SELECT payload FROM import_plans WHERE draft_id=? AND revision=?',(job['draft_id'],job['revision']))
                 if not saved:continue

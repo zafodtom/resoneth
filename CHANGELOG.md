@@ -161,6 +161,8 @@ ST-22–26 experimental scene isolation, hidden clock updates and forced repaint
 
 ## Unreleased — alpha.14 development
 
+- Preflight / kontrola před nasazením — stale preview rejection, background analysis serialization, one-shot cleanup with original file identity and mixed album field editing. Older journals retain sources.
+
 - Reuse previously verified PCM evidence for confirmed FLAC import; verify encoded payload and STREAMINFO after tag edits without decoding again.
 - Reuse unchanged verified draft analysis by source SHA256; include staging operation timings in durable receipts.
 - Remove CPU quota from the opt-in Worker and lab Compose for DSM compatibility. No production deployment.

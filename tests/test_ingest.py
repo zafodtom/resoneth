@@ -474,6 +474,31 @@ class ImportFixture(unittest.TestCase):
         worker.run_once(self.music,self.requests,self.results)
         self.assertEqual(excluded.read_bytes(),b'leave')
 
+    def test_cleanup_retains_identical_replacement(self):
+        d,p,job=self.completed_fixture()
+        copy=self.incoming/'replacement'
+        shutil.copy2(self.source,copy)
+        copy.replace(self.source)
+        self.ingest.cleanup(job['id'],Confirm(revision=d['revision'],hash=p['hash'],confirm=True))
+        worker.run_once(self.music,self.requests,self.results)
+        self.assertTrue(self.source.exists())
+        self.assertEqual(self.ingest.job_detail(job['id'])['cleanup']['files'][0]['state'],'retained')
+
+    def test_interrupted_cleanup_never_replays(self):
+        d,p,job=self.completed_fixture()
+        self.ingest.cleanup(job['id'],Confirm(revision=d['revision'],hash=p['hash'],confirm=True))
+        (self.results/(job['id']+'.cleanup-started')).touch()
+        worker.run_once(self.music,self.requests,self.results)
+        self.assertTrue(self.source.exists())
+        self.assertFalse(json.loads((self.results/(job['id']+'.cleanup.json')).read_text())['ok'])
+
+    def test_import_defers_background_measurements(self):
+        d,p=self.ready()
+        self.confirm(d,p)
+        with patch('core.ingest.dr_catalog.tick') as measure:
+            self.ingest.tick()
+            measure.assert_not_called()
+
     def test_cleanup_retains_changed_original(self):
         d,p,job=self.completed_fixture()
         self.source.write_bytes(b'new contents')

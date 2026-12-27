@@ -196,8 +196,12 @@ def publish(root,req,journal):
         if target.exists() or not source.exists() or not matching_tree(root,relative,files):
             raise ValueError('Target conflict or staging mismatch')
         # Revalidate original sources, even after the user confirmed.
+        identities={}
         for row in plan['files']:
-            if not row.get('generated'):checked_source(root,row)
+            if row.get('generated'):continue
+            st=checked_source(root,row).stat(follow_symlinks=False)
+            identities[row['source']]=[st.st_dev,st.st_ino,st.st_ctime_ns]
+        old.setdefault('source_ids',identities)
         if plan['action']=='materials':
             if directory_id(target.parent)!=plan['parent_id']:raise ValueError('Album directory changed')
         else:directory(root,relparts(plan['target'])[0])
@@ -242,6 +246,11 @@ def cleanup(root,req,journal):
         raise ValueError('Published copy changed')
     if {r['dest'] for r in old['files']}!={r['dest'] for r in plan['files']}:
         raise ValueError('Receipt mismatch')
+    # A missing receipt after a crash must never authorize a second deletion pass.
+    marker=journal.with_name(req['id']+'.cleanup-started')
+    with marker.open('xb') as f:
+        os.fsync(f.fileno())
+    fsync_dir(marker.parent)
     # Revalidate each original from an opened directory and file descriptor.
     # Never traverse an alias, delete a folder, or remove an unplanned file.
     outcome=[]
@@ -256,6 +265,8 @@ def cleanup(root,req,journal):
                 fd=os.open(src.name,os.O_RDONLY|os.O_NOFOLLOW,dir_fd=directory)
                 with os.fdopen(fd,'rb') as f:
                     before=os.fstat(f.fileno())
+                    if old.get('source_ids',{}).get(name)!=[before.st_dev,before.st_ino,before.st_ctime_ns]:
+                        raise ValueError('Original identity changed or unknown')
                     if not stat.S_ISREG(before.st_mode) or before.st_nlink!=1 or before.st_size!=row['size'] or before.st_mtime_ns!=row['mtime_ns']:
                         raise ValueError('Changed original')
                     if hashlib.file_digest(f,'sha256').hexdigest()!=row['sha256']:raise ValueError('Changed original')

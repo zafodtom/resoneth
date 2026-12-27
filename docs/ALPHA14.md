@@ -307,3 +307,9 @@ Výchozí SHA 71f80806: Checks 52126190590 a Windows Player 52126190613 PASS. N�
 - Po schválení nasazení proveďte A01–A14 včetně restartu, nezměněných front, importu při přehrávání, porovnání DR a měření času; odstranění originálů testovat pouze na dočasných syntetických datech. Bez samostatného schválení nezasahovat do produkce.
 
 English: alpha.14 dev candidate implements performance simplification, global missing-DR batch, album/track draft workspaces, source-bound credits, lyrics previews, bounded explicit cover selection, history/progress and separately authorized verified cleanup. SQLite v7 / protocol 1 remain unchanged. No real NAS ACL, performance, live provider, browser acceptance or deployment claimed. Full CI and physical acceptance remain gates.
+
+## 8. Před nasazením / Preflight
+
+Potvrzený import má přednost před zápisem výsledků měření. Před výměnou obou kontejnerů dokončete aktivní úlohy, zastavte služby a společně zálohujte aplikaci, konfiguraci, data i oba adresáře IPC. Zachovejte místní nastavení HTTPS, ACL a svazků. Zkontrolujte konfiguraci pomocí docker compose -f compose.yaml -f compose.import.yaml --profile import config --quiet. Ověřte zdraví Core i heartbeat Workeru a nejprve použijte kopii alba. Po přerušení úklidu zkontrolujte originály ručně. Starší žurnály bez identity souborů záměrně ponechají originály na místě.
+
+Finish active jobs, stop both services and back up application, configuration, data and both IPC directories together. Preserve HTTPS, mounts and ACLs. Verify Core and Worker health before testing a copied album. Background measurements defer to confirmed imports. Interrupted cleanup requires manual inspection. Legacy journals without source identities retain originals. For rollback reconcile published files first, then restore matching application, database and IPC snapshots while stopped.

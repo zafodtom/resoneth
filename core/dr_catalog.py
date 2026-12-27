@@ -52,6 +52,8 @@ def missing_global(engine,after='',count=False):
 
 def control(engine,release,action):
     job=status(engine)
+    if action=='resume' and engine.store.one("SELECT 1 FROM import_jobs WHERE state NOT IN ('completed','cancelled','failed','rolled_back')"):
+        raise HTTPException(409,'Počkejte na dokončení importu.')
     if action in ('start','start_missing'):
         if job['state'] in ('running','paused') or not engine.online() or engine.store.one("SELECT 1 FROM import_jobs WHERE state NOT IN ('completed','cancelled','failed','rolled_back')"):
             raise HTTPException(409,'Probíhá měření nebo Worker není dostupný.')
