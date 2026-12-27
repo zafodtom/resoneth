@@ -101,6 +101,13 @@ def matching_tree(root,relative,files):
     return set(expected)=={r['path'] for r in actual} and all(
         file_hash(safe_path(root,r['path'],file=True))==expected[r['path']] for r in actual)
 
+def picture_sample(pic):
+    """Small visual comparison only. Exact grouping always uses the byte digest."""
+    from PIL import Image
+    if pic.width*pic.height>12_000_000:return None
+    pic.thumbnail((64,64),Image.Resampling.BILINEAR)
+    return pic.convert('RGB').resize((6,6),Image.Resampling.BOX).tobytes().hex()
+
 def analyze_request(root,req):
     rows=req['files']
     if not isinstance(rows,list) or not 1<=len(rows)<=MAX_FILES:raise ValueError('Invalid analysis')
@@ -137,7 +144,10 @@ def analyze_request(root,req):
                 else:
                     handle=file;digest=value['sha256'];size=row['size']
                 with Image.open(handle,formats=['JPEG','PNG','WEBP','TIFF','BMP']) as pic:
-                    value['picture']=dict(width=pic.width,height=pic.height,format=pic.format,size=size,digest=digest)
+                    info=dict(width=pic.width,height=pic.height,format=pic.format,size=size,digest=digest)
+                    value['picture']=info
+                    try:info['sample']=picture_sample(pic)
+                    except (OSError,ValueError,SyntaxError):pass
             except (StopIteration,OSError,ValueError,TypeError,Image.DecompressionBombError):pass
         if file.name.casefold()=='foo_dr.txt':
             value['report']=read_dr_report(file)
@@ -351,9 +361,53 @@ def pinned_parent(root,name,dirs):
         os.close(fd)
         raise
 
+def interrupted_sources(root,plan,operation,results,request_id):
+    """Reconcile a stopped attempt. Never resume unlink or overwrite a new file."""
+    import ctypes,stat
+    snap=plan['snapshot']
+    folder=relparts(snap['folder'])
+    if len(folder)!=2 or folder[0]!='_nove' or folder[1].startswith('.') or reserved_path(folder[1]):
+        raise ValueError('Unsafe source folder')
+    previous={}
+    try:
+        previous={r['source']:r['state'] for r in read_json(results/(request_id+'.progress.json'))['files']}
+    except (OSError,ValueError,TypeError,KeyError):pass
+    rows=[]
+    for name,expected in snap['files'].items():
+        parts=relparts(name)
+        if len(parts)<3 or parts[:2]!=folder:raise ValueError('Invalid source')
+        row=dict(source=name,state='retained')
+        rows.append(row)
+        try:
+            parent=pinned_parent(root,name,snap['dirs'])
+            try:
+                token=os.fsencode('.resoneth-'+signature([operation,name])[:32])
+                leaf=os.fsencode(parts[-1])
+                try:st=os.stat(token,dir_fd=parent,follow_symlinks=False)
+                except FileNotFoundError:
+                    try:os.stat(leaf,dir_fd=parent,follow_symlinks=False)
+                    except FileNotFoundError:
+                        row['state']='removed' if previous.get(name)=='removed' else 'absent'
+                    continue
+                row['recovery']='conflict'
+                identity=file_identity(st)
+                if (not expected or not stat.S_ISREG(st.st_mode) or st.st_nlink!=1 or
+                        identity[:2]!=expected[:2] or identity[3:]!=expected[3:]):continue
+                if ctypes.CDLL(None,use_errno=True).renameat2(parent,token,parent,leaf,1):continue
+                os.fsync(parent)
+                row['recovery']='restored'
+            finally:os.close(parent)
+        except (OSError,ValueError):row['recovery']='conflict'
+    return dict(files=rows,interrupted=True)
+
 def remove_sources(root,req,results):
     import hashlib,stat
     plan=req['plan'];mode=plan['mode'];snap=plan['snapshot'];folder=snap['folder']
+    marker=results/(req['id']+'.sources-started')
+    if marker.exists():
+        operation=uuid_text(plan['draft'] if mode=='discard' else plan['job'])
+        if marker.read_bytes() not in (b'',req['hash'].encode()):raise ValueError('Changed request')
+        return interrupted_sources(root,plan,operation,results,req['id'])
     if mode=='discard':
         operation=uuid_text(plan['draft'])
         if plan['folder_id']!=snap['dirs'][folder] or source_snapshot(root,folder)!=snap:
@@ -372,8 +426,8 @@ def remove_sources(root,req,results):
         originals=plan['originals']
         if not originals or not set(originals)<=set(published['source_ids']):raise ValueError('Unknown originals')
         if source_snapshot(root,folder,None if mode=='folder' else originals)!=snap:raise ValueError('Refresh source preview')
-    marker=results/(req['id']+'.sources-started')
-    with marker.open('xb') as f:os.fsync(f.fileno())
+    with marker.open('xb') as f:
+        f.write(req['hash'].encode());f.flush();os.fsync(f.fileno())
     fsync_dir(results)
     outcome=[]
     for name,expected in snap['files'].items():
@@ -464,7 +518,9 @@ def handle(root,requests,results,path):
         elif action=='sources':value=remove_sources(root,req,results)
         elif action=='cleanup':value=cleanup(root,req,journal)
         else:value=rollback(root,req,journal)
-        envelope=dict(ok=True,**value)
+        if action=='sources' and value.get('interrupted'):
+            envelope=dict(ok=False,error='InterruptedCleanup',**value)
+        else:envelope=dict(ok=True,**value)
     except Exception as exc:
         # No private paths or raw metadata in diagnostic errors.
         envelope=dict(ok=False,error=type(exc).__name__)

@@ -451,7 +451,7 @@ export default function Studio(props:Props){
       </>}/>}
       {detail&&<section className="panel studio-panel s-detail" role="region" aria-label="Detail skladby">
         <div className="s-tools"><h2>{detail.title}</h2><button onClick={()=>show(null)}><Icon name="close"/> Zavřít</button></div>
-        <div className="s-detail-summary">{cover(detail.id)}<p>{detail.artist} · {detail.album} · {detail.year} {detail.edition}</p></div>
+        <div className="s-detail-summary">{cover(detail.id)}<p>{detail.artist} · {detail.album} · {String(detail.year??"").slice(0,4)} {detail.edition}</p></div>
         <div className="s-tools">{[1,-1].map(value=><button key={value} className={value===1?"rate-up":"rate-down"} disabled={busy} aria-pressed={detail.preference===value}
           onClick={()=>{const preference=detail.preference===value?0:value;void act("studio.rate",async()=>{
             await api("/tracks/"+detail.id+"/preference","PUT",{value:preference});show({...detail,preference});
@@ -477,7 +477,7 @@ export default function Studio(props:Props){
 }
 
 function summary(r:Row){
-  return [r.folder,r.year,r.edition,r.n+" skl.",r.editions!>1&&r.editions+" vyd.",r.discs!>1&&r.discs+" disků",
+  return [r.folder,String(r.year??"").slice(0,4),r.edition,r.n+" skl.",r.editions!>1&&r.editions+" vyd.",r.discs!>1&&r.discs+" disků",
     !!r.compilation&&"Kompilace",!!r.soundtrack&&"Soundtrack",!!r.tag_conflict&&"Rozpor roku nebo edice",r.dr_conflict?"Rozpor DR":r.album_dr&&dr(r.album_dr)].filter(Boolean).join(" · ");
 }
 

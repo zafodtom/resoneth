@@ -14,6 +14,9 @@ from test_ingest import tags
 def check(root):
     music=root/'music';incoming=music/'_nove'/'fixture';incoming.mkdir(parents=True)
     (incoming/'01.flac').write_bytes(b'fixture only')
+    from PIL import Image
+    for name,color in [('front',68),('copy',68),('variant',69),('back',170)]:
+        Image.new('RGB',(100,100),(color,color,color)).save(incoming/(name+'.jpg'))
     app=create_app(root/'core.sqlite',music,Path.cwd()/'control/dist')
     engine=app.state.ingest
     engine.discover()
@@ -21,6 +24,14 @@ def check(root):
     with patch('core.ingest.read_tags',tags):engine.discover()
     draft=engine.list()[0]
     assert draft['state']=='draft'
+    fixture=engine.draft(draft['id'])
+    from worker.ingest import analyze_request
+    for item in fixture['payload']['files']:
+        if item['role']=='artwork':
+            request=dict(files=[dict(source=item['path'],size=item['size'],mtime_ns=item['mtime_ns'])])
+            item['analysis']=analyze_request(music,request)['files'][0]
+    audio_index=next(i for i,f in enumerate(fixture['payload']['files']) if f['role']=='audio')
+    engine.save(fixture,fixture['payload'],'draft')
     server=uvicorn.Server(uvicorn.Config(app,log_level='warning'))
     with socket.socket() as sock,sync_playwright() as pw:
         sock.bind(('127.0.0.1',0))
@@ -44,9 +55,9 @@ def check(root):
             page.wait_for_function("document.querySelector('.import-fields input') !== null")
             for _ in range(70):
                 current=engine.draft(draft['id'])
-                if current['payload']['files'][0]['effective']['album']=='Edited fixture':break
+                if current['payload']['files'][audio_index]['effective']['album']=='Edited fixture':break
                 time.sleep(.1)
-            assert engine.draft(draft['id'])['payload']['files'][0]['effective']['album']=='Edited fixture'
+            assert engine.draft(draft['id'])['payload']['files'][audio_index]['effective']['album']=='Edited fixture'
             tabs.get_by_role('button',name='Skladby',exact=True).click()
             table=page.locator('.import-table')
             assert table.get_by_role('textbox',name='Název').input_value()=='Tone'
@@ -56,6 +67,8 @@ def check(root):
             page.get_by_label('Název',exact=True).wait_for()
             tabs.get_by_role('button',name='Obaly a soubory',exact=True).click()
             page.get_by_text('Obaly a doprovodné materiály',exact=True).wait_for()
+            assert page.locator('summary').filter(has_text='Možná duplicita').count()==1
+            assert page.locator('summary').filter(has_text='2×').count()==1
             page.get_by_role('button',name='Chybové úlohy').click()
             page.get_by_role('heading',name='Chybové úlohy').wait_for()
             page.get_by_role('button',name='Aktivní importy').click()

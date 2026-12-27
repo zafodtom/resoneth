@@ -127,4 +127,4 @@ Second checkpoint: E01–E03 further implemented (quick/deep, DR, metadata infer
 
 
 ## Alpha.16 — Import Workflow Refactoring (dev)
-[Audit, progress and remaining gates](docs/ALPHA16_IMPORT_REFACTORING.md). Verify synthetic recovery and actual NAS performance before deployment. / Vývoj na dev, praktické ověření otevřené.
+[Audit, progress and remaining gates](docs/ALPHA16_IMPORT_REFACTORING.md). Verify synthetic recovery and actual NAS performance before deployment. / Vývoj na dev, praktické ověření otevřené. Ověřit obnovu po přerušení a upozornění na podobné obaly. / Retest interrupted cleanup and artwork hints.

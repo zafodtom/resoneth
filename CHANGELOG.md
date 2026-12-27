@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.9.0-alpha.16 · dev
+- Obnova po přerušení úklidu bez automatického pokračování v mazání. / Interrupted cleanup requires a fresh decision.
 - Import v Nástrojích: příprava na pozadí, úpravy skladeb, rok, porovnání zdrojů, PNG, vložené obaly, CUE/LRC a samostatná správa originálů.
 - Background preparation, inline bulk edits, shared profiles, artwork policies, scoped cleanup and progress. Physical acceptance pending.
 

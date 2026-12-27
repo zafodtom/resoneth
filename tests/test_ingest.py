@@ -638,6 +638,49 @@ class ImportFixture(unittest.TestCase):
         self.assertFalse(list(self.requests.glob('*.sources.json')))
         self.assertTrue(self.source.exists())
 
+    def test_artwork_sample_preserves_original_dimensions_and_bytes(self):
+        from PIL import Image
+        image=self.incoming/'variant.png'
+        Image.new('RGB',(140,120),'blue').save(image)
+        raw=image.read_bytes()
+        d,_=self.ready()
+        info=next(f for f in d['payload']['files'] if f['role']=='artwork')['analysis']['picture']
+        self.assertEqual((info['width'],info['height']),(140,120))
+        self.assertEqual(info['sample'],'0000ff'*36)
+        self.assertEqual(image.read_bytes(),raw)
+
+    def interrupt_cleanup(self):
+        _,plan,job=self.completed_fixture()
+        self.ingest.finish_imports()
+        original=self.source.read_bytes()
+        with patch('worker.ingest.os.unlink',side_effect=SystemExit):
+            with self.assertRaises(SystemExit):self.decision(job,'standard')
+        self.assertFalse(self.source.exists())
+        self.assertTrue((self.music/plan['target']/plan['files'][0]['dest']).exists())
+        return job,original
+
+    def test_restart_after_private_rename_restores_without_deleting(self):
+        job,original=self.interrupt_cleanup()
+        worker.run_once(self.music,self.requests,self.results)
+        self.ingest.finish_imports()
+        result=self.ingest.job_detail(job['id'])['cleanup']
+        self.assertEqual(result['error'],'InterruptedCleanup')
+        self.assertEqual(result['files'][0]['recovery'],'restored')
+        self.assertEqual(self.source.read_bytes(),original)
+        self.decision(job,'force')
+        self.assertFalse(self.source.exists())
+        self.assertTrue(self.store.one('SELECT id FROM tracks'))
+
+    def test_restart_never_replaces_new_source(self):
+        job,original=self.interrupt_cleanup()
+        self.source.write_bytes(b'new')
+        worker.run_once(self.music,self.requests,self.results)
+        self.ingest.finish_imports()
+        result=self.ingest.job_detail(job['id'])['cleanup']
+        self.assertEqual(result['files'][0]['recovery'],'conflict')
+        self.assertEqual(self.source.read_bytes(),b'new')
+        self.assertEqual(next(self.incoming.glob('.resoneth-*')).read_bytes(),original)
+
     def test_partial_unlink_restart_and_ipc_retirement(self):
         import os
         extra=self.incoming/'booklet.txt';extra.write_bytes(b'notes')

@@ -245,7 +245,7 @@ export function Playback({studio,player,players,run,busy,onTransferred,onStatus}
   const format=outputFormat(now);
   const searchRow=(t:Track)=><div key={t.id} className="track-row">
     <button className="track-main" disabled={queueDisabled} title="Vložit jako následující skladbu" onClick={()=>add(t,"insert")}>
-      <span className="index"><Icon name="list"/></span><span><b title={t.title}>{t.title}</b><small title={[t.artist,t.album,t.year,t.edition,sourceFormat(t),t.path].filter(Boolean).join(" · ")}>{[t.artist,t.album,t.year,t.edition,sourceFormat(t)].filter(Boolean).join(" · ")}</small></span>
+      <span className="index"><Icon name="list"/></span><span><b title={t.title}>{t.title}</b><small title={[t.artist,t.album,String(t.year??"").slice(0,4),t.edition,sourceFormat(t),t.path].filter(Boolean).join(" · ")}>{[t.artist,t.album,String(t.year??"").slice(0,4),t.edition,sourceFormat(t)].filter(Boolean).join(" · ")}</small></span>
     </button><span className="track-time">{clock(t.duration)}</span>
     <div className="row-actions"><button title="Přidat skladbu, album nebo interpreta" aria-label={"Přidat do fronty: "+t.title} disabled={disabled} onClick={()=>openSearchAdd(t)}><Icon name="plus"/></button></div>
   </div>;
@@ -345,7 +345,7 @@ export function Playback({studio,player,players,run,busy,onTransferred,onStatus}
           {tab==="album"&&<details><summary>Vydání</summary><Article reload={revision} track={track.id} direct reading initialKind="release"/></details>}
           <details className="related"><summary>{tab==="artist"?"Alba v knihovně":"Skladby alba"}</summary>
           <div className="panel-head info-head"><Pager page={infoPage} total={tab==="artist"?albums.total:albumTracks.total} size={size} onChange={setInfoPage}/></div>
-          <div className="rows">{infoError?<p className="warning">{infoError}</p>:infoLoading?<p className="placeholder muted">Načítání…</p>:tab==="artist"?albums.items.map(a=><div className="track-row" key={a.anchor||a.album+"\u0000"+a.album_artist}><div className="track-main"><span><b>{a.album||"Bez názvu"}</b><small>{a.album_artist} {[a.year,a.edition].filter(Boolean).join(" · ")} · {a.tracks} skladeb interpreta</small></span></div><button title="Přidat album do fronty" aria-label={"Přidat album "+a.album} disabled={disabled||!a.album} onClick={()=>openQuick({scope:"album",value:a.album,artist:a.album_artist,anchor:a.anchor},true)}><Icon name="plus"/></button></div>):albumTracks.items.map(searchRow)}</div></details>
+          <div className="rows">{infoError?<p className="warning">{infoError}</p>:infoLoading?<p className="placeholder muted">Načítání…</p>:tab==="artist"?albums.items.map(a=><div className="track-row" key={a.anchor||a.album+"\u0000"+a.album_artist}><div className="track-main"><span><b>{a.album||"Bez názvu"}</b><small>{a.album_artist} {[String(a.year??"").slice(0,4),a.edition].filter(Boolean).join(" · ")} · {a.tracks} skladeb interpreta</small></span></div><button title="Přidat album do fronty" aria-label={"Přidat album "+a.album} disabled={disabled||!a.album} onClick={()=>openQuick({scope:"album",value:a.album,artist:a.album_artist,anchor:a.anchor},true)}><Icon name="plus"/></button></div>):albumTracks.items.map(searchRow)}</div></details>
         </div>}
       </section>
     </div>
