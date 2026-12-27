@@ -1,6 +1,6 @@
 # Resoneth — Open High Fidelity
 
-**Aktuální rozsah / Current scope** · [0.9.0-alpha.15 · Player acceptance fixes](docs/ALPHA15.md) · dev candidate; alpha.14 R01–R08 retained; CI and physical acceptance open.
+**Aktuální rozsah / Current scope** · [0.9.0-alpha.15 · Player acceptance fixes](docs/ALPHA15.md) · dev candidate; [alpha.16 import refactoring specification](docs/ALPHA16_IMPORT_REFACTORING.md) approved for planning/audit only; no alpha.16 implementation or deployment yet.
 
 
 Personal-first, local-first high-fidelity music system. Architecture approved 2026-12-19; Audio Foundation manual baseline verified; installer re-run verified on reference player. No dependency on Volumio. Public source is a convenience, not a commitment to support third parties.
@@ -24,6 +24,6 @@ Vývoj / Development · [alpha.14 approved scope and current development](docs/A
 Před prvním otevřením v6 vytvořte úplnou zálohu dat Core a ověřte obnovu do nového adresáře. Po migraci proveďte úplnou indexaci. / Take and verify an independent snapshot before upgrading. Keep media read-only and rescan all tags once after migration.
 
 
-### Optional import candidate (alpha.14)
+### Import workflow
 
-Default Compose remains read-only. The opt-in Import Worker is for **isolated synthetic testing only** until AC13 safety gates are met. Do not mount the production music share with this profile. See [current implementation, restrictions and test procedure](docs/ALPHA14.md). Core is the only SQLite writer; worker never receives provider credentials. New FLAC albums only; existing releases are never replaced.
+The existing alpha.14 import implementation remains the technical baseline. The newly approved [alpha.16 import refactoring specification](docs/ALPHA16_IMPORT_REFACTORING.md) consolidates the next audit and development scope. It is a specification only: CI, browser, NAS and physical acceptance remain separate gates. Core remains the only SQLite writer; the restricted Import Worker is the only component permitted to publish approved new imports. Existing releases are never replaced.
