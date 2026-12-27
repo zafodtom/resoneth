@@ -255,7 +255,7 @@ def check(page):
     page.get_by_text('Zdroj hudby není dostupný.',exact=True).wait_for()
     page.locator('input[type=checkbox]:checked').wait_for()
     nav.get_by_role('link',name='Studio',exact=True).click()
-    tab('Import alb')
+    hit('Import alb')
     page.get_by_role('button',name='Vyhledat nová alba',exact=True).wait_for()
     page.get_by_text('Import Worker není povolený',exact=True).wait_for()
     nav.get_by_role('link',name='Systém',exact=True).click()

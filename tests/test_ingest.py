@@ -3,6 +3,7 @@ import json
 import shutil
 import sqlite3
 import subprocess
+import struct
 import tempfile
 import time
 import unittest
@@ -122,6 +123,50 @@ class ImportFixture(unittest.TestCase):
         self.assertEqual(self.store.one('SELECT id FROM tracks')['id'],the_id)
         self.assertEqual(self.store.one('SELECT value FROM preferences WHERE track_id=?',(the_id,))['value'],1)
         self.assertEqual(self.store.one('SELECT count(*) n FROM import_receipts')['n'],1)
+    def test_add_does_not_change_preexisting_user_links(self):
+        old=self.music/'Existing'/'Existing album'/'1.flac'
+        old.parent.mkdir(parents=True);old.write_bytes(b'old fixture')
+        def old_tags(file,rel):
+            t=tags(file,rel);t.update(album='Existing album',artist='Existing artist',album_artist='Existing artist')
+            t['raw_tags'].update(album=t['album'],artist=t['artist'],albumartist=t['album_artist'])
+            return t
+        self.store.execute("INSERT INTO jobs(id,state,started) VALUES('before','running',1)")
+        scan(self.store,self.music,'before',read=old_tags)
+        t=self.store.one('SELECT id FROM tracks')['id']
+        with self.store.connect() as c:
+            c.execute("INSERT INTO devices VALUES('dev','fixture','Fixture','hash',1)")
+            c.execute("INSERT INTO queues(device_id,revision,cursor) VALUES('dev',7,0)")
+            c.execute("INSERT INTO queue_entries VALUES('entry','dev',0,?)",(t,))
+            c.execute("INSERT INTO history VALUES('event','dev',?,'entry',7,1,2,1,10,'stop')",(t,))
+            c.execute("INSERT INTO preferences VALUES(?,1)",(t,))
+            c.execute("INSERT INTO playlists(id,name,revision) VALUES('list','Fixture',3)")
+            c.execute("INSERT INTO playlist_items(id,playlist_id,position,track_id) VALUES('item','list',0,?)",(t,))
+        tables=('devices','queues','queue_entries','history','preferences','playlists','playlist_items')
+        snapshot={table:self.store.all('SELECT * FROM '+table) for table in tables}
+        d,p=self.ready();self.confirm(d,p);self.step_publish();worker.run_once(self.music,self.requests,self.results)
+        with patch('core.ingest.read_tags',tags):self.ingest.tick()
+        self.assertEqual(self.store.one('SELECT state FROM import_jobs')['state'],'completed')
+        self.assertEqual(self.store.one('SELECT count(*) n FROM tracks')['n'],2)
+        self.assertEqual(snapshot,{table:self.store.all('SELECT * FROM '+table) for table in tables})
+        self.assertEqual(old.read_bytes(),b'old fixture')
+        self.assertEqual(self.store.all('PRAGMA foreign_key_check'),[])
+
+    def test_dsf_structural_analysis_is_not_write_validation(self):
+        # Canonical synthetic, one padded channel block, not a protected recording.
+        payload=b'\x69'*4096
+        fmt=b'fmt '+struct.pack('<QIIIIIIQII',52,1,0,1,1,2822400,1,80,4096,0)
+        data=b'data'+struct.pack('<Q',12+len(payload))+payload
+        size=28+len(fmt)+len(data)
+        source=self.incoming/'tone.dsf'
+        source.write_bytes(b'DSD '+struct.pack('<QQQ',28,size,0)+fmt+data)
+        result=analyze(source)
+        self.assertEqual(result['integrity'],'structural_only')
+        self.assertEqual(result['samples'],80)
+        self.assertEqual(result['dr_state'],'unverified')
+        self.assertIn('dsd_data_sha256',result)
+        source.write_bytes(source.read_bytes()[:-1])
+        self.assertEqual(analyze(source)['integrity'],'structural_unverified')
+
     def test_changed_source_and_replacement_blocked(self):
         d,p=self.ready()
         r=self.ingest.preview(d['id'],Preview(revision=d['revision'],action='replace'))
@@ -184,6 +229,34 @@ class ImportFixture(unittest.TestCase):
         self.assertFalse(client.get('/api/v1/import/status').json()['configured'])
         self.assertEqual(client.get('/api/v1/health').json()['schema'],7)
         self.assertEqual(client.post('/api/v1/import/discover',json={},headers={'X-Resoneth':'0'}).status_code,403)
+
+    def test_actual_tag_edit_through_full_additive_workflow(self):
+        try:
+            from mutagen.flac import FLAC
+        except ImportError:self.skipTest('mutagen unavailable locally')
+        self.tone()
+        source=FLAC(self.source)
+        for key,value in tags(self.source,'')['raw_tags'].items():source[key]=[value]
+        source['custom-fixture-tag']=['preserve'];source.save()
+        before=file_hash(self.source);pcm=analyze(self.source)['pcm_sha256']
+        self.ingest.discover();self.clock+=62;self.ingest.discover();self.heartbeat()
+        d=self.ingest.draft(self.ingest.list()[0]['id'])
+        d=self.ingest.edit(d['id'],Edit(revision=d['revision'],files={'_nove/fixture/tone.flac':{'tags':{'title':'New fixture title'}}}))
+        d=self.ingest.analyze(d['id'],Revision(revision=d['revision']))
+        worker.run_once(self.music,self.requests,self.results);self.ingest.tick()
+        d=self.ingest.draft(d['id']);self.heartbeat()
+        plan=self.ingest.preview(d['id'],Preview(revision=d['revision']))
+        self.assertEqual(plan['blockers'],[])
+        self.confirm(d,plan);self.step_publish()
+        worker.run_once(self.music,self.requests,self.results);self.ingest.tick()
+        self.assertEqual(self.store.one('SELECT state FROM import_jobs')['state'],'completed')
+        row=self.store.one('SELECT path,title FROM tracks')
+        self.assertEqual(row['title'],'New fixture title')
+        final=self.music/row['path']
+        self.assertEqual(FLAC(final)['custom-fixture-tag'],['preserve'])
+        self.assertEqual(analyze(final)['pcm_sha256'],pcm)
+        self.assertEqual(file_hash(self.source),before)
+        self.assertEqual(FLAC(self.source)['title'],['Tone'])
 
     def test_tag_edit_preserves_audio_and_unknown_metadata(self):
         try:

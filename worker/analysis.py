@@ -20,12 +20,69 @@ def streaminfo(file):
     return dict(rate=raw>>44,channels=((raw>>41)&7)+1,bits=((raw>>36)&31)+1,
                 samples=raw&((1<<36)-1),md5=data[18:34].hex())
 
+def dsf_structure(file):
+    """Validate a conservative canonical DSF layout; not a decoder or tag-writer proof."""
+    size=file.stat().st_size
+    with file.open('rb') as f:
+        header=f.read(28)
+        if len(header)!=28 or header[:4]!=b'DSD ':
+            raise ValueError('Invalid DSF header')
+        head_size,declared,metadata=struct.unpack('<QQQ',header[4:])
+        if head_size!=28 or declared!=size or metadata and not 92<=metadata<size:
+            raise ValueError('Invalid DSF bounds')
+        fmt=f.read(52)
+        if len(fmt)!=52 or fmt[:4]!=b'fmt ' or struct.unpack_from('<Q',fmt,4)[0]!=52:
+            raise ValueError('Unsupported DSF layout')
+        version,format_id,channel_type,channels,rate,bits,samples,block,reserved=struct.unpack_from('<IIIIIIQII',fmt,12)
+        # Only the standard format, documented channel count, native bit order and block layout.
+        counts={1:1,2:2,3:3,4:4,5:4,6:5,7:6}
+        if (version!=1 or format_id!=0 or counts.get(channel_type)!=channels or
+            not 1<=channels<=6 or rate not in (2822400,5644800,11289600,22579200) or
+            bits not in (1,8) or samples<=0 or block!=4096 or reserved!=0):
+            raise ValueError('Unsupported DSF format')
+        data=f.read(12)
+        if len(data)!=12 or data[:4]!=b'data':
+            raise ValueError('Missing DSF data')
+        data_size=struct.unpack_from('<Q',data,4)[0]
+        per_channel=(samples+7)//8
+        padded=((per_channel+block-1)//block)*block
+        end=92+data_size-12
+        if data_size!=12+padded*channels or end!=(metadata or size):
+            raise ValueError('Invalid DSF audio bounds')
+        sha=hashlib.sha256()
+        remaining=data_size-12
+        while remaining:
+            chunk=f.read(min(remaining,1024*1024))
+            if not chunk:raise ValueError('Truncated DSF audio')
+            sha.update(chunk);remaining-=len(chunk)
+        if metadata:
+            tag=f.read(10)
+            if len(tag)!=10 or tag[:3]!=b'ID3' or tag[3] not in (2,3,4) or any(b>=128 for b in tag[6:]):
+                raise ValueError('Invalid DSF metadata header')
+            tag_size=sum(b<<(7*i) for i,b in enumerate(reversed(tag[6:])))
+            footer=10 if tag[3]==4 and tag[5]&16 else 0
+            if metadata+10+tag_size+footer!=size:
+                raise ValueError('Unsupported DSF metadata bounds')
+    return dict(integrity='structural_only',rate=rate,channels=channels,bits=1,
+                bit_order=bits,samples=samples,block_size=block,dsd_data_sha256=sha.hexdigest(),
+                method='dsf-structure-v1')
+
 def analyze(file):
     before=stat_info(file)
+    result=dict(sha256=file_hash(file),integrity='unsupported',dr_state='unverified')
+    if file.suffix.lower()=='.dsf':
+        try:
+            result.update(dsf_structure(file))
+            result['payload']=fingerprint(file,lambda:None)
+        except ValueError:
+            result['integrity']='structural_unverified'
+        if stat_info(file)!=before or file_hash(file)!=result['sha256']:
+            raise ValueError('File changed during verification')
+        return result
     payload=fingerprint(file,lambda:None)
-    result=dict(payload=payload,sha256=file_hash(file),integrity='unsupported',dr_state='unverified')
+    result['payload']=payload
     if file.suffix.lower()!='.flac':
-        # No claim of DSF/DFF decoded equivalence or safe writer.
+        # No claim of DFF decoded equivalence or safe writer.
         return result
     meta=streaminfo(file)
     result.update(meta)

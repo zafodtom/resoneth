@@ -249,6 +249,7 @@ export default function Studio(props:Props){
     index={error?"Chyba spojení s Core":recent?"Indexace · "+(states[recent.state]||recent.state):"Bez indexace"}
     leave={dest=>{
       if(dest==="tracks")go(initial("tracks"));
+      else if(dest==="ingest")go(initial("ingest"));
       else if(dest==="home")switchArea("overview",initial("home"));
       else switchArea("tools",initial(dest));
     }}/>;

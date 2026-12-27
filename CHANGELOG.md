@@ -4,7 +4,7 @@
 
 - SQLite v7 additive import schema, working directory exclusions and scan/backup gates.
 - Opt-in isolated Import Worker, persistent drafts, explicit preview/confirmation, candidate comparison and verified staged FLAC tag editing; Studio import workspace.
-- No-clobber additive publication, durable receipts, reconciliation and explicit pre-commit rollback; source files retained.
+- No-clobber additive publication, durable receipts, reconciliation and explicit pre-commit rollback; source files retained. Read-only canonical DSF structural checks (not decoded integrity or write approval).
 - Not complete: verified DR, DSD writeback, replacement, old-release backup/restore, full provider/material workflow and physical NAS/Player acceptance. Default library remains read-only.
 
 ## 0.9.0-alpha.12 · GUI Refinement & Stabilization · dev

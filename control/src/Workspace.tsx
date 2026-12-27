@@ -19,7 +19,7 @@ type Item=Row&{kind:Kind};
 type Place={scope?:Scope;root:Root;path:Item[];q:string;letter:string;offset:number;sort:string;desc:boolean;focus:string};
 type Page={items:Row[];total:number};
 type Props={reviewAt:(review:NonNullable<Context["review"]>)=>void;backToChecks:()=>void;entry?:Context;overview:{artists:number;albums:number;releases:number;tracks:number}|null;index:string;revision:number;update:()=>void;
-  leave:(to:"home"|"manage"|"genres"|"tracks")=>void};
+  leave:(to:"home"|"manage"|"genres"|"tracks"|"ingest")=>void};
 const start=(root:Root,path:Item[]=[]):Place=>({root,path,q:"",letter:"",offset:0,sort:"",desc:false,focus:""});
 const limit=50;
 const count=(n:number)=>n.toLocaleString("cs-CZ");
@@ -356,6 +356,7 @@ export function Workspace({entry,overview,index,revision,update,leave,reviewAt,b
       </>}
       <button onClick={()=>navigate("home")}><Icon name="left"/>Přehled</button>
       <button onClick={()=>move(start("tracks"))}>Všechny skladby</button>
+      <button onClick={()=>navigate("ingest")}>Import alb</button>
       <strong>Studio <span> / Editor knihovny</span></strong>
       <input type="search" placeholder="Filtrovat tabulku…" aria-label="Filtrovat tabulku" value={query} onChange={e=>search(e.target.value)}/>
       <datalist id="studio-genres">{(nodes.value||[]).map(g=><option key={g.main+"/"+g.sub} value={g.sub||g.main}/>)}</datalist>
