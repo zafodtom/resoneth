@@ -155,13 +155,14 @@ def rename_noreplace(source,target):
 
 def classify(path):
     suffix=PurePosixPath(path).suffix.lower()
+    if suffix in ('.mp4','.mkv','.mov','.avi','.webm'):return 'video'
     if suffix in AUDIO:return 'audio'
     if suffix in ART:return 'artwork'
     if suffix in MATERIAL:return 'material'
     return 'unknown'
 
 def default_selected(path):
-    return classify(path)!='unknown' and PurePosixPath(path).suffix.lower() not in ('.cue','.m3u','.m3u8')
+    return classify(path) not in ('unknown','video') and PurePosixPath(path).suffix.lower() not in ('.cue','.m3u','.m3u8')
 
 def enumerate_files(root,relative):
     start=safe_path(root,relative)
@@ -176,6 +177,26 @@ def enumerate_files(root,relative):
             rows.append(dict(path=path,**stat_info(f)))
             if len(rows)>MAX_FILES: raise ValueError('Příliš mnoho souborů')
     return sorted(rows,key=lambda x:x['path'])
+
+def cue_bytes(raw,source,rows):
+    """Only local UTF-8 FILE references with unambiguous selected destinations."""
+    if len(raw)>1024*1024 or b'\0' in raw:raise ValueError('Unsafe CUE')
+    text=raw.decode('utf-8-sig')
+    parent=PurePosixPath(source).parent
+    output=[];found=False
+    for line in text.splitlines(keepends=True):
+        if re.match(r'(?i)^\s*FILE\b',line):
+            m=re.fullmatch(r'(?i)([ \t]*FILE[ \t]+)(?:"([^"]+)"|(\S+))([ \t]+(?:WAVE|FLAC|AIFF|MP3|BINARY)[ \t]*\r?\n?)',line)
+            if not m:raise ValueError('Unsupported FILE')
+            ref=(m[2] or m[3]).replace('\\','/')
+            relparts(ref)
+            matches=[r['dest'] for r in rows if r['role']=='audio' and canon(r['source'])==canon(str(parent/ref))]
+            if len(matches)!=1 or '"' in matches[0]:raise ValueError('Unresolved CUE')
+            line=m[1]+'"'+matches[0]+'"'+m[4]
+            found=True
+        output.append(line)
+    if not found:raise ValueError('Missing FILE')
+    return ''.join(output).encode('utf-8-sig' if raw.startswith(b'\xef\xbb\xbf') else 'utf-8')
 
 def generated_cover(row):
     """The only synthetic plan entry. Bounded JPEG bytes, hash-bound to immutable plan."""

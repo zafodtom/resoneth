@@ -67,6 +67,35 @@ class ImportFixture(unittest.TestCase):
     def step_publish(self):
         self.ingest.tick();worker.run_once(self.music,self.requests,self.results)
         self.ingest.tick()
+    def test_automatic_once_and_precise_year(self):
+        self.tone()
+        d=self.discover()
+        f=d['payload']['files'][0]
+        f['effective']['date']=f['original']['date']='2001-02-03'
+        self.ingest.save(d,d['payload'],'draft')
+        d=self.ingest.edit(d['id'],Edit(revision=d['revision'],files={f['path']:{'tags':{'date':'2001'}}}))
+        self.assertEqual(d['payload']['files'][0]['effective']['date'],'2001-02-03')
+        with self.assertRaises(HTTPException):
+            self.ingest.edit(d['id'],Edit(revision=d['revision'],files={f['path']:{'tags':{'date':'2024-06'}}}))
+        self.ingest.prepare_next()
+        with patch('worker.ingest.analyze',side_effect=AssertionError('unexpected decode')):
+            worker.run_once(self.music,self.requests,self.results)
+        self.ingest.tick()
+        self.ingest.prepare_next()
+        self.assertEqual(self.ingest.draft(d['id'])['state'],'draft')
+        self.assertEqual(len(list(self.requests.glob('*.analyze.json'))),1)
+
+    def test_cue_mapping_and_video_opt_in(self):
+        from core.ingest_shared import cue_bytes,default_selected,classify
+        self.assertFalse(default_selected('a.mkv'))
+        self.assertEqual(classify('a.mkv'),'video')
+        files=[dict(role='audio',source='_nove/A/CD1/song.flac',dest='CD1/01 - Song.flac')]
+        cue='_nove/A/album.cue'
+        self.assertEqual(cue_bytes(b'FILE "CD1/song.flac" WAVE\\r\\n',cue,files),
+                         b'FILE "CD1/01 - Song.flac" WAVE\\r\\n')
+        for ref in ('../song.flac','/song.flac','missing.flac'):
+            with self.assertRaises(ValueError):cue_bytes(f'FILE "{ref}" WAVE'.encode(),cue,files)
+
     def test_reserved_and_path_no_clobber(self):
         self.assertTrue(reserved_path('Band/_IMPORT/1.flac'))
         self.assertFalse(reserved_path('Band/_Singles/1.flac'))

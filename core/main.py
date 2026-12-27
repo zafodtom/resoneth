@@ -121,10 +121,11 @@ def create_app(db_path=None,music_root=None,web_root=None):
         while True:
             try:
                 await asyncio.to_thread(ingest.tick)
-                if ingest.configured and time.monotonic()-last>=15:
+                if ingest.configured and time.monotonic()-last>=ingest.scan_seconds:
                     def detect():
                         with ingest.lock:
                             ingest.discover()
+                            ingest.prepare_next()
                     await asyncio.to_thread(detect)
                     last=time.monotonic()
             except Exception:

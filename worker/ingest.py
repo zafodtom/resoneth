@@ -172,7 +172,16 @@ def stage(root,req,journal):
             else:final_hash=copied_hash
             after=dict(before,sha256=final_hash,verification='prior_pcm_identical_frames' if before['integrity']=='verified' else 'identical_encoded_frames')
             timings['audio_verify_seconds']=round(time.monotonic()-step,3)
-        else:after=dict(sha256=copied_hash,integrity='not_audio')
+        else:
+            if row.get('rewrite_cue'):
+                from core.ingest_shared import cue_bytes
+                if dest.suffix.lower()!='.cue' or row['size']>1024*1024:raise ValueError('Invalid CUE')
+                content=cue_bytes(dest.read_bytes(),row['source'],plan['files'])
+                with dest.open('r+b') as out:
+                    out.write(content);out.truncate();out.flush();os.fsync(out.fileno())
+                copied_hash=file_hash(dest)
+            timings['materials_seconds']=round(time.monotonic()-step,3)
+            after=dict(sha256=copied_hash,integrity='not_audio')
         result.append(dict(dest=row['dest'],sha256=after['sha256'],analysis=after,timings=timings))
         atomic_json(journal.with_name(job+'.progress.json'),dict(id=job,epoch=req['epoch'],hash=req['hash'],phase='staging',done=index+1,total=len(plan['files']),file=row['dest']))
     if not matching_tree(root,relative,result):raise ValueError('Staging tree mismatch')

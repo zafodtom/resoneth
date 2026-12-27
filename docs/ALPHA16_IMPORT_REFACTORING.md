@@ -1,6 +1,6 @@
 # Resoneth 0.9.0-alpha.16 — Import Workflow Refactoring
 
-**Stav:** schválená koncepce a implementační zadání; zatím bez implementace této revize.  
+**Stav:** schválená koncepce a implementační zadání; probíhá implementace na dev, praktická akceptace otevřena.  
 **Základ:** dev `5d05171841d1add411fd43f0e010f1f90e76e5e8` (alpha.15).  
 **Předchozí rozsah:** [alpha.14](ALPHA14.md) — importní implementace a její bezpečnostní hranice zůstávají výchozím technickým základem.  
 **Rozsah:** R01–R09, implementace pouze na `dev`; bez nasazení, merge do `main`, tagu nebo release bez samostatného schválení.
@@ -267,6 +267,19 @@ Audit proveden read-only na dev `5d05171841d1add411fd43f0e010f1f90e76e5e8`, 2026
 - Praktické testy destruktivního mazání provádět výhradně na dočasných syntetických datech.
 - Žádná změna schématu, protokolu, ACL, mountů nebo produkční konfigurace bez konkrétního technického zdůvodnění a příslušného schválení.
 
-## 14. Další krok
+## 14. Audit a průběh / Implementation evidence
 
-Začít implementačním auditem celého importního workflow proti R01–R08. Zmapovat každé ID na existující soubor, endpoint, komponentu, test a stav: implemented / partial / missing / blocked / not verified. Nejprve dokončit audit a konsolidaci požadavků, potom zahájit první bezpečný implementační celek. Neprovádět nasazení.
+Baseline ffa64a0, Checks 52157513930 success. API paths below relative to /api/v1/import. Tests in tests/test_ingest.py unless noted. Partial means implementation exists but coverage or requirements remain open. No NAS acceptance inferred.
+
+| Scope | Code, endpoint, UI | Evidence and remaining work |
+|---|---|---|
+| R01 01–12 | worker/ingest.py stage/publish/cleanup, jobs/{id}/cleanup, Import.tsx | additive, identity-bound, test_cleanup_*; force, folder and retry missing at baseline |
+| R02 01–15 | main.py import_loop, ingest.py discover, drafts, Studio.tsx Tools / Import.tsx | partial, detection only at baseline. Added configurable scan/stability (15/60 s, 5–86400), prepare_next; test_automatic_once_and_precise_year |
+| R03 01–13 | ingest.py edit, PATCH drafts/{id}, metadata, library.read_tags | partial, preserve precise dates on unchanged year, global editors and aliases require review |
+| R04 01–12 | edit/split, tracks, worker.write_tags | independent bulk selection, inline editing, disc order; test_discovery_version_and_split and tag tests, browser pending |
+| R05 01–29 | external, external/detail, external/select, Import.tsx, encyclopedia.py | partial, test_external_track_selection_and_manual_protection; search overrides and year filter, comparison. Article integration open |
+| R06 01–17 | preview, artwork, ingest_shared, stage | partial, PNG, opt-in Video, scoped LRC and UTF-8 CUE mapping. test_cue_mapping_and_video_opt_in; embedded policies open |
+| R07 01–19 | analyze, preview, confirm, tick, job_detail, worker/analysis.py | partial, test_quick_preparation_never_decodes_tagged_source, test_confirmed_import_does_not_decode_again, tests/ingest_container.py; NAS timings pending |
+| R08 01–11 | drafts/jobs, import_schema v7 (core/ingest_schema.py), Import.tsx | terminal drafts filtered, lifecycle pending. test_scan_reservation_and_explicit_recovery |
+
+AC-01–20: fyzická akceptace neprovedena / physical acceptance pending.
