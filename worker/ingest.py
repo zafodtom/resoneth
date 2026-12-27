@@ -354,18 +354,24 @@ def pinned_parent(root,name,dirs):
 def remove_sources(root,req,results):
     import hashlib,stat
     plan=req['plan'];mode=plan['mode'];snap=plan['snapshot'];folder=snap['folder']
-    if mode not in ('standard','force','folder'):raise ValueError('Invalid operation')
-    published=read_json(results/(uuid_text(plan['job'])+'.journal.json'))
-    if (published.get('phase')!='published' or published['id']!=plan['job'] or published['hash']!=plan['hash']
-            or published['epoch']!=req['epoch'] or published.get('folders',{}).get(folder)!=snap['dirs'][folder]):
-        raise ValueError('Missing source proof')
-    target=plan['target']
-    if reserved_path(target) or directory_id(safe_path(root,target))!=published['directory_id']:
-        raise ValueError('Target changed')
-    if mode=='standard' and not matching_tree(root,target,published['files']):raise ValueError('Destination changed')
-    originals=plan['originals']
-    if not originals or not set(originals)<=set(published['source_ids']):raise ValueError('Unknown originals')
-    if source_snapshot(root,folder,None if mode=='folder' else originals)!=snap:raise ValueError('Refresh source preview')
+    if mode=='discard':
+        operation=uuid_text(plan['draft'])
+        if plan['folder_id']!=snap['dirs'][folder] or source_snapshot(root,folder)!=snap:
+            raise ValueError('Draft folder changed')
+    else:
+        operation=uuid_text(plan['job'])
+        if mode not in ('standard','force','folder'):raise ValueError('Invalid operation')
+        published=read_json(results/(uuid_text(plan['job'])+'.journal.json'))
+        if (published.get('phase')!='published' or published['id']!=plan['job'] or published['hash']!=plan['hash']
+                or published['epoch']!=req['epoch'] or published.get('folders',{}).get(folder)!=snap['dirs'][folder]):
+            raise ValueError('Missing source proof')
+        target=plan['target']
+        if reserved_path(target) or directory_id(safe_path(root,target))!=published['directory_id']:
+            raise ValueError('Target changed')
+        if mode=='standard' and not matching_tree(root,target,published['files']):raise ValueError('Destination changed')
+        originals=plan['originals']
+        if not originals or not set(originals)<=set(published['source_ids']):raise ValueError('Unknown originals')
+        if source_snapshot(root,folder,None if mode=='folder' else originals)!=snap:raise ValueError('Refresh source preview')
     marker=results/(req['id']+'.sources-started')
     with marker.open('xb') as f:os.fsync(f.fileno())
     fsync_dir(results)
@@ -374,7 +380,7 @@ def remove_sources(root,req,results):
         state='retained'
         try:
             if expected is None:
-                marker_name='/'.join(relparts(name)[:-1])+ '/.resoneth-'+signature([plan['job'],name])[:32]
+                marker_name='/'.join(relparts(name)[:-1])+ '/.resoneth-'+signature([operation,name])[:32]
                 if not safe_path(root,marker_name,missing=True).exists():state='absent'
                 continue
             parent=pinned_parent(root,name,snap['dirs'])
@@ -391,7 +397,7 @@ def remove_sources(root,req,results):
                     # Pin a private name before unlink. If a replacement wins the rename,
                     # restore it without overwriting anything and stop this entry.
                     import ctypes
-                    token=os.fsencode('.resoneth-'+signature([plan['job'],name])[:32])
+                    token=os.fsencode('.resoneth-'+signature([operation,name])[:32])
                     rename=ctypes.CDLL(None,use_errno=True).renameat2
                     if rename(parent,os.fsencode(leaf),parent,token,1):continue
                     moved=os.stat(token,dir_fd=parent,follow_symlinks=False)
@@ -409,7 +415,7 @@ def remove_sources(root,req,results):
         finally:
             outcome.append(dict(source=name,state=state))
             atomic_json(results/(req['id']+'.progress.json'),dict(files=outcome))
-    if mode=='folder' and all(x['state']!='retained' for x in outcome):
+    if mode in ('folder','discard') and all(x['state']!='retained' for x in outcome):
         for name in sorted(snap['dirs'],key=lambda n:-n.count('/')):
             if name=='_nove':continue
             try:

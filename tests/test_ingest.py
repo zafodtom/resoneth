@@ -524,6 +524,92 @@ class ImportFixture(unittest.TestCase):
         self.assertFalse(self.source.exists())
         self.assertFalse(self.ingest.pending_sources())
 
+    def test_renamed_source_verifies_cache_before_reuse(self):
+        d,p=self.ready()
+        renamed=self.source.with_name('renamed.flac')
+        self.source.rename(renamed)
+        fresh=self.discover()
+        self.assertNotEqual(d['id'],fresh['id'])
+        self.assertNotIn('analysis',fresh['payload']['files'][0])
+        self.ingest.prepare_next()
+        with patch('worker.ingest.analyze',side_effect=AssertionError('unexpected decode')),patch('worker.ingest.inspect_flac',side_effect=AssertionError('unexpected inspection')):
+            worker.run_once(self.music,self.requests,self.results)
+        self.ingest.tick()
+        item=self.ingest.draft(fresh['id'])['payload']['files'][0]
+        self.assertEqual(item['analysis']['sha256'],file_hash(renamed))
+
+    def test_multidisc_compilation_cue_lrc(self):
+        from mutagen.flac import FLAC
+        self.tone()
+        for disc in (1,2):
+            sub=self.incoming/f'CD{disc}';sub.mkdir()
+            audio=sub/'song.flac';shutil.copyfile(self.source,audio)
+            t=FLAC(audio)
+            for k,v in dict(albumartist='Various Artists',artist=f'Guest {disc}',album='Fixture',
+                            tracknumber='1',discnumber=str(disc),date='2005-09-10',title=f'Take {disc}').items():
+                t[k]=[v]
+            t['DYNAMIC RANGE']=['08'];t['ALBUM DYNAMIC RANGE']=['08'];t.save()
+            (sub/'song.lrc').write_text(f'local {disc}')
+        self.source.unlink()
+        cue=self.incoming/'album.cue'
+        cue.write_text('FILE "CD1/song.flac" WAVE\nFILE "CD2/song.flac" WAVE\n')
+        self.ingest.discover();self.clock+=62;self.ingest.discover();self.heartbeat()
+        key=self.ingest.list()[0]['id'];d=self.ingest.draft(key)
+        d=self.ingest.edit(key,Edit(kind='compilation',revision=d['revision'],files={'_nove/fixture/album.cue':{'selected':True}}))
+        self.ingest.prepare_next()
+        for _ in range(3):
+            worker.run_once(self.music,self.requests,self.results);self.ingest.tick()
+        d=self.ingest.draft(key);self.heartbeat()
+        p=self.ingest.preview(key,Preview(revision=d['revision']))
+        self.assertFalse(p['blockers'])
+        self.confirm(d,p);self.step_publish()
+        worker.run_once(self.music,self.requests,self.results);self.ingest.tick()
+        dest=self.music/p['target']
+        self.assertEqual(len(self.store.all('SELECT id FROM tracks')),2)
+        for disc in (1,2):
+            rel=f'CD{disc}/01 - Guest {disc} - Take {disc}.flac'
+            self.assertEqual(FLAC(dest/rel)['date'],['2005-09-10'])
+            self.assertEqual((dest/rel).with_suffix('.lrc').read_text(),f'local {disc}')
+            self.assertIn('"'+rel+'"',(dest/'album.cue').read_text())
+        self.assertIn('CD1/song.flac',cue.read_text())
+
+    def test_explicit_discard_is_bound_to_draft_folder(self):
+        from core.ingest import Discard
+        self.tone()
+        d=self.discover()
+        body=Discard(revision=d['revision'])
+        preview=self.ingest.discard(d['id'],body)
+        self.assertTrue(self.source.exists())
+        self.source.write_bytes(b'changed')
+        with self.assertRaises(HTTPException):
+            self.ingest.discard(d['id'],Discard(revision=d['revision'],confirm=True,hash=preview['digest']))
+        preview=self.ingest.discard(d['id'],body)
+        self.ingest.discard(d['id'],Discard(revision=d['revision'],confirm=True,hash=preview['digest']))
+        worker.run_once(self.music,self.requests,self.results)
+        self.ingest.finish_imports()
+        self.assertFalse(self.incoming.exists())
+        self.assertTrue((self.music/'_nove').is_dir())
+        self.assertFalse(self.ingest.list())
+
+    def test_old_failed_cleanup_is_not_replayed(self):
+        from core.ingest import SourceAction
+        d,p,job=self.completed_fixture()
+        receipt=json.loads(self.store.one('SELECT published FROM import_receipts')['published'])
+        receipt.pop('folders')
+        self.store.execute('UPDATE import_receipts SET published=?',(json.dumps(receipt),))
+        (self.results/(job['id']+'.cleanup-started')).touch()
+        self.ingest.cleanup(job['id'],Confirm(revision=d['revision'],hash=p['hash'],confirm=True))
+        worker.run_once(self.music,self.requests,self.results)
+        self.ingest.finish_imports()
+        info=self.ingest.job_detail(job['id'])
+        self.assertTrue(info['legacy'])
+        self.assertEqual(info['cleanup']['state'],'failed')
+        self.heartbeat()
+        with self.assertRaises(HTTPException):
+            self.ingest.source_action(job['id'],SourceAction(folder='_nove/fixture',mode='force'))
+        self.assertFalse(list(self.requests.glob('*.sources.json')))
+        self.assertTrue(self.source.exists())
+
     def test_partial_unlink_restart_and_ipc_retirement(self):
         import os
         extra=self.incoming/'booklet.txt';extra.write_bytes(b'notes')

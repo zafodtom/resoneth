@@ -111,6 +111,10 @@ class Confirm(Revision):
     hash:str=Field(min_length=64,max_length=64)
     confirm:bool=False
 
+class Discard(Revision):
+    hash:str=Field(default='',max_length=64)
+    confirm:bool=False
+
 class SourceAction(BaseModel):
     model_config=ConfigDict(extra='forbid')
     folder:str=Field(max_length=1600)
@@ -143,7 +147,7 @@ class Ingest:
 
     def check(self,id,rev):
         row=self.draft(id)
-        if row['revision']!=rev or row['state'] in ('completed','confirmed','cancelled'):
+        if row['revision']!=rev or row['state'] in ('completed','confirmed','cancelled','discarding'):
             raise HTTPException(409,'Návrh se změnil nebo již byl potvrzen.')
         return row
 
@@ -188,11 +192,22 @@ class Ingest:
                 infer(payload,self.store,now)
                 self.save(existing,payload,'draft',existing['revision']+1)
                 continue
-            if existing and existing['state'] in ('confirmed','analyzing','analysis_paused'):continue
+            if existing and existing['state'] in ('confirmed','analyzing','analysis_paused','discarding','discard_failed'):continue
             if existing and existing['state'] not in ('completed','cancelled'):
                 # Invalidate the outdated draft, without touching incoming files.
                 self.store.execute("UPDATE import_drafts SET state='cancelled',updated=? WHERE id=?",(now,existing['id']))
-            payload=dict(kind='album',files=[dict(r,role=classify(r['path']),selected=default_selected(r['path'])) for r in rows])
+            from .ingest_shared import folder_identity
+            payload=dict(kind='album',folder_id=folder_identity(self.root,source),files=[dict(r,role=classify(r['path']),selected=default_selected(r['path'])) for r in rows])
+            if existing and existing['state'] in ('draft','paused'):
+                # Stat values only nominate a candidate. Worker must verify the complete
+                # file hash before reusing a prior result, even after a rename.
+                prior={}
+                for item in json.loads(existing['payload'])['files']:
+                    if item['role']=='audio' and item.get('analysis',{}).get('sha256'):
+                        prior.setdefault((item['size'],item['mtime_ns']),[]).append(item['analysis'])
+                for item in payload['files']:
+                    matches=prior.get((item['size'],item['mtime_ns']),[])
+                    if item['role']=='audio' and len(matches)==1:item['analysis_hint']=matches[0]
             self.store.execute('INSERT INTO import_drafts VALUES(?,?,?,?,?,?,?,?,?)',
                 (uid(),source,1,'stabilizing',stamp,now,json.dumps(payload,ensure_ascii=False),now,now))
         return self.list()
@@ -225,20 +240,24 @@ class Ingest:
 
     def edit(self,id,body):
         row=self.check(id,body.revision)
-        if row['state'] in ('stabilizing','analyzing','analysis_paused'):raise HTTPException(409,'Vyčkejte na přípravu.')
+        if row['state'] in ('stabilizing','analyzing','analysis_paused','discard_failed'):raise HTTPException(409,'Vyčkejte na přípravu.')
         self.current(row)
         payload=row['payload'];files={x['path']:x for x in payload['files']}
         if not set(body.files)<=set(files):raise HTTPException(422,'Neznámý soubor.')
         for path,fields in body.files.items():
             f=files[path]
-            if not set(fields)<= {'selected','tags','artwork_name'}:raise HTTPException(422,'Neznámá změna.')
+            if not set(fields)<= {'selected','tags','artwork_name','location'}:raise HTTPException(422,'Neznámá změna.')
             if 'selected' in fields:
                 if type(fields['selected']) is not bool or f['role']=='unknown' and fields['selected']:
                     raise HTTPException(422,'Neplatný výběr.')
                 f['selected']=fields['selected']
+            if 'location' in fields:
+                if f['role'] not in ('material','artwork') or Path(path).suffix.lower() in ('.cue','.lrc') or fields['location'] not in ('','root','Artwork'):
+                    raise HTTPException(422,'Neplatné umístění přílohy.')
+                f['location']=fields['location']
             if 'artwork_name' in fields:
                 name=fields['artwork_name']
-                if f['role']!='artwork' or not isinstance(name,str) or len(name)>200:
+                if f['role'] not in ('artwork','material','video') or Path(path).suffix.lower() in ('.cue','.lrc') or not isinstance(name,str) or len(name)>200:
                     raise HTTPException(422,'Neplatný název obrázku.')
                 if name and (component(name)!=name or Path(name).suffix.lower()!=Path(path).suffix.lower()):
                     raise HTTPException(422,'Zachovejte příponu a bezpečný název.')
@@ -324,7 +343,7 @@ class Ingest:
             if item['role']=='audio':
                 entry['mode']='deep' if deep else 'measure' if (need_album or dr.tag_number(item.get('technical',{}).get('dr')) is None) else 'inspect'
         for entry in files:
-            cached=previous.get(entry['source'])
+            cached=previous.get(entry['source']) or by_path[entry['source']].pop('analysis_hint',None)
             if cached and cached.get('integrity') in ('verified','encoded_only'):entry['cached']=cached
         payload['pending_audio']=[x for x in files if classify(x['source'])=='audio']
         payload['analysis_total']=len(payload['pending_audio'])
@@ -751,7 +770,7 @@ class Ingest:
                             except (OSError,ValueError):
                                 blockers.append('Hlavní obal nelze ověřit.')
                             dest='cover.png' if ext=='.png' else 'cover.jpg';cover=f
-                        else:dest='Artwork/'+component(name)
+                        else:dest=('' if f.get('location')=='root' else 'Artwork/')+component(name)
                     elif ext=='.lrc':
                         # Map sidecar only when original stem matches exactly one selected audio.
                         matches=[r for r in planned if r['role']=='audio' and canon(str(PurePosixPath(r['source']).with_suffix('')))==canon(str(PurePosixPath(f['path']).with_suffix('')))]
@@ -768,7 +787,9 @@ class Ingest:
                             warnings.append('Nejednoznačné CUE zůstane ve vstupu: '+name)
                             continue
                         dest=component(name)
-                    else:dest=component(name)
+                    else:dest=('Artwork/' if f.get('location')=='Artwork' else '')+component(name)
+                    if canon(dest) in ('cover.jpg','cover.png','cover.jpeg') and cover is not f:
+                        blockers.append('Název hlavního obalu je vyhrazen.')
                     selected=f.get('analysis',{})
                     if not selected.get('sha256'):blockers.append('Doprovodný soubor nebyl ověřen: '+name)
                     planned.append(dict(source=f['path'],dest=dest,size=f['size'],mtime_ns=f['mtime_ns'],
@@ -1009,6 +1030,19 @@ class Ingest:
         """Background maintenance. Keep only the proof needed for a separate source decision."""
         with self.lock:
             self.retire_ipc()
+            for raw in self.store.all("SELECT * FROM import_drafts WHERE state='discarding'"):
+                draft=decode(raw)
+                req=draft['payload']['discard']
+                self.send(req)
+                result=self.result(req)
+                if result is None:continue
+                draft['payload'].pop('discard')
+                if result.get('ok') and not any(f['state']=='retained' for f in result['files']):
+                    self.drop_draft(draft)
+                else:
+                    draft['payload']['discard_result']=result.get('files',[])
+                    self.save(draft,draft['payload'],'discard_failed',draft['revision']+1)
+                self.store.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',('retire-ipc:'+req['id'],json.dumps(['sources'])))
             for job in self.store.all("SELECT * FROM import_jobs WHERE state='completed'"):
                 key=job['id']
                 if (self.requests/(key+'.cleanup.json')).exists() and not (self.results/(key+'.cleanup.json')).exists():continue
@@ -1031,6 +1065,9 @@ class Ingest:
                 pending=dict(job,track=track['track_id'] if track else None,folders=folders,identities=evidence.get('folders',{}),target=plan['target'],
                              release_id=detail.get('release_id'),timings=totals,elapsed=detail.get('elapsed'),
                              stage_seconds=detail.get('stage_seconds'),total=detail['total'],excluded=detail['excluded'])
+                prior=detail.get('cleanup',{})
+                if prior.get('state')=='failed' or any(f['state']=='retained' for f in prior.get('files',[])):
+                    pending['cleanup']=dict(state='failed',files=prior.get('files',[]),error='legacy_cleanup')
                 with self.store.connect() as c:
                     c.execute('BEGIN IMMEDIATE')
                     c.execute('INSERT INTO settings VALUES(?,?)',('pending-source:'+key,json.dumps(pending)))
@@ -1116,7 +1153,7 @@ class Ingest:
             item=next((x for x in self.pending_sources() if x['id']==id),None)
             if not item:return dict(id=id,state='closed')
             return dict({k:item[k] for k in ('id','track','state','revision','target','release_id','elapsed','total','excluded','stage_seconds','timings')},
-                        folders=list(item['folders']),cleanup=item.get('cleanup',dict(state='retained')))
+                        folders=list(item['folders']),legacy=not bool(item.get('identities')),cleanup=item.get('cleanup',dict(state='retained')))
         events=self.store.all('SELECT phase,at FROM import_events WHERE job_id=? ORDER BY seq',(id,))
         saved=self.store.one('SELECT payload FROM import_plans WHERE draft_id=? AND revision=?',(job['draft_id'],job['revision']))
         if not saved:return dict(job,events=events)
@@ -1299,6 +1336,40 @@ class Ingest:
             c.execute('DELETE FROM import_plans WHERE draft_id IN (?,?) AND NOT EXISTS (SELECT 1 FROM import_jobs j WHERE j.draft_id=import_plans.draft_id AND j.revision=import_plans.revision)',(id,right['id']))
         return self.draft(id)
 
+    def drop_draft(self,row):
+        with self.store.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            if c.execute('SELECT 1 FROM import_jobs WHERE draft_id=?',(row['id'],)).fetchone():
+                raise HTTPException(409,'Návrh má navázanou úlohu.')
+            c.execute('DELETE FROM import_plans WHERE draft_id=?',(row['id'],))
+            c.execute('DELETE FROM import_drafts WHERE id=? AND revision=?',(row['id'],row['revision']))
+
+    def discard(self,id,body):
+        from .ingest_shared import source_snapshot
+        row=self.check(id,body.revision)
+        if row['state'] not in ('draft','discard_failed') or not self.online():
+            raise HTTPException(409,'Vyčkejte na přípravu a dostupný Worker.')
+        folder=row['source_key']
+        if self.store.one('SELECT 1 FROM import_jobs WHERE draft_id=?',(id,)) or any(folder in x['folders'] for x in self.pending_sources()):
+            raise HTTPException(409,'Složka je vázaná na import.')
+        for other in self.store.all("SELECT payload FROM import_drafts WHERE id<>? AND state NOT IN ('completed','cancelled')",(id,)):
+            if any(f['path'].startswith(folder+'/') for f in json.loads(other['payload'])['files']):
+                raise HTTPException(409,'Složku používá jiný návrh.')
+        snap=source_snapshot(self.root,folder)
+        paths={f['path'] for f in row['payload']['files']}
+        if (row['payload'].get('folder_id')!=snap['dirs'][folder] or not set(snap['files'])<=paths or
+                not all(p.startswith(folder+'/') for p in paths)):
+            raise HTTPException(409,'Nelze ověřit původní složku a výběr.')
+        plan=dict(mode='discard',draft=id,folder_id=row['payload']['folder_id'],snapshot=snap)
+        digest=signature(plan)
+        if not body.confirm:return dict(digest=digest,folder=folder,files=list(snap['files']))
+        if body.hash!=digest:raise HTTPException(409,'Obsah se změnil.')
+        req=dict(version=1,id=uid(),epoch=uid(),hash=digest,action='sources',plan=plan)
+        row['payload']['discard']=req
+        self.save(row,row['payload'],'discarding',row['revision']+1)
+        self.send(req)
+        return self.draft(id)
+
     def reload(self,id,body):
         row=self.check(id,body.revision)
         if row['state'] not in ('draft','paused'):raise HTTPException(409,'Dokončete přípravu.')
@@ -1319,7 +1390,7 @@ class Ingest:
         with self.store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
             c.execute("UPDATE import_drafts SET revision=revision+1,state='stabilizing',signature=?,stable_since=?,updated=?,payload=? WHERE id=? AND revision=?",
-                      (signature(rows),self.clock(),self.clock(),json.dumps(dict(files=files,kind='album')),id,body.revision))
+                      (signature(rows),self.clock(),self.clock(),json.dumps(dict(files=files,kind='album',folder_id=row['payload'].get('folder_id'))),id,body.revision))
             c.execute('DELETE FROM import_plans WHERE draft_id=? AND revision=?',(id,body.revision))
         return self.draft(id)
 
@@ -1393,6 +1464,8 @@ def router(ingest):
     def preview(id:str,body:Preview):return guarded(ingest.preview,id,body)
     @api.post('/drafts/{id}/confirm',status_code=202)
     def confirm(id:str,body:Confirm):return guarded(ingest.confirm,id,body)
+    @api.post('/drafts/{id}/discard')
+    def discard(id:str,body:Discard):return guarded(ingest.discard,id,body)
     @api.post('/drafts/{id}/reload')
     def reload(id:str,body:Revision):return guarded(ingest.reload,id,body)
     @api.get('/genres')
