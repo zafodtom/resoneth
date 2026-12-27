@@ -84,6 +84,19 @@ def apple_record(match, items):
     return out
 
 
+def track_credits(relations,discogs=False):
+    """Only unambiguous factual track-scoped roles, not release-wide credits."""
+    names={}
+    mapping={'composer':'composer','composed by':'composer','lyricist':'lyricist','lyrics by':'lyricist',
+        'conductor':'conductor','conducted by':'conductor','producer':'producer','produced by':'producer',
+        'orchestra':'orchestra','soloist':'soloist'}
+    for rel in relations or []:
+        if not isinstance(rel,dict):continue
+        role=mapping.get(str(rel.get('role' if discogs else 'type','')).casefold())
+        name=rel.get('name') if discogs else (rel.get('artist') or {}).get('name')
+        if role and isinstance(name,str) and name and name not in names.setdefault(role,[]):names[role].append(name)
+    return {k:'; '.join(v) for k,v in names.items()}
+
 def brainz_record(data):
     out = dict(name=data.get('title'), year=str(data.get('date') or '')[:4],
                credit=', '.join(x['name'] for x in data.get('artist-credit',[]) if x.get('name')))
@@ -107,9 +120,14 @@ def brainz_record(data):
             seconds=(positive(t.get('length')) or 0)/1000
             rec=t.get('recording') or {}
             credit=t.get('artist-credit') or rec.get('artist-credit') or []
+            relations=list(rec.get('relations') or [])
+            for relation in rec.get('relations') or []:
+                if relation.get('type')=='performance' and isinstance(relation.get('work'),dict):
+                    relations.extend(relation['work'].get('relations') or [])
             positions.append(dict(disc=i,track=j,title=t.get('title'),seconds=seconds,
                 artist=''.join(str(c.get('name') or '')+str(c.get('joinphrase') or '') for c in credit),
-                external_id=rec.get('id')))
+                external_id=rec.get('id'),isrc='; '.join(x for x in rec.get('isrcs',[]) if isinstance(x,str)),
+                **track_credits(relations)))
             tracks.append((t.get('title'),seconds))
     out.update(listing(tracks,data.get('track-count')))
     out['positions']=positions
@@ -124,7 +142,8 @@ def discogs_positions(rows):
         title=str(item.get('title') or '').strip()
         if not match or not 0<len(title)<=300 or item.get('type_','track')!='track' or item.get('sub_tracks'):
             continue
-        result.append(dict(disc=int(match[1] or 1),track=int(match[2]),title=title,seconds=clock(item.get('duration')),artist=', '.join(x['name'] for x in item.get('artists') or [] if x.get('name'))))
+        result.append(dict(disc=int(match[1] or 1),track=int(match[2]),title=title,seconds=clock(item.get('duration')),artist=', '.join(x['name'] for x in item.get('artists') or [] if x.get('name')),
+            **track_credits(item.get('extraartists'),discogs=True)))
     return result
 
 

@@ -12,7 +12,7 @@ from unittest.mock import patch
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from core.db import Store,uid
-from core.ingest import Ingest,Revision,Analyze,Edit,Preview,Confirm,Group,ProviderSearch,ProviderDetail,ProviderSelect,read_metadata
+from core.ingest import Ingest,Revision,Analyze,Edit,Preview,Confirm,Group,ProviderSearch,ProviderDetail,ProviderSelect,CoverChoice,LyricsRequest,read_metadata
 from core.ingest_shared import reserved_path,safe_path,file_hash,rename_noreplace
 from core.library import scan
 from core.main import create_app
@@ -448,6 +448,125 @@ class ImportFixture(unittest.TestCase):
         self.assertFalse(d['payload'].get('links'))
         self.assertEqual(self.source.read_bytes(),b'x')
         with self.assertRaises(HTTPException):self.ingest.provider_detail(d['id'],request)
+
+    def completed_fixture(self):
+        d,p=self.ready();job=self.confirm(d,p);self.step_publish()
+        worker.run_once(self.music,self.requests,self.results)
+        with patch('core.ingest.read_tags',tags):self.ingest.tick()
+        self.assertEqual(self.ingest.job_detail(job['id'])['state'],'completed')
+        self.heartbeat()
+        return d,p,job
+
+    def test_cleanup_explicit_and_never_excluded(self):
+        excluded=self.incoming/'unknown.bin';excluded.write_bytes(b'leave')
+        d,p,job=self.completed_fixture()
+        self.assertTrue(self.source.exists())
+        with self.assertRaises(HTTPException):self.ingest.cleanup(job['id'],Confirm(revision=d['revision'],hash=p['hash'],confirm=False))
+        self.assertFalse((self.requests/(job['id']+'.cleanup.json')).exists())
+        body=Confirm(revision=d['revision'],hash=p['hash'],confirm=True)
+        self.assertEqual(self.ingest.cleanup(job['id'],body)['cleanup']['state'],'pending')
+        self.assertTrue(self.source.exists())
+        worker.run_once(self.music,self.requests,self.results)
+        self.assertFalse(self.source.exists())
+        self.assertEqual(excluded.read_bytes(),b'leave')
+        self.assertTrue((self.music/p['target']/p['files'][0]['dest']).exists())
+        self.assertEqual(self.ingest.cleanup(job['id'],body)['cleanup']['files'][0]['state'],'removed')
+        worker.run_once(self.music,self.requests,self.results)
+        self.assertEqual(excluded.read_bytes(),b'leave')
+
+    def test_cleanup_retains_changed_original(self):
+        d,p,job=self.completed_fixture()
+        self.source.write_bytes(b'new contents')
+        self.ingest.cleanup(job['id'],Confirm(revision=d['revision'],hash=p['hash'],confirm=True))
+        worker.run_once(self.music,self.requests,self.results)
+        self.assertEqual(self.source.read_bytes(),b'new contents')
+        self.assertEqual(self.ingest.job_detail(job['id'])['cleanup']['files'][0]['state'],'retained')
+
+    def test_cleanup_retains_original_if_destination_changed(self):
+        d,p,job=self.completed_fixture()
+        (self.music/p['target']/p['files'][0]['dest']).write_bytes(b'changed')
+        self.ingest.cleanup(job['id'],Confirm(revision=d['revision'],hash=p['hash'],confirm=True))
+        worker.run_once(self.music,self.requests,self.results)
+        self.assertTrue(self.source.exists())
+        self.assertEqual(self.ingest.job_detail(job['id'])['cleanup']['state'],'failed')
+
+    def test_explicit_cover_and_material_rename(self):
+        from PIL import Image
+        for name in ('cover.jpg','alternate.jpg'):
+            Image.new('RGB',(16,16),'red').save(self.incoming/name)
+        d,p=self.ready()
+        alt='_nove/fixture/alternate.jpg'
+        old='_nove/fixture/cover.jpg'
+        preview=self.ingest.image(d['id'],alt)
+        self.assertEqual(preview.media_type,'image/jpeg')
+        d=self.ingest.edit(d['id'],Edit(revision=d['revision'],cover=alt,files={old:{'artwork_name':'old-cover.jpg'}}))
+        p=self.ingest.preview(d['id'],Preview(revision=d['revision']))
+        self.assertEqual(p['blockers'],[])
+        dest={x['source']:x['dest'] for x in p['files']}
+        self.assertEqual(dest[alt],'cover.jpg')
+        self.assertEqual(dest[old],'Artwork/old-cover.jpg')
+        with self.assertRaises(HTTPException):self.ingest.image(d['id'],'unrelated.jpg')
+        with self.assertRaises((ValueError,HTTPException)):
+            self.ingest.edit(d['id'],Edit(revision=d['revision'],files={old:{'artwork_name':'../escape.jpg'}}))
+
+    def test_external_cover_bound_to_confirmed_edition(self):
+        import io
+        from PIL import Image
+        d,p=self.ready();key=uid()
+        self.ingest.manager=MetadataManager({'MusicBrainz':lambda op,row:Result('review',[dict(external_id=key,name='Fixture album')])},{'MusicBrainz':60})
+        with self.assertRaises(HTTPException):self.ingest.select_cover(d['id'],CoverChoice(revision=d['revision'],confirm=True))
+        hits=self.ingest.provider_search(d['id'],ProviderSearch(revision=d['revision'],provider='MusicBrainz'))
+        d=self.ingest.provider_select(d['id'],ProviderSelect(revision=d['revision'],token=hits['token'],external_id=key))
+        data=io.BytesIO();Image.new('RGB',(16,16),'blue').save(data,'JPEG');image=data.getvalue()
+        with patch('core.providers.cover',return_value=(image,dict(source='https://musicbrainz.org/release/'+key+'/cover-art',license='Fixture'))) as fetch:
+            d=self.ingest.select_cover(d['id'],CoverChoice(revision=d['revision'],confirm=True))
+            d=self.ingest.select_cover(d['id'],CoverChoice(revision=d['revision'],confirm=True))
+            self.assertEqual(fetch.call_count,1)
+        p=self.ingest.preview(d['id'],Preview(revision=d['revision']))
+        self.assertEqual(p['blockers'],[])
+        self.assertEqual(self.ingest.image(d['id'],'@external-cover').body,image)
+        job=self.confirm(d,p);self.step_publish();worker.run_once(self.music,self.requests,self.results)
+        with patch('core.ingest.read_tags',tags):self.ingest.tick()
+        self.assertEqual(self.ingest.job_detail(job['id'])['state'],'completed')
+        self.assertEqual((self.music/p['target']/'cover.jpg').read_bytes(),image)
+        self.assertTrue(self.store.one("SELECT 1 FROM settings WHERE key LIKE 'import-cover:%'"))
+        self.heartbeat();self.ingest.cleanup(job['id'],Confirm(revision=d['revision'],hash=p['hash'],confirm=True))
+        worker.run_once(self.music,self.requests,self.results)
+        self.assertFalse(self.source.exists())
+        self.assertTrue((self.music/p['target']/'cover.jpg').exists())
+
+    def test_embedded_cover_preserves_valid_jpeg_bytes(self):
+        import io
+        from types import SimpleNamespace
+        from PIL import Image
+        d,p=self.ready()
+        data=io.BytesIO();Image.new('RGB',(16,16),'green').save(data,'JPEG');image=data.getvalue()
+        picture=SimpleNamespace(type=3,mime='image/jpeg',data=image)
+        module=SimpleNamespace(File=lambda _:SimpleNamespace(pictures=[picture],tags={}))
+        before=file_hash(self.source)
+        with patch.dict('sys.modules',{'mutagen':module}):
+            d=self.ingest.select_embedded(d['id'],CoverChoice(revision=d['revision'],confirm=True,path=d['payload']['files'][0]['path']))
+        p=self.ingest.preview(d['id'],Preview(revision=d['revision']))
+        self.assertEqual(p['blockers'],[])
+        self.assertEqual(self.ingest.image(d['id'],'@embedded-cover').body,image)
+        self.assertEqual(file_hash(self.source),before)
+        job=self.confirm(d,p);self.step_publish();worker.run_once(self.music,self.requests,self.results)
+        with patch('core.ingest.read_tags',tags):self.ingest.tick()
+        self.assertEqual(self.ingest.job_detail(job['id'])['state'],'completed')
+        self.assertEqual((self.music/p['target']/'cover.jpg').read_bytes(),image)
+
+    def test_draft_lyrics_read_only_and_transient(self):
+        self.source.write_bytes(b'fixture')
+        self.source.with_suffix('.lrc').write_text('[00:01.00]Synthetic fixture line',encoding='utf-8')
+        d=self.discover();path=d['payload']['files'][0]['path']
+        path=next(f['path'] for f in d['payload']['files'] if f['role']=='audio')
+        request=LyricsRequest(revision=d['revision'],path=path)
+        self.assertIn('Synthetic fixture line',self.ingest.lyrics(d['id'],request)['text'])
+        with patch('core.providers.lyrics',return_value={'text':'Fixture preview only'}) as remote:
+            value=self.ingest.lyrics(d['id'],LyricsRequest(revision=d['revision'],path=path,online=True))
+            self.assertEqual(value['source'],'LRCLIB');self.assertEqual(remote.call_count,1)
+        self.assertNotIn('Fixture preview only',json.dumps(self.ingest.draft(d['id'])))
+        self.assertEqual(self.source.read_bytes(),b'fixture')
 
     def test_existing_dr_report_is_evidence_only(self):
         from worker.analysis import read_dr_report

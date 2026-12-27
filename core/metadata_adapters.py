@@ -37,7 +37,13 @@ def musicbrainz(operation, query):
                 'title','first-release-date')
         if operation=='compare':
             key=str(UUID(query['external_id']))
-            data=providers.request('release/'+key,inc='recordings+artist-credits+labels')
+            try:
+                data=providers.request('release/'+key,inc='recordings+artist-credits+labels+isrcs+recording-level-rels+work-rels+work-level-rels+artist-rels')
+            except HTTPException as exc:
+                if exc.status_code!=422:raise
+                # Relationship expansion can be unsupported or exceed response limits;
+                # the ordinary release comparison must still work.
+                data=providers.request('release/'+key,inc='recordings+artist-credits+labels')
             if data.get('id')!=key:
                 return Result('invalid')
             return Result('ready',evidence.brainz_record(data))

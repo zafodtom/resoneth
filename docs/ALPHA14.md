@@ -282,3 +282,28 @@ Local targeted runs: import/metadata 32 (30 pass, 2 skipped), DR 7 (6 pass, 1 sk
 - Potvrzení ID vydání je nezávislé na převzetí hodnot. MusicBrainz recording ID lze samostatně potvrdit pro spárovanou skladbu; při publikaci zůstává v external_links. Vybraná metadata v návrhu, původ jednotlivých polí v potvrzeném plánu a katalogových settings; neupravené vstupy zůstávají nedotčeny.
 - E04 zůstává otevřená: rozšířené role/ISRC, texty a další interní informace, volba a náhled lokálního/embedded/externího obalu, úplná akceptace poskytovatelů a reálný import.
 - Ověření: čtyři offline testy párování/adaptérů, pět stávajících testů edition evidence, tři testy výběru importu a lokální TypeScript kontrola komponenty Import. Úplná CI po commitu.
+
+## 7. Čtvrtá série – alpha.14 development candidate (E01–E08)
+
+Výchozí SHA 71f80806: Checks 52126190590 a Windows Player 52126190613 PASS. Následující změny jsou kandidát na dev, nikoli nasazení nebo vydání.
+
+| Etapa | Implementace / omezení |
+|---|---|
+| E01 | Staging již před kopírováním nečte celý vstup podruhé jen kvůli hash: kontrola metadata souboru, skutečná kopie se ověřuje proti manifestu, poté zůstávají publikace/no-clobber a kontrola dat. NAS benchmark otevřený. |
+| E02 | Globální keyset dávka pouze pro chybějící DR u indexovaných FLAC/DSF, uložený kurzor a pause/resume/cancel. Živý katalog může změnit počet; zdrojová identita je ověřena před přijetím výsledku. Žádné tagy v existující knihovně. Pro potvrzení importu lze běžící DR dávku pozastavit; nezávodí s publikací. |
+| E03 | Společná metadata, nabídka existujících interpretů, individuální detail a hromadné změny, ochrana individuálních ručních hodnot, autosave s revizí. |
+| E04 | Rozšířené role MusicBrainz a Discogs, ISRC, náhled lokálního textu / LRCLIB na výslovnou žádost (externí text zůstává pouze v náhledu), potvrzená ID, náhledy obrázků a volba cover.jpg. Lokální JPG/JPEG mají zachované bajty, zvolený embedded JPEG je zkopírován beze změny nebo převeden jen v případě potřeby. Ostatní obrázky/PDF do Artwork, možnost přejmenování a vyřazení. CAA front-500 výhradně z potvrzeného MBID, s atribucí, hashově svázané s plánem; bez sítě Workeru. Nepřidáváme stahování Discogs ani iTunes artwork. Dostupnost externích vztahů a kvalita skutečných obrázků vyžaduje praktickou akceptaci. |
+| E05 | Import první kartou a položkou v Nástrojích, nikoli ve Studiu. Pět pracovních záložek, tabulka skladeb, kontext návrhu a záložky, průběžný náhled blokátorů, úlohy a historie. Automatické uložení s krátkým debounce; bezprostřední opuštění stránky může zanechat poslední změnu jen v paměti aplikace, proto je viditelný stav uložení i ruční akce. |
+| E06 | Průběh po skutečně zpracovaném souboru, historie a cílové vydání. Explicitní cleanup jen po Core commit receipt a platném journalu publikace, ověřený cílový strom, jednotlivé původní soubory ověřené velikostí, časem, SHA256, inode a bez symlinků/hardlinků. Neimportované a změněné soubory zůstávají, nemažou se adresáře; stav absent/retained/removed. Nejde o ochranu před nepřátelským procesem měnícím sdílený strom mezi kontrolou a unlink; při úklidu neprovádět souběžné zásahy jiným nástrojem. Náhrada existujícího vydání stále blokována. |
+| E07 | Oddělené mounty a nastavitelná UID/GID zachovány; žádná CPU quota. Diagnostika Core/Worker dostupnosti a os.access oprávnění v GUI, heartbeat prokazuje zápis do results. Neprokazuje konkrétní DSM ACL / rename / skutečný výkon. |
+| E08 | Python cílená regresní sada 117 testů: 114 PASS, 3 skip kvůli chybějícímu Mutagenu v lokálním prostředí. Následně 2 nové testy embedded cover a draft lyrics PASS; také samostatná kontrola cover/cleanup. Kompletní TypeScript a Vite build PASS. Nový izolovaný test GUI přidán do Checks; lokální Chromium wrapper nemá skutečný binární soubor, proto nebyl lokálně spuštěn. Úplná CI kandidáta musí být vyhodnocena až po commitu. |
+| E09 | Otevřeno, vyžaduje samostatné schválení nasazení a praktické testy A01–A14 na izolované konfiguraci NAS. |
+
+### DSM před akceptací
+
+- Zálohujte samostatný datový adresář Core a ověřte obnovu do nového adresáře. Schéma zůstává 7, protokol 1. Neměňte produkční mounty, HTTPS/proxy, přehrávače ani sdílené fronty.
+- V DSM vytvořte oddělené persistentní request/result adresáře; nastavte přesný neprivilegovaný UID/GID Workeru, společnou skupinu a ACL: Core hudba RO, data RW, requests RW, results RO; Worker hudba RW, requests RO, results RW. Žádný Docker socket, přístup k DB, provider tokenům nebo síti Workeru.
+- Nejprve ověřte izolovaný Compose z [deployment/lab/README.md](../deployment/lab/README.md). Diagnostika je indikace dostupnosti, nikoli důkaz práv či souborové atomicity; na testovacích souborech prověřte no-clobber rename a ACL bez změny produkčních dat.
+- Po schválení nasazení proveďte A01–A14 včetně restartu, nezměněných front, importu při přehrávání, porovnání DR a měření času; odstranění originálů testovat pouze na dočasných syntetických datech. Bez samostatného schválení nezasahovat do produkce.
+
+English: alpha.14 dev candidate implements performance simplification, global missing-DR batch, album/track draft workspaces, source-bound credits, lyrics previews, bounded explicit cover selection, history/progress and separately authorized verified cleanup. SQLite v7 / protocol 1 remain unchanged. No real NAS ACL, performance, live provider, browser acceptance or deployment claimed. Full CI and physical acceptance remain gates.

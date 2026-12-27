@@ -356,7 +356,7 @@ export function Workspace({entry,overview,index,revision,update,leave,reviewAt,b
       </>}
       <button onClick={()=>navigate("home")}><Icon name="left"/>Přehled</button>
       <button onClick={()=>move(start("tracks"))}>Všechny skladby</button>
-      <button onClick={()=>navigate("ingest")}>Import alb</button>
+
       <strong>Studio <span> / Editor knihovny</span></strong>
       <input type="search" placeholder="Filtrovat tabulku…" aria-label="Filtrovat tabulku" value={query} onChange={e=>search(e.target.value)}/>
       <datalist id="studio-genres">{(nodes.value||[]).map(g=><option key={g.main+"/"+g.sub} value={g.sub||g.main}/>)}</datalist>

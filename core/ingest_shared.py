@@ -176,3 +176,18 @@ def enumerate_files(root,relative):
             rows.append(dict(path=path,**stat_info(f)))
             if len(rows)>MAX_FILES: raise ValueError('Příliš mnoho souborů')
     return sorted(rows,key=lambda x:x['path'])
+
+def generated_cover(row):
+    """The only synthetic plan entry. Bounded JPEG bytes, hash-bound to immutable plan."""
+    import base64
+    import io
+    from PIL import Image
+    if row.get('source') not in ('@external-cover','@embedded-cover') or row.get('dest')!='cover.jpg' or row.get('role')!='artwork' or row.get('changes'):
+        raise ValueError('Invalid generated cover')
+    raw=base64.b64decode(row['image'],validate=True)
+    if not 0<len(raw)<=4*1024*1024 or len(raw)!=row['size'] or hashlib.sha256(raw).hexdigest()!=row['sha256']:
+        raise ValueError('Cover hash mismatch')
+    with Image.open(io.BytesIO(raw),formats=['JPEG']) as image:
+        if image.width*image.height>12_000_000:raise ValueError('Cover too large')
+        image.verify()
+    return raw

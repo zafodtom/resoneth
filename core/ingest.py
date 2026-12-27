@@ -10,7 +10,7 @@ import threading
 import unicodedata
 from pathlib import Path, PurePosixPath
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 from typing import Literal
 from .db import uid
@@ -19,10 +19,11 @@ from .ingest_metadata import infer
 from .library import read_tags,FIELDS
 from .management import project
 from .ingest_shared import (safe_path,enumerate_files,classify,default_selected,canon,component,
-    signature,read_json,atomic_json,file_hash,stat_info,relparts,reserved_path,MAX_FILES)
+    signature,read_json,atomic_json,file_hash,stat_info,relparts,reserved_path,MAX_FILES,generated_cover)
 
 FIELDS_EDIT=('albumartist','artist','album','title','date','originaldate','tracknumber',
-             'tracktotal','discnumber','disctotal','genre','label','catalognumber','edition')
+             'tracktotal','discnumber','disctotal','genre','label','catalognumber','edition',
+             'composer','lyricist','conductor','orchestra','soloist','producer','isrc')
 TERMINAL=('completed','cancelled','failed','rolled_back')
 STABILITY_SECONDS=60
 
@@ -55,6 +56,7 @@ class Analyze(Revision):
 class Edit(Revision):
     files:dict[str,dict]=Field(max_length=MAX_FILES)
     kind:Literal['album','compilation','soundtrack','singles']='album'
+    cover:str|None=None
 
 class Group(Revision):
     paths:list[str]=Field(min_length=1,max_length=MAX_FILES)
@@ -78,7 +80,7 @@ class ProviderDetail(Revision):
 class TrackChoice(BaseModel):
     model_config=ConfigDict(extra='forbid')
     index:int=Field(ge=0,lt=500)
-    fields:list[Literal['title','artist','tracknumber','discnumber']]=Field(default_factory=list,max_length=4)
+    fields:list[Literal['title','artist','tracknumber','discnumber','composer','lyricist','conductor','orchestra','soloist','producer','isrc']]=Field(default_factory=list,max_length=11)
     confirm_id:bool=False
 
 class ProviderSelect(ProviderDetail):
@@ -86,6 +88,14 @@ class ProviderSelect(ProviderDetail):
     tracks:dict[str,TrackChoice]=Field(default_factory=dict,max_length=MAX_FILES)
     missing_only:bool=True
     confirm_id:bool=True
+
+class CoverChoice(Revision):
+    confirm:bool=False
+    path:str=Field(default='',max_length=1600)
+
+class LyricsRequest(Revision):
+    path:str=Field(max_length=1600)
+    online:bool=False
 
 class Confirm(Revision):
     hash:str=Field(min_length=64,max_length=64)
@@ -182,11 +192,18 @@ class Ingest:
         if not set(body.files)<=set(files):raise HTTPException(422,'Neznámý soubor.')
         for path,fields in body.files.items():
             f=files[path]
-            if not set(fields)<= {'selected','tags'}:raise HTTPException(422,'Neznámá změna.')
+            if not set(fields)<= {'selected','tags','artwork_name'}:raise HTTPException(422,'Neznámá změna.')
             if 'selected' in fields:
                 if type(fields['selected']) is not bool or f['role']=='unknown' and fields['selected']:
                     raise HTTPException(422,'Neplatný výběr.')
                 f['selected']=fields['selected']
+            if 'artwork_name' in fields:
+                name=fields['artwork_name']
+                if f['role']!='artwork' or not isinstance(name,str) or len(name)>200:
+                    raise HTTPException(422,'Neplatný název obrázku.')
+                if name and (component(name)!=name or Path(name).suffix.lower()!=Path(path).suffix.lower()):
+                    raise HTTPException(422,'Zachovejte příponu a bezpečný název.')
+                f['artwork_name']=name
             if 'tags' in fields:
                 tags=fields['tags']
                 if f['role']!='audio' or not isinstance(tags,dict) or not set(tags)<=set(FIELDS_EDIT):
@@ -197,6 +214,13 @@ class Ingest:
                     if f.get('effective',{}).get(k,'')!=v.strip():
                         f.setdefault('provenance',{})[k]=dict(source='manual',at=self.clock())
                     f.setdefault('effective',{})[k]=v.strip()
+        if body.cover is not None:
+            if body.cover not in ('','embedded','external','embedded_export') and (body.cover not in files or files[body.cover]['role']!='artwork' or
+                    Path(body.cover).suffix.lower() not in ('.jpg','.jpeg') or not files[body.cover]['selected']):
+                raise HTTPException(422,'Hlavní obal musí být vybraný JPG.')
+            if body.cover=='external' and not payload.get('external_cover'):raise HTTPException(422,'Nejprve vyberte externí obal.')
+            if body.cover=='embedded_export' and not payload.get('embedded_cover'):raise HTTPException(422,'Nejprve vyberte vložený obal.')
+            payload['cover']=body.cover
         payload['kind']=body.kind
         self.save(row,payload,'draft',row['revision']+1)
         return self.draft(id)
@@ -354,7 +378,8 @@ class Ingest:
                     except ValueError:key=''
                 else:key='' # Only MusicBrainz recording identities are supported by Studio.
                 positions.append(dict(disc=d,track=n,title=title,artist=ext.clean(r.get('artist')),
-                    external_id=key,seconds=ext.positive(r.get('seconds'))))
+                    external_id=key,seconds=ext.positive(r.get('seconds')),
+                    **{k:ext.clean(r.get(k)) for k in ('composer','lyricist','conductor','orchestra','soloist','producer','isrc')}))
             record.update(count=number(raw.get('count')) or len(positions),url=ext.link(preview[3],body.external_id),
                           tracks=positions,local=ext.compare(row['payload']['files'],positions))
             hit['comparison']=record
@@ -393,7 +418,8 @@ class Ingest:
             for k in body.fields:apply(item,k,values[k])
         for path,choice in body.tracks.items():
             item=audio[path];r=remote[choice.index]
-            fields=dict(title=r['title'],artist=r['artist'],tracknumber=r['track'],discnumber=r['disc'])
+            fields=dict(title=r['title'],artist=r['artist'],tracknumber=r['track'],discnumber=r['disc'],
+                **{k:r.get(k) for k in ('composer','lyricist','conductor','orchestra','soloist','producer','isrc')})
             for k in choice.fields:apply(item,k,fields[k],r['external_id'] or body.external_id)
             if choice.confirm_id and r['external_id'] and provider=='MusicBrainz':
                 item['recording_id']=r['external_id']
@@ -404,6 +430,107 @@ class Ingest:
         self.save(row,data,'draft',row['revision']+1)
         self.provider_previews.pop(body.token,None)
         return self.draft(id)
+
+    def lyrics(self,id,body):
+        from .encyclopedia import local_lyrics
+        from . import providers
+        from .discovery import external
+        row=self.check(id,body.revision)
+        audio=next((x for x in row['payload']['files'] if x['path']==body.path and x['role']=='audio'),None)
+        if not audio or row['state']!='draft':raise HTTPException(404,'Skladba není v návrhu.')
+        self.current(row)
+        if body.online:
+            t=audio.get('effective',{})
+            value=external(providers.lyrics,dict(title=t.get('title'),artist=t.get('artist'),album=t.get('album'),duration=audio.get('technical',{}).get('duration')))
+            return dict(value,source='LRCLIB')
+        for suffix in ('.lrc','.txt'):
+            path=str(PurePosixPath(body.path).with_suffix(suffix))
+            if not any(x['path']==path and x['role']=='material' for x in row['payload']['files']):continue
+            with safe_path(self.root,path,file=True).open('rb') as f:raw=f.read(131073)
+            if 0<len(raw)<=131072:
+                try:return dict(source=suffix,text=raw.decode('utf-8-sig'))
+                except UnicodeDecodeError:pass
+        return local_lyrics(self.root,body.path,sidecars=False) or dict(source='missing')
+
+    def select_cover(self,id,body):
+        from . import providers
+        from .discovery import external
+        from base64 import b64encode
+        from hashlib import sha256
+        row=self.check(id,body.revision)
+        if row['state']!='draft' or not body.confirm or not self.manager or 'MusicBrainz' not in self.manager.adapters:
+            raise HTTPException(409,'Výběr vyžaduje potvrzení, připravený návrh a povolený MusicBrainz.')
+        mbid=next((x['external_id'] for x in row['payload'].get('links',[]) if x['provider']=='MusicBrainz'),'')
+        if not mbid:raise HTTPException(422,'Nejprve potvrďte MusicBrainz ID vydání.')
+        payload=row['payload']
+        old=payload.get('external_cover')
+        if old and old.get('mbid')==mbid:
+            payload['cover']='external'
+        else:
+            image,credit=external(providers.cover,mbid)
+            entry=dict(source='@external-cover',dest='cover.jpg',role='artwork',changes={},generated=True,
+                size=len(image),mtime_ns=0,sha256=sha256(image).hexdigest(),image=b64encode(image).decode('ascii'),
+                mbid=mbid,credit=credit)
+            generated_cover(entry)
+            payload['external_cover']=entry;payload['cover']='external'
+        self.save(row,payload,'draft',row['revision']+1)
+        return self.draft(id)
+
+    def select_embedded(self,id,body):
+        import mutagen
+        from base64 import b64encode
+        from hashlib import sha256
+        from .library import embedded_covers
+        from .management import normalize
+        row=self.check(id,body.revision)
+        audio=next((x for x in row['payload']['files'] if x['path']==body.path and x['role']=='audio' and x['selected']),None)
+        if row['state']!='draft' or not body.confirm or not audio:raise HTTPException(409,'Vyberte zvukový soubor a potvrďte obal.')
+        self.current(row)
+        pic=next(embedded_covers(mutagen.File(safe_path(self.root,body.path,file=True))),None)
+        if not pic:raise HTTPException(404,'Soubor nemá podporovaný vložený obal.')
+        image=pic[0]
+        def record(image):
+            return dict(source='@embedded-cover',dest='cover.jpg',role='artwork',changes={},generated=True,
+                size=len(image),mtime_ns=0,sha256=sha256(image).hexdigest(),image=b64encode(image).decode('ascii'),
+                audio_source=body.path,credit=dict(source=body.path,license='Vložený obal uživatele'))
+        entry=record(image)
+        # Preserve already valid JPEG bytes. Only convert when canonical cover.jpg requires it.
+        try:generated_cover(entry)
+        except (OSError,ValueError):
+            entry=record(normalize(b64encode(image)));generated_cover(entry)
+        data=row['payload'];data['embedded_cover']=entry;data['cover']='embedded_export'
+        self.save(row,data,'draft',row['revision']+1)
+        return self.draft(id)
+
+    def image(self,id,path):
+        """Read only a member of the draft; render a bounded thumbnail in memory."""
+        import io
+        from PIL import Image,ImageOps
+        row=self.draft(id)
+        if path=='@external-cover' and row['payload'].get('external_cover'):
+            return Response(generated_cover(row['payload']['external_cover']),media_type='image/jpeg',headers={'Cache-Control':'no-store'})
+        if path=='@embedded-cover' and row['payload'].get('embedded_cover'):
+            return Response(generated_cover(row['payload']['embedded_cover']),media_type='image/jpeg',headers={'Cache-Control':'no-store'})
+        item=next((x for x in row['payload']['files'] if x['path']==path),None)
+        if not item or item['role'] not in ('artwork','audio'):raise HTTPException(404,'Obrázek není součástí návrhu.')
+        source=safe_path(self.root,path,file=True)
+        if stat_info(source)!={k:item[k] for k in ('size','mtime_ns')}:raise HTTPException(409,'Vstup se změnil.')
+        if item['role']=='audio':
+            if not item.get('technical',{}).get('embedded'):raise HTTPException(404,'Bez vloženého obalu.')
+            import mutagen
+            from .library import embedded_covers
+            pic=next(embedded_covers(mutagen.File(source)),None)
+            if not pic:raise HTTPException(404,'Bez vloženého obalu.')
+            data=io.BytesIO(pic[0])
+        else:
+            if source.suffix.lower()=='.pdf' or item['size']>32*1024*1024:raise HTTPException(422,'Náhled není dostupný.')
+            data=source
+        with Image.open(data,formats=['JPEG','PNG','WEBP','TIFF','BMP']) as image:
+            if image.width*image.height>40_000_000:raise ValueError('Image too large')
+            image=ImageOps.exif_transpose(image)
+            image.thumbnail((360,360))
+            out=io.BytesIO();image.convert('RGB').save(out,'JPEG',quality=84)
+        return Response(out.getvalue(),media_type='image/jpeg',headers={'Cache-Control':'no-store'})
 
     def candidates(self,album,artist,files,links=()):
         rows=self.store.all("""SELECT r.id,r.folder,a.title,a.artist,count(t.id) tracks,
@@ -547,9 +674,10 @@ class Ingest:
                 for f in files:
                     if f['role']=='audio':continue
                     if data['kind']=='singles':warnings.append('Doprovodný soubor Singles nebude importován.');continue
-                    name=PurePosixPath(f['path']).name;ext=Path(name).suffix.lower()
+                    name=f.get('artwork_name') or PurePosixPath(f['path']).name;ext=Path(name).suffix.lower()
                     if f['role']=='artwork':
-                        if cover is None and ext=='.jpg' and Path(name).stem.casefold() in ('cover','folder','front'):
+                        if cover is None and ext in ('.jpg','.jpeg') and (data.get('cover')==f['path'] or
+                                not data.get('cover') and Path(name).stem.casefold() in ('cover','folder','front')):
                             from PIL import Image
                             try:
                                 with Image.open(safe_path(self.root,f['path'],file=True),formats=['JPEG']) as image:
@@ -569,7 +697,20 @@ class Ingest:
                     if not selected.get('sha256'):blockers.append('Doprovodný soubor nebyl ověřen: '+name)
                     planned.append(dict(source=f['path'],dest=dest,size=f['size'],mtime_ns=f['mtime_ns'],
                         sha256=selected.get('sha256',''),changes={},role=f['role']))
+                if data.get('cover')=='external' and data['kind']!='singles':
+                    material=data.get('external_cover')
+                    valid=material and any(x['provider']=='MusicBrainz' and x['external_id']==material.get('mbid') for x in data.get('links',[]))
+                    if not valid:blockers.append('Externí obal neodpovídá potvrzenému vydání.')
+                    else:
+                        generated_cover(material);planned.append(material);cover=material
+                if data.get('cover')=='embedded_export' and data['kind']!='singles':
+                    material=data.get('embedded_cover')
+                    if not material or material.get('audio_source') not in {f['path'] for f in audio}:blockers.append('Vyberte zdroj vloženého obalu.')
+                    else:
+                        generated_cover(material);planned.append(material);cover=material
+                if data.get('cover') not in ('',None,'embedded','external','embedded_export') and not cover:blockers.append('Vybraný hlavní obal není zahrnut.')
                 if not cover and not any(f.get('technical',{}).get('embedded') for f in audio):warnings.append('Chybí hlavní obal.')
+            if len(planned)>MAX_FILES:blockers.append('Příliš mnoho souborů v plánu.')
             if len({canon(r['dest']) for r in planned})!=len(planned):blockers.append('Kolize názvů souborů.')
             if candidates and not materials and not (body.action=='keep_both' and body.allow_duplicate):blockers.append('Existuje možné vydání nebo duplicita. Rozhodněte výslovně.')
             if body.action not in ('add','keep_both','materials'):blockers.append('Tato operace není bezpečnostně uvolněna.')
@@ -577,7 +718,7 @@ class Ingest:
         except (ValueError,OSError) as exc:
             blockers.append(str(exc) if isinstance(exc,ValueError) else 'Zdroj nebo cíl není dostupný.')
         plan=dict(action='materials' if materials else 'add',release_id=body.release_id if materials else '',parent_id=parent_id,decision=body.action,target=target,files=planned,candidates=candidates,
-                  catalog_revision=revision,
+                  catalog_revision=revision,preferred_cover=bool(data.get('cover') and data.get('cover')!='embedded' and not materials and any(r['dest']=='cover.jpg' for r in planned)),
                   links=[] if materials else data.get('links',[]),
                   warnings=list(dict.fromkeys(warnings)),blockers=list(dict.fromkeys(blockers)),
                   excluded=[f['path'] for f in data['files'] if f['path'] not in {r['source'] for r in planned}])
@@ -635,6 +776,7 @@ class Ingest:
         if existing and existing['plan_hash']==body.hash and body.confirm:return existing
         row=self.check(id,body.revision)
         if not body.confirm or not self.online():raise HTTPException(409,'Vyžaduje se potvrzení a dostupný Worker.')
+        if dr_catalog.status(self).get('state')=='running':raise HTTPException(409,'Před importem pozastavte dávku DR.')
         self.current(row)
         saved=self.store.one('SELECT * FROM import_plans WHERE draft_id=? AND revision=?',(id,body.revision))
         if not saved or saved['hash']!=body.hash:raise HTTPException(409,'Neaktuální náhled.')
@@ -659,6 +801,8 @@ class Ingest:
                           (len(plan['target'])+1,plan['target']+'/')):
             raise HTTPException(409,'Cíl je již v katalogu.')
         for row in plan['files']:
+            if row.get('generated'):
+                generated_cover(row);continue
             source=safe_path(self.root,row['source'],file=True)
             if stat_info(source)!={k:row[k] for k in ('size','mtime_ns')} or file_hash(source)!=row['sha256']:
                 raise HTTPException(409,'Vstup se změnil.')
@@ -744,12 +888,80 @@ class Ingest:
                         raise ValueError('Confirmed external identity conflict')
                     c.execute("INSERT OR IGNORE INTO external_links VALUES('release',?,?,?,'manual',?)",
                               (release,link['provider'],link['external_id'],self.clock()))
+            if cover and plan.get('preferred_cover'):
+                c.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',('import-cover:'+release,cover))
+            for material in plan['files']:
+                if material.get('source')=='@external-cover':
+                    c.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',('cover:'+release+':credit',json.dumps(material['credit'])))
             c.execute('INSERT INTO import_receipts VALUES(?,?,?,?)',(job['id'],job['plan_hash'],json.dumps(result),self.clock()))
             c.execute("UPDATE import_jobs SET state='completed',error=NULL,updated=? WHERE id=?",(self.clock(),job['id']))
             c.execute("UPDATE import_drafts SET state='completed',updated=? WHERE id=?",(self.clock(),job['draft_id']))
             c.execute('DELETE FROM import_reservations WHERE job_id=?',(job['id'],))
             c.execute('INSERT INTO import_events SELECT ?,coalesce(max(seq),0)+1,?,? FROM import_events WHERE job_id=?',
                       (job['id'],'completed',self.clock(),job['id']))
+
+    def job_detail(self,id):
+        job=self.store.one('SELECT * FROM import_jobs WHERE id=?',(id,))
+        if not job:raise HTTPException(404,'Úloha neexistuje.')
+        events=self.store.all('SELECT phase,at FROM import_events WHERE job_id=? ORDER BY seq',(id,))
+        saved=self.store.one('SELECT payload FROM import_plans WHERE draft_id=? AND revision=?',(job['draft_id'],job['revision']))
+        if not saved:return dict(job,events=events)
+        plan=json.loads(saved['payload'])
+        value=dict(job,events=events,target=plan['target'],total=len(plan['files']),excluded=len(plan['excluded']))
+        if self.results and job['state']=='staging':
+            try:
+                progress=read_json(self.results/(id+'.progress.json'))
+                if all(progress.get(k)==job[v] for k,v in (('id','id'),('epoch','epoch'),('hash','plan_hash'))):
+                    value['progress']=progress
+            except (OSError,ValueError,TypeError):pass
+        committed=self.store.one('SELECT published,committed FROM import_receipts WHERE job_id=?',(id,))
+        if committed:
+            value['cover_credit']=next((r['credit'] for r in plan['files'] if r.get('generated')),None)
+            receipt=json.loads(committed['published'])
+            value['stage_seconds']=receipt.get('stage_seconds')
+            value['elapsed']=max(0,committed['committed']-events[0]['at']) if events else None
+            value['release_id']=plan['release_id'] if plan['action']=='materials' else None
+            if not value['release_id']:
+                row=self.store.one('SELECT id FROM releases WHERE folder=?',(plan['target'],))
+                value['release_id']=row['id'] if row else None
+            req=self.envelope(job,plan,'cleanup')
+            if self.requests and self.results and (self.requests/(id+'.cleanup.json')).is_file():
+                reply=self.result(req)
+                value['cleanup']=dict(state='pending') if reply is None else dict(state='completed' if reply.get('ok') else 'failed',files=reply.get('files',[]))
+            else:value['cleanup']=dict(state='retained')
+        return value
+
+    def cleanup(self,id,body):
+        job=self.store.one('SELECT * FROM import_jobs WHERE id=?',(id,))
+        if (not job or job['state']!='completed' or job['revision']!=body.revision
+                or job['plan_hash']!=body.hash or not body.confirm):
+            raise HTTPException(409,'Odstranění vyžaduje dokončený import, aktuální potvrzení a Worker.')
+        if self.requests and self.results and (self.requests/(id+'.cleanup.json')).is_file():return self.job_detail(id)
+        if not self.online():raise HTTPException(409,'Worker není dostupný.')
+        receipt=self.store.one('SELECT plan_hash FROM import_receipts WHERE job_id=?',(id,))
+        saved=self.store.one('SELECT payload FROM import_plans WHERE draft_id=? AND revision=?',(job['draft_id'],job['revision']))
+        if not receipt or receipt['plan_hash']!=body.hash or not saved:raise HTTPException(409,'Chybí doklad úspěšné indexace.')
+        plan=json.loads(saved['payload'])
+        # Check that every imported audio file is still indexed and present.
+        for r in plan['files']:
+            if r['role']=='audio' and not self.store.one('SELECT id FROM tracks WHERE path=?',(plan['target']+'/'+r['dest'],)):
+                raise HTTPException(409,'Importované audio již není v katalogu.')
+        self.send(self.envelope(job,plan,'cleanup'))
+        return self.job_detail(id)
+
+    def diagnostics(self):
+        def access(path,mode):
+            return bool(path and path.is_dir() and not path.is_symlink() and os.access(path,mode))
+        beat={}
+        if self.results:
+            try:beat=read_json(self.results/'heartbeat.json')
+            except (OSError,ValueError,TypeError):pass
+        return dict(configured=self.configured,online=self.online(),replacement=False,
+            incoming_readable=access(self.root/'_nove',os.R_OK|os.X_OK),
+            requests_writable=access(self.requests,os.W_OK|os.X_OK),
+            results_readable=access(self.results,os.R_OK|os.X_OK),
+            library_readable=access(self.root,os.R_OK|os.X_OK),
+            worker_permissions=beat.get('permissions',{}))
 
     def tick(self):
         if not self.configured:return
@@ -894,8 +1106,12 @@ def router(ingest):
     @api.post('/dr/{release}/{action}')
     def dr_control(release:str,action:Literal['start','start_missing','pause','resume','cancel']):
         return guarded(dr_catalog.control,ingest,release,action)
+    @api.get('/artists')
+    def artists(q:str=''):
+        query='%'+q[:200]+'%'
+        return [r['artist'] for r in ingest.store.all('SELECT DISTINCT artist FROM albums WHERE sort_text(artist) LIKE sort_text(?) ORDER BY sort_text(artist) LIMIT 30',(query,))]
     @api.get('/status')
-    def status():return dict(configured=ingest.configured,online=ingest.online(),replacement=False)
+    def status():return ingest.diagnostics()
     @api.get('/drafts')
     def drafts():return ingest.list()
     @api.get('/drafts/{id}')
@@ -904,6 +1120,14 @@ def router(ingest):
     def discover():return guarded(ingest.discover)
     @api.patch('/drafts/{id}')
     def edit(id:str,body:Edit):return guarded(ingest.edit,id,body)
+    @api.post('/drafts/{id}/lyrics')
+    def lyrics(id:str,body:LyricsRequest):return JSONResponse(guarded(ingest.lyrics,id,body),headers={'Cache-Control':'no-store'})
+    @api.post('/drafts/{id}/artwork/external')
+    def external_cover(id:str,body:CoverChoice):return guarded(ingest.select_cover,id,body)
+    @api.post('/drafts/{id}/artwork/embedded')
+    def embedded_cover(id:str,body:CoverChoice):return guarded(ingest.select_embedded,id,body)
+    @api.get('/drafts/{id}/artwork')
+    def image(id:str,path:str):return guarded(ingest.image,id,path)
     @api.post('/drafts/{id}/group')
     def split(id:str,body:Group):return guarded(ingest.split,id,body)
     @api.post('/drafts/{id}/merge')
@@ -934,9 +1158,8 @@ def router(ingest):
     def cancel_job(id:str,body:Confirm):return guarded(ingest.cancel_job,id,body)
     @api.post('/jobs/{id}/recovery')
     def recover(id:str,body:Confirm):return guarded(ingest.recover,id,body)
+    @api.post('/jobs/{id}/cleanup')
+    def cleanup(id:str,body:Confirm):return guarded(ingest.cleanup,id,body)
     @api.get('/jobs/{id}')
-    def job(id:str):
-        r=ingest.store.one('SELECT * FROM import_jobs WHERE id=?',(id,))
-        if not r:raise HTTPException(404,'Úloha neexistuje.')
-        return dict(r,events=ingest.store.all('SELECT phase,at FROM import_events WHERE job_id=? ORDER BY seq',(id,)))
+    def job(id:str):return guarded(ingest.job_detail,id)
     return api

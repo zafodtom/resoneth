@@ -21,7 +21,7 @@ import {Icon} from "./Icon";
 import {createPortal} from "react-dom";
 import "./studio.css";
 
-const sections = {find:"Vyhledávání",tools:"Nástroje",dr:"Dynamický rozsah",home:"Přehled",workspace:"Editor knihovny",ingest:"Import alb",artists:"Interpreti",albums:"Alba",releases:"Vydání",tracks:"Skladby",
+const sections = {find:"Vyhledávání",tools:"Nástroje",ingest:"Import alb",dr:"Dynamický rozsah",home:"Přehled",workspace:"Editor knihovny",artists:"Interpreti",albums:"Alba",releases:"Vydání",tracks:"Skladby",
   genres:"Žánry",selection:"Výběr hudby",history:"Historie",playlists:"Playlisty",jobs:"Indexace",devices:"Zařízení",discovery:"Externí zdroje",manage:"Kontrola knihovny",duplicates:"Duplicity",system:"Systém",communication:"Diagnostika komunikace",statistics:"Statistiky poslechu"};
 type Section=keyof typeof sections;
 type SelectionKind="track"|"artist"|"release"|"person"|"genre"|"playlist";
@@ -250,13 +250,13 @@ export default function Studio(props:Props){
     index={error?"Chyba spojení s Core":recent?"Indexace · "+(states[recent.state]||recent.state):"Bez indexace"}
     leave={dest=>{
       if(dest==="tracks")go(initial("tracks"));
-      else if(dest==="ingest")go(initial("ingest"));
+      else if(dest==="ingest")switchArea("tools",initial("ingest"));
       else if(dest==="home")switchArea("overview",initial("home"));
       else switchArea("tools",initial(dest));
     }}/>;
   return <div className={"studio s-shell area-"+props.area}>
     {props.area!=="overview"&&<aside aria-label={library?"Sekce Knihovny":"Sekce Studia"}>{(Object.keys(sections) as Section[]).filter(k=>library?
-      ["artists","albums","releases","tracks","genres","selection"].includes(k):props.area==="system"?["system","devices","discovery","communication"].includes(k):props.area==="tools"?["tools","manage","jobs","duplicates","dr","genres","discovery"].includes(k):props.area==="history"?["history","statistics"].includes(k):props.area==="playlists"?k==="playlists":["workspace","ingest","artists","albums","releases","tracks"].includes(k)).map(k=><React.Fragment key={k}>
+      ["artists","albums","releases","tracks","genres","selection"].includes(k):props.area==="system"?["system","devices","discovery","communication"].includes(k):props.area==="tools"?["tools","ingest","manage","jobs","duplicates","dr","genres","discovery"].includes(k):props.area==="history"?["history","statistics"].includes(k):props.area==="playlists"?k==="playlists":["workspace","artists","albums","releases","tracks"].includes(k)).map(k=><React.Fragment key={k}>
       {k==="artists"&&<small>{library?"Katalog":"Správa katalogu"}</small>}{k==="selection"&&<small>Poslech</small>}{k==="jobs"&&<small>Správa</small>}{k==="tracks"&&library&&<>
         <button aria-pressed={params.compilation==="true"} onClick={()=>go(initial("albums","Kompilace",{compilation:"true"}))}>Kompilace</button>
         </>}
@@ -334,6 +334,7 @@ export default function Studio(props:Props){
           <button key={status} onClick={()=>switchArea("library",initial("tracks",name,{status}))}>{name} · {num(n)}</button>)}</>}
         <button onClick={()=>go(initial("jobs"))}>Aktivní indexace · {jobs.filter(j=>["running","cancelling"].includes(j.state)).length}</button>
       </div><div className="task-grid">{([
+        ["ingest","rows","Import alb","Příprava a bezpečný import nových alb"],
         ["jobs","refresh","Indexace","Stav a průběh načítání souborů"],
         ["manage","check","Kontrola knihovny","Chybějící údaje a číslování"],
         ["duplicates","rows","Duplicity","Soubory se shodným otiskem"],
@@ -345,7 +346,7 @@ export default function Studio(props:Props){
       {section==="dr"&&info&&<section className="panel studio-panel"><h2>Pokrytí DR skladeb</h2>
         <p>{num(info.dr)} / {num(info.tracks)} skladeb s údajem DR</p>
         <button onClick={()=>switchArea("library",initial("tracks","Bez DR",{status:"no_dr"}))}>Zobrazit bez DR ({num(info.tracks-info.dr)})</button></section>}
-      {section==="ingest"&&<ImportWorkspace/>}
+      {section==="ingest"&&<ImportWorkspace openRelease={id=>switchArea("library",initial("tracks",undefined,{release:id}))}/>}
       {section==="communication"&&<Communication key={refresh}/>}
       {section==="discovery"&&<Discovery mode={props.area==="system"?"settings":props.area==="tools"?"batch":"both"}/>}
       {(section==="manage"||section==="duplicates")&&<Management swap={()=>go(initial(section==="manage"?"duplicates":"manage"))} edit={(items,index)=>props.onEdit(items[index].id,"track",undefined,{items,index})} key={section+refresh} duplicates={section==="duplicates"}/>}

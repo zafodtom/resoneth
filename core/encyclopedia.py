@@ -70,8 +70,8 @@ def lookup(kind,mbid):
         raise HTTPException(502,'MusicBrainz nedostupný nebo neplatné ID') from None
 
 
-def local_lyrics(root,path):
-    for suffix in ('.lrc','.txt'):
+def local_lyrics(root,path,sidecars=True):
+    for suffix in ('.lrc','.txt') if sidecars else ():
         try:
             side=media_path(root,str(PurePosixPath(path).with_suffix(suffix)))
             with side.open('rb') as src:

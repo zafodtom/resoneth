@@ -33,7 +33,7 @@ def run():
         assert all(m['type']=='volume' for m in service['volumes'])
     compose('up','--build','-d')
     info=until(lambda:api('health'))
-    assert info['version']=='0.9.0-alpha.13' and info['schema']==7
+    assert info['version']=='0.9.0-alpha.14' and info['schema']==7
     assert b'<html' in urlopen(base+'/',timeout=10).read().lower()
     for name in ('core','import-worker'):
         container=json.loads(subprocess.check_output(['docker','inspect',compose('ps','-q',name).strip()]))[0]

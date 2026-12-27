@@ -118,3 +118,5 @@ E01–E09 have an additive FLAC import candidate and E10 isolated regression evi
 Second checkpoint: E01–E03 further implemented (quick/deep, DR, metadata inference), see [ALPHA14](docs/ALPHA14.md). E04–E06 next; complete A01–A14 after explicit deployment authorization.
 
 - Alpha.14 E04 (série 3, rozpracováno): srovnání vydání/skladeb, párování a výběr základních externích metadat implementovány; rozšířené kredity, ISRC a výběr obalů otevřené.
+
+- Alpha.14 fourth series: E01–E08 development candidate with remaining full CI, live providers, visual and physical A01–A14 acceptance; no deployment. E09 explicitly deferred until approval. Consult [ALPHA14](docs/ALPHA14.md#7-čtvrtá-série--alpha14-development-candidate-e01e08) for limitations.

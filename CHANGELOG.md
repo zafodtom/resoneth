@@ -169,3 +169,5 @@ ST-22–26 experimental scene isolation, hidden clock updates and forced repaint
 - Infer conservative draft metadata from existing tags, explicit folder/track conventions and assigned genre aliases.
 
 - Alpha.14 development / série 3: importní porovnání externích vydání a pozic skladeb, ruční mapování, bezpečný výběr faktických metadat a nezávislé potvrzení identity (MusicBrainz recording ID). E04 částečně; rozšířené kredity a obaly zbývají.
+
+- 0.9.0-alpha.14 development candidate: Tools-first import workspace, autosaved shared metadata, compact tracks, explicit licensed-source cover selection, local/embedded artwork, track credits, transient lyrics lookup, global missing-DR batch, actual file progress, import history and separately confirmed source cleanup. Current candidate not deployed or released.

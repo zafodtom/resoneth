@@ -48,7 +48,7 @@ def read_tags(file, relative):
         "soloist":("TXXX:SOLOIST",),"producer":("TXXX:PRODUCER",),"composer":("TCOM","©wrt"),"lyricist":("TEXT",),"conductor":("TPE3",),
         "originaldate":("TDOR","TORY"),"tracktotal":("totaltracks","TXXX:TRACKTOTAL"),"date":("TDRC","TYER","©day"),"compilation":("TCMP","cpil"),
         "label":("LABEL","TPUB","publisher"),"catalognumber":("CATALOGNUMBER","catalogno","TXXX:CATALOGNUMBER"),"media":("MEDIA","TMED"),
-        "edition":("TXXX:EDITION","TXXX:Edition"),"title":("TIT2","©nam"),"artist":("TPE1","©ART"),"album":("TALB","©alb"),
+        "isrc":("TSRC",),"edition":("TXXX:EDITION","TXXX:Edition"),"title":("TIT2","©nam"),"artist":("TPE1","©ART"),"album":("TALB","©alb"),
         "albumartist":("TPE2","aART"),"genre":("TCON","©gen"),"discnumber":("TPOS","disk"),
         "tracknumber":("TRCK","trkn"),"DYNAMIC RANGE":("TXXX:DYNAMIC RANGE",),
         "ALBUM DYNAMIC RANGE":("TXXX:ALBUM DYNAMIC RANGE",)}

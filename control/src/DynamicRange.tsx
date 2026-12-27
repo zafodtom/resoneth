@@ -37,9 +37,10 @@ export function DynamicRange(){
  {error&&<p role="alert">{error}</p>}
  {list&&!list.online&&<p>Import Worker není dostupný. Uložené výsledky lze prohlížet.</p>}
  {job?.release&&<div className="s-tools"><span role="status">{labels[job.state]} · {job.index}/{job.total} · bez výsledku {job.errors}</span>
- <button onClick={()=>open(job.release!)}>Zobrazit měření</button>
+ {job.release!=='all'&&<button onClick={()=>open(job.release!)}>Zobrazit měření</button>}{job.release==='all'&&<strong>Celá knihovna</strong>}
  {active&&<><button disabled={busy} onClick={()=>void run(job.state==="paused"?"resume":"pause",job.release!)}>{job.state==="paused"?"Pokračovat":"Pozastavit po skladbě"}</button>
  <button disabled={busy} onClick={()=>void run("cancel",job.release!)}>Zrušit měření</button></>}</div>}
+ <button disabled={!list?.online||busy||active} onClick={()=>void run("start_missing","all")}>Změřit chybějící DR v celé knihovně</button>
  <div className="s-tools"><input type="search" aria-label="Hledat vydání pro DR" placeholder="Album nebo interpret" value={query} onChange={e=>{search(e.target.value);page(0);}}/>
  <button disabled={!offset} onClick={()=>page(offset-30)}>Předchozí</button>
  <button disabled={!list?.more} onClick={()=>page(offset+30)}>Další</button></div>

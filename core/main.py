@@ -21,7 +21,7 @@ from .transfer import handoff
 from .studio import studio_router, full_scan
 from protocol.messages import media_path, MAX_QUEUE, VERSION
 
-APP_VERSION="0.9.0-alpha.13"
+APP_VERSION="0.9.0-alpha.14"
 def studio_selection(store,body):
     """Expand a Studio shortcut using one read snapshot, retaining playlist duplicates."""
     play_list = body.scope=='playlist' and body.operation=='replace' and body.start
@@ -253,6 +253,13 @@ def create_app(db_path=None,music_root=None,web_root=None):
         saved=store.one("SELECT value FROM settings JOIN catalog ON key='cover:'||release_id WHERE track_id=?",(id,))
         if saved:
             return Response(saved['value'],media_type='image/jpeg',headers={'Cache-Control':'private, no-cache'})
+        preferred=store.one("""SELECT s.value,r.folder FROM catalog c JOIN releases r ON r.id=c.release_id
+            JOIN settings s ON s.key='import-cover:'||r.id WHERE c.track_id=?""",(id,))
+        if preferred and preferred['value']==preferred['folder']+'/cover.jpg':
+            try:
+                path=media_path(music,preferred['value'])
+                if path.is_file():return FileResponse(path,headers={'Cache-Control':'private, no-cache'})
+            except (OSError,ValueError):pass
         original_id=id
         chosen=store.one("SELECT i.track_id FROM catalog c JOIN illustrations i USING(release_id) WHERE c.track_id=?",(id,))
         if chosen:

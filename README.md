@@ -19,11 +19,11 @@ Previous version 0.5.0 · [Sokar Touch and optional Ambient](docs/SOKAR_TOUCH.md
 
 Stable baseline 0.6.0 · [Windows Player](docs/WINDOWS.md) — Windows x64. Functional acceptance completed; see [acceptance and deferred tests](docs/ACCEPTANCE_0.6.md).
 
-Vývoj / Development · [alpha.14 approved scope and current development](docs/ALPHA14.md) · alpha.13 baseline; previous [alpha.12](docs/ALPHA12.md) Checks 52029672584 PASS · [Roadmap](ROADMAP.md)
+Vývoj / Development · [alpha.14 approved scope and current development](docs/ALPHA14.md) · alpha.14 development candidate; previous [alpha.12](docs/ALPHA12.md) Checks 52029672584 PASS · [Roadmap](ROADMAP.md)
 
 Před prvním otevřením v6 vytvořte úplnou zálohu dat Core a ověřte obnovu do nového adresáře. Po migraci proveďte úplnou indexaci. / Take and verify an independent snapshot before upgrading. Keep media read-only and rescan all tags once after migration.
 
 
-### Optional import candidate (alpha.13)
+### Optional import candidate (alpha.14)
 
-Default Compose remains read-only. The opt-in Import Worker is for **isolated synthetic testing only** until AC13 safety gates are met. Do not mount the production music share with this profile. See [current implementation, restrictions and test procedure](docs/ALPHA13.md#implementation-candidate--e01e10). Core is the only SQLite writer; worker never receives provider credentials. New FLAC albums only; existing releases are never replaced.
+Default Compose remains read-only. The opt-in Import Worker is for **isolated synthetic testing only** until AC13 safety gates are met. Do not mount the production music share with this profile. See [current implementation, restrictions and test procedure](docs/ALPHA14.md). Core is the only SQLite writer; worker never receives provider credentials. New FLAC albums only; existing releases are never replaced.

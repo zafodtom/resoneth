@@ -5,22 +5,22 @@ import time
 import subprocess
 from pathlib import Path
 from core.ingest_shared import (safe_path,directory,relparts,reserved_path,stat_info,file_hash,
-    classify,signature,uuid_text,read_json,atomic_json,rename_noreplace,fsync_dir,canonical,MAX_FILES,canon)
+    classify,signature,uuid_text,read_json,atomic_json,rename_noreplace,fsync_dir,canonical,MAX_FILES,canon,generated_cover)
 from .analysis import analyze,read_dr_report,streaminfo,inspect_flac
 from core.identity import fingerprint
 from core.dr import METHOD
 
-def checked_source(root,row):
+def checked_source(root,row,verify_hash=True):
     if relparts(row['source'])[0]!='_nove' or len(relparts(row['source']))<2:
         raise ValueError('Source outside incoming')
     path=safe_path(root,row['source'],file=True)
     if stat_info(path)!={k:row[k] for k in ('size','mtime_ns')} or (
-            'sha256' in row and file_hash(path)!=row['sha256']):
+            verify_hash and 'sha256' in row and file_hash(path)!=row['sha256']):
         raise ValueError('Source changed')
     return path
 
 TAG_FIELDS=frozenset(('albumartist','artist','album','title','date','originaldate','tracknumber',
-    'tracktotal','discnumber','disctotal','genre','label','catalognumber','edition','DYNAMIC RANGE','ALBUM DYNAMIC RANGE'))
+    'tracktotal','discnumber','disctotal','genre','label','catalognumber','edition','composer','lyricist','conductor','orchestra','soloist','producer','isrc','DYNAMIC RANGE','ALBUM DYNAMIC RANGE'))
 
 def write_tags(path,changes):
     if not changes:return
@@ -62,10 +62,13 @@ def validate_plan(plan):
         relparts(row['source']);relparts(row['dest'])
         if reserved_path(row['dest']) or canon(row['dest']) in seen:raise ValueError('Destination collision')
         seen.add(canon(row['dest']))
+        if row.get('generated'):
+            if plan['action']!='add':raise ValueError('Generated cover only for new album')
+            generated_cover(row);continue
         kind=classify(row['source'])
         if kind=='unknown' or kind!=row.get('role') or classify(row['dest'])!=kind:
             raise ValueError('Invalid media role')
-        if Path(row['source']).suffix.lower()!=Path(row['dest']).suffix.lower():
+        if Path(row['source']).suffix.lower()!=Path(row['dest']).suffix.lower() and not (kind=='artwork' and Path(row['source']).suffix.lower()=='.jpeg' and row['dest']=='cover.jpg'):
             raise ValueError('Unexpected extension')
         if plan['action']=='materials' and (kind!='artwork' or '/' in row['dest'] or row.get('changes')):
             raise ValueError('Artwork only')
@@ -132,16 +135,20 @@ def stage(root,req,journal):
     directory(root,relative)
     result=[]
     started=time.monotonic()
-    for row in plan['files']:
+    for index,row in enumerate(plan['files']):
         timings={}
         step=time.monotonic()
-        source=checked_source(root,row)
+        source=None if row.get('generated') else checked_source(root,row,verify_hash=False)
         where=relative+'/'+row['dest']
         directory(root,'/'.join(relparts(where)[:-1]))
         dest=safe_path(root,where,missing=True)
-        copy_exclusive(source,dest)
+        if row.get('generated'):
+            with dest.open('xb') as f:
+                f.write(generated_cover(row));f.flush();os.fsync(f.fileno())
+            fsync_dir(dest.parent)
+        else:copy_exclusive(source,dest)
         copied_hash=file_hash(dest)
-        if copied_hash!=row['sha256'] or stat_info(source)!={k:row[k] for k in ('size','mtime_ns')}:
+        if copied_hash!=row['sha256'] or source is not None and stat_info(source)!={k:row[k] for k in ('size','mtime_ns')}:
             raise ValueError('Copy verification failed')
         timings['copy_verify_seconds']=round(time.monotonic()-step,3)
         if classify(row['source'])=='audio':
@@ -167,6 +174,7 @@ def stage(root,req,journal):
             timings['audio_verify_seconds']=round(time.monotonic()-step,3)
         else:after=dict(sha256=copied_hash,integrity='not_audio')
         result.append(dict(dest=row['dest'],sha256=after['sha256'],analysis=after,timings=timings))
+        atomic_json(journal.with_name(job+'.progress.json'),dict(id=job,epoch=req['epoch'],hash=req['hash'],phase='staging',done=index+1,total=len(plan['files']),file=row['dest']))
     if not matching_tree(root,relative,result):raise ValueError('Staging tree mismatch')
     atomic_json(journal,dict(id=job,epoch=req['epoch'],hash=req['hash'],phase='verified',files=result,directory_id=directory_id(staging),stage_seconds=round(time.monotonic()-started,3)))
     return dict(files=result)
@@ -188,7 +196,8 @@ def publish(root,req,journal):
         if target.exists() or not source.exists() or not matching_tree(root,relative,files):
             raise ValueError('Target conflict or staging mismatch')
         # Revalidate original sources, even after the user confirmed.
-        for row in plan['files']:checked_source(root,row)
+        for row in plan['files']:
+            if not row.get('generated'):checked_source(root,row)
         if plan['action']=='materials':
             if directory_id(target.parent)!=plan['parent_id']:raise ValueError('Album directory changed')
         else:directory(root,relparts(plan['target'])[0])
@@ -221,11 +230,52 @@ def rollback(root,req,journal):
     atomic_json(journal,dict(old,phase='rolled_back'))
     return dict(files=files)
 
+def cleanup(root,req,journal):
+    """Separate, explicitly authorized cleanup. No recursive deletion, no catalog writes."""
+    import stat,hashlib
+    plan=req['plan'];validate_plan(plan)
+    old=read_json(journal)
+    if old.get('phase')!='published' or any(old.get(k)!=req[k] for k in ('id','hash','epoch')):
+        raise ValueError('Missing published journal')
+    target=safe_path(root,plan['target'])
+    if directory_id(target)!=old.get('directory_id') or not matching_tree(root,plan['target'],old['files']):
+        raise ValueError('Published copy changed')
+    if {r['dest'] for r in old['files']}!={r['dest'] for r in plan['files']}:
+        raise ValueError('Receipt mismatch')
+    # Revalidate each original from an opened directory and file descriptor.
+    # Never traverse an alias, delete a folder, or remove an unplanned file.
+    outcome=[]
+    for row in plan['files']:
+        if row.get('generated'):continue
+        name=row['source'];parts=relparts(name)
+        if parts[0]!='_nove' or len(parts)<3:raise ValueError('Not incoming')
+        try:
+            src=safe_path(root,name,file=True)
+            directory=os.open(src.parent,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+            try:
+                fd=os.open(src.name,os.O_RDONLY|os.O_NOFOLLOW,dir_fd=directory)
+                with os.fdopen(fd,'rb') as f:
+                    before=os.fstat(f.fileno())
+                    if not stat.S_ISREG(before.st_mode) or before.st_nlink!=1 or before.st_size!=row['size'] or before.st_mtime_ns!=row['mtime_ns']:
+                        raise ValueError('Changed original')
+                    if hashlib.file_digest(f,'sha256').hexdigest()!=row['sha256']:raise ValueError('Changed original')
+                    after=os.fstat(f.fileno())
+                    linked=os.stat(src.name,dir_fd=directory,follow_symlinks=False)
+                    key=lambda st:(st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns,st.st_nlink)
+                    if key(before)!=key(after) or key(after)!=key(linked):raise ValueError('Changed original')
+                    os.unlink(src.name,dir_fd=directory)
+                    os.fsync(directory)
+                outcome.append(dict(source=name,state='removed'))
+            finally:os.close(directory)
+        except FileNotFoundError:outcome.append(dict(source=name,state='absent'))
+        except (ValueError,OSError):outcome.append(dict(source=name,state='retained'))
+    return dict(files=outcome)
+
 def handle(root,requests,results,path):
     req=read_json(path)
     job=uuid_text(req['id']);uuid_text(req['epoch'])
     action=req['action']
-    if req.get('version')!=1 or action not in ('catalog_dr','analyze','stage','publish','rollback') or path.name!=job+'.'+action+'.json':
+    if req.get('version')!=1 or action not in ('catalog_dr','analyze','stage','publish','rollback','cleanup') or path.name!=job+'.'+action+'.json':
         raise ValueError('Invalid IPC envelope')
     dest=results/path.name
     if dest.exists():return
@@ -253,6 +303,7 @@ def handle(root,requests,results,path):
                 else:raise ValueError('Uncertain staging; inspection required')
             else:value=stage(root,req,journal)
         elif action=='publish':value=publish(root,req,journal)
+        elif action=='cleanup':value=cleanup(root,req,journal)
         else:value=rollback(root,req,journal)
         envelope=dict(ok=True,**value)
     except Exception as exc:
@@ -260,8 +311,16 @@ def handle(root,requests,results,path):
         envelope=dict(ok=False,error=type(exc).__name__)
     atomic_json(dest,dict(envelope,id=job,epoch=req['epoch'],hash=req['hash'],action=action,version=1))
 
+def heartbeat_state(root,requests,results):
+    return dict(version=1,at=time.time(),permissions={
+        'library_writable':os.access(root,os.W_OK|os.X_OK),
+        'incoming_readable':os.access(root/'_nove',os.R_OK|os.X_OK),
+        'incoming_writable':os.access(root/'_nove',os.W_OK|os.X_OK),
+        'requests_readable':os.access(requests,os.R_OK|os.X_OK),
+        'results_writable':os.access(results,os.W_OK|os.X_OK)})
+
 def run_once(root,requests,results):
-    atomic_json(results/'heartbeat.json',dict(version=1,at=time.time()))
+    atomic_json(results/'heartbeat.json',heartbeat_state(root,requests,results))
     for path in sorted(requests.glob('*.json')):
         try:
             if not (results/path.name).exists():handle(root,requests,results,path)
@@ -282,7 +341,7 @@ def main():
         def heartbeat():
             while True:
                 time.sleep(8)
-                try:atomic_json(results/'heartbeat.json',dict(version=1,at=time.time()))
+                try:atomic_json(results/'heartbeat.json',heartbeat_state(root,requests,results))
                 except OSError:continue
         threading.Thread(target=heartbeat,daemon=True).start()
         while True:

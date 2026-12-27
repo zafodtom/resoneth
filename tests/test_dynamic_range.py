@@ -134,6 +134,30 @@ class TestRange(unittest.TestCase):
             self.assertIsNone(dr_catalog.results(engine,rid)['album']['value'])
 
     @unittest.skipUnless(shutil.which('ffmpeg'),'ffmpeg unavailable')
+    def test_global_missing_dr_batch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);music=root/'music';folder=music/'Artist'/'Release';folder.mkdir(parents=True)
+            req=root/'requests';res=root/'results';req.mkdir();res.mkdir()
+            path=folder/'1.flac'
+            subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','sine=frequency=997:sample_rate=8000:duration=1','-c:a','flac',str(path)],check=True)
+            before=file_hash(path)
+            app=create_app(root/'db',music);engine=app.state.ingest;engine.requests=req;engine.results=res
+            def fixture(f,rel):
+                return dict(title='Track',artist='Artist',album='Release',album_artist='Artist',genre='Test',
+                    track=1,disc=1,duration=1,sample_rate=8000,bits=16,channels=1,codec='FLAC',dr='',album_dr='')
+            engine.store.execute("INSERT INTO jobs(id,state,started) VALUES('fixture','running',1)")
+            scan(engine.store,music,'fixture',read=fixture)
+            run_once(music,req,res)
+            self.assertEqual(dr_catalog.control(engine,'all','start_missing')['total'],1)
+            engine.tick();dr_catalog.control(engine,'all','pause');run_once(music,req,res)
+            engine=Ingest(engine.store,music,req,res);engine.tick()
+            self.assertEqual(dr_catalog.status(engine)['state'],'paused')
+            dr_catalog.control(engine,'all','resume');engine.tick();engine.tick()
+            self.assertEqual(dr_catalog.status(engine)['state'],'completed')
+            self.assertEqual(dr_catalog.control(engine,'all','start_missing')['total'],0)
+            self.assertEqual(file_hash(path),before)
+
+    @unittest.skipUnless(shutil.which('ffmpeg'),'ffmpeg unavailable')
     def test_compare_tagged_copy_against_original(self):
         try:
             from mutagen.flac import FLAC
