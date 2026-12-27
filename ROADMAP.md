@@ -1,9 +1,9 @@
 # Current approved roadmap
 
-**Aktuální rozsah / Current scope** · [0.9.0-alpha.12 · E00–E06](docs/ALPHA12.md) · dev only; implementation candidate; CI and acceptance pending. Earlier conflicting targets are historical.
+**Aktuální rozsah / Current scope** · [0.9.0-alpha.12 · E00–E06](docs/ALPHA12.md) · dev only; maintenance candidate; HTTPS accepted, final maintenance CI and remaining GUI acceptance pending. Earlier conflicting targets are historical.
 
 
-**dev · 0.9.0-alpha.11** · SQLite v6, identity a role, multidisk, encyklopedie, Studio, kontrola, historie, vyhledávání a Player. Po FIX-06/07/22/79 zbývají částečné FIX-14/18/20/42. Další krok je [praktická akceptace](docs/ACCEPTANCE_0.7-0.9.md) na kopii knihovny. / Development candidate, owner validation pending.
+**Historical alpha.11 baseline** · SQLite v6, identity a role, multidisk, encyklopedie, Studio, kontrola, historie, vyhledávání a Player. Po FIX-06/07/22/79 zbývají částečné FIX-14/18/20/42. Další krok je [praktická akceptace](docs/ACCEPTANCE_0.7-0.9.md) na kopii knihovny. / Development candidate, owner validation pending.
 
 **Historical · 0.9.0-alpha.9** · [approved scope](docs/PLAN_0.7-0.9.md) · [implementation, CI, open limitations and practical checks](docs/ACCEPTANCE_0.7-0.9.md). Trimenor integrated. Stable baseline on main remains 0.6.0. No merge or deployment. Studio nyní porovnává konkrétní vydání, eviduje odmítnutí a umí prověřit automatické vazby. Parallel provider search, per-provider retry batches and scoped enrichment implemented. Shared transport scheduling, optional source controls, artist discography previews and per-field coverage are implemented. [Provider setup](docs/EXTERNAL_SERVICES.md). Practical communication acceptance closed with reservations; remaining release checks stay open. Keep [previous Windows gaps](docs/ACCEPTANCE_0.6.md) open.
 
@@ -58,7 +58,7 @@ Deferred UI-010: group queue save-as-playlist and clear buttons at right of queu
 
 ### Osiris LCD · dev
 [Implementace LCD](docs/OSIRIS_LCD.md) připravena k ověření na Osirisu. Tlačítko zůstává samostatným krokem.
-Display implementation candidate; CI and acceptance pending on-device acceptance. GPIO remains separate.
+Display maintenance candidate; HTTPS accepted, final maintenance CI and remaining GUI acceptance pending on-device acceptance. GPIO remains separate.
 
 ### Osiris OS-08B · dev
 [Volitelné GPIO Play/Pause](docs/OSIRIS_GPIO.md) a ochrana přesunu fronty připraveny pro následnou akceptaci. Dlouhý stisk pro random/replace odložen. Nejprve kompatibilní Core, následně opt-in Agent pouze na vybraném zařízení. LCD beze změny. / GPIO and transfer fencing implementation; on-device acceptance and deployment pending.
