@@ -31,7 +31,7 @@ def smoke(root):
              RESONETH_IMPORT_UID='19013',RESONETH_IMPORT_GID=str(gid),RESONETH_UID=str(os.getuid()),RESONETH_GID=str(gid))
     def compose(*args):
         return subprocess.check_output(['docker','compose','--env-file','/dev/null','-p','ingest-fixture',
-            '-f','compose.yaml','-f','compose.import.yaml','--profile','import',*args],env=env,text=True)
+            '-f','compose.yaml',*args],env=env,text=True)
     services=json.loads(compose('config','--format','json'))['services']
     worker=services['import-worker']
     assert worker['network_mode']=='none' and worker['read_only'] and not worker.get('ports')
@@ -41,6 +41,13 @@ def smoke(root):
     assert mounts['/import-requests']['read_only']
     assert next(v for v in services['core']['volumes'] if v['target']=='/music')['read_only']
     for v in mounts.values():assert Path(v['source']).resolve().parent==root
+    assert set(services)=={'core','import-worker'}
+    assert not worker.get('profiles')
+    compose('up','-d','--build')
+    try:
+        assert set(compose('ps','--services','--status','running').split())=={'core','import-worker'}
+    finally:
+        compose('down')
     compose('build','import-worker')
     def step():
         compose('run','--rm','--no-deps','-T','import-worker','python','-c',
