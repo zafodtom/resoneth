@@ -186,7 +186,7 @@ def router(store,music,manager=None):
         from .providers import wikidata_candidates
         row=store.one('SELECT artist,album,album_artist,title FROM tracks WHERE id=?',(track.removeprefix('credit-'),))
         name=(row['album_artist'] if track.startswith('credit-') else row['artist']) if kind=='artist' else row['album']
-        return JSONResponse(external(wikidata_candidates,q.strip()[:200] or (row['title'] if kind=='track' else name)),headers={'Cache-Control':'no-store'})
+        return JSONResponse(external(wikidata_candidates,q.strip()[:200] or (row['title'] if kind=='track' else name),kind),headers={'Cache-Control':'no-store'})
 
     @api.post('/{track}/{kind}/wikidata-confirm/{qid}')
     def confirm_wikidata(track:str,kind:Literal['artist','album'],qid:str):

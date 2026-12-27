@@ -340,8 +340,8 @@ def search(store,q,offset,limit,artist=None,album=None,genre=None,edition_track=
             conditions.append(f"t.{col}=?"); args.append(value)
     where=" WHERE "+" AND ".join(conditions) if conditions else ""
     total=store.one("SELECT count(*) AS n FROM "+source+where,args)["n"]
-    items=store.all("SELECT t.*,COALESCE(p.value,0) AS preference FROM "+source+
-        " LEFT JOIN preferences p ON p.track_id=t.id"+where+
+    items=store.all("SELECT t.*,COALESCE(p.value,0) AS preference,x.year,x.edition FROM "+source+
+        " LEFT JOIN preferences p ON p.track_id=t.id LEFT JOIN catalog x ON x.track_id=t.id"+where+
         " ORDER BY t.album_artist COLLATE NOCASE,t.album COLLATE NOCASE,t.disc,t.track,t.path LIMIT ? OFFSET ?",[*args,limit,offset])
     from .dr import apply_catalog_display
     with store.connect() as c:apply_catalog_display(c,items)

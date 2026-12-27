@@ -4,8 +4,8 @@ import {Icon} from "./Icon";
 import {usePolling,type Action} from "./ui";
 
 function State({player}:{player:Player}){
-  const icon=!player.online?"offline":player.state==="play"?"play":player.state==="pause"?"pause":"stop";
-  const label={offline:"Offline",play:"Hraje",pause:"Pauza",stop:"Zastaveno"}[icon];
+  const icon=!player.online||player.mpd&&player.mpd!=="ok"?"offline":player.state==="play"?"play":player.state==="pause"?"pause":"stop";
+  const label=player.online&&player.mpd&&player.mpd!=="ok"?"Ovládání nedostupné":{offline:"Offline",play:"Hraje",pause:"Pauza",stop:"Zastaveno"}[icon];
   return <span className={"player-state "+icon} title={label} role="img" aria-label={label}><Icon name={icon}/></span>;
 }
 

@@ -260,3 +260,6 @@ Owner-approved S01–S09 consolidated in [ALPHA13.md](docs/ALPHA13.md). Supersed
 R01–R08 [approved](docs/ALPHA14.md). Prioritize removing unnecessary work rather than optimizing it. Keep Core and Players RO, dedicated Worker RW and additive import only. Verify byte identity and frame preservation rather than redetecting DR during tag editing; deep integrity is separate from the future ordinary import path. No default CPU quota. Reference DR v2 preserved, missing tags and optional measurement still pending.
 
 Alpha.14 fourth series: keep Core/Worker and schema v7; no new services or privileges. Use a generated manifest member for explicitly chosen embedded/CAA JPEG, skip it in original cleanup. No automatic cleanup or replacement; separate positive confirmation after indexation. Keyset iteration for library-wide missing DR avoids a persistent huge track snapshot. Pause active DR batch before import publication. Physical DSM safety proof remains mandatory.
+
+## Alpha.15 — Player acceptance corrections
+Selected Player header uses the same observed transport state as Player. A transfer to a nonempty destination requires confirmation; existing revision guards remain. Wikidata results use the same type check as preview, without automatic identity confirmation. / Potvrzení nahrazení fronty cíle; typ položky neprokazuje identitu.

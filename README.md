@@ -1,6 +1,6 @@
 # Resoneth — Open High Fidelity
 
-**Aktuální rozsah / Current scope** · [0.9.0-alpha.14 · R01–R08](docs/ALPHA14.md) · approved development; initial performance refinement; physical acceptance open.
+**Aktuální rozsah / Current scope** · [0.9.0-alpha.15 · Player acceptance fixes](docs/ALPHA15.md) · dev candidate; alpha.14 R01–R08 retained; CI and physical acceptance open.
 
 
 Personal-first, local-first high-fidelity music system. Architecture approved 2026-12-19; Audio Foundation manual baseline verified; installer re-run verified on reference player. No dependency on Volumio. Public source is a convenience, not a commitment to support third parties.

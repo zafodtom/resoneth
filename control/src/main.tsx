@@ -34,6 +34,10 @@ function App(){
   useEffect(()=>{if(slug)localStorage.setItem("resoneth.player.slug",slug);},[slug]);
   const {value:players,error:connectionError}=usePolling(useCallback(()=>api<Player[]>("/players"),[]),3000,[]);
   const selected=players.find(p=>p.slug===slug)||(!slug?players[0]:undefined);
+  const [playbackStatus,setPlaybackStatus]=useState<{id:string;status:Pick<Player,"online"|"state"|"mpd">}>();
+  const onStatus=useCallback((id:string,status:Pick<Player,"online"|"state"|"mpd">)=>setPlaybackStatus(old=>old?.id===id&&old.status.online===status.online&&old.status.state===status.state&&old.status.mpd===status.mpd?old:{id,status}),[]);
+  const headerPlayers=view==="player"&&selected&&playbackStatus?.id===selected.id?players.map(p=>p.id===selected.id?{...p,...playbackStatus.status}:p):players;
+  const headerSelected=headerPlayers.find(p=>p.id===selected?.id);
   useEffect(()=>{if(selected&&!slug){setSlug(selected.slug);history.replaceState(null,"","?player="+encodeURIComponent(selected.slug));}},[selected?.slug,slug]);
   useEffect(()=>{api<{enabled:boolean}>("/analytics").then(s=>localStorage.setItem("resoneth.analytics",s.enabled?"1":"0")).catch(()=>localStorage.removeItem("resoneth.analytics"));},[]);
   const titlePlayer=selected?.id;
@@ -91,7 +95,7 @@ function App(){
 })}
 <button ref={lens} className="global-find" title="Hledat všude (Ctrl+K)" aria-label="Globální vyhledávání" onClick={()=>{requestFind(n=>n+1);if(!library)move("/library");}}><Icon name="search"/></button>
 </nav>
-{(library||view==="player"||view==="overview"||view==="playlists")&&<Target players={players} selected={selected} change={target} error={connectionError}/>}
+{(library||view==="player"||view==="overview"||view==="playlists")&&<Target players={headerPlayers} selected={headerSelected} change={target} error={connectionError}/>}
 </header>
   <main className={view!=="player"?"studio-main":"playback-main"}>{connectionError&&<div role="alert" className="alert">Core je nedostupný. {connectionError}
 </div>}{notice&&(!noticePlayer||noticePlayer===selected?.id)&&<div role="alert" className="alert">
@@ -112,7 +116,7 @@ function App(){
       edit({track,kind,row});
     }
     move("/studio");
-  })} key={selected.id} player={selected} players={players} run={run} busy={busy} onTransferred={(target,warning)=>{setSlug(target.slug);history.replaceState(null,"",location.pathname+"?player="+encodeURIComponent(target.slug));if(warning){setNoticePlayer(target.id);setNotice(warning);}}}/>:<section className="empty">
+  })} key={selected.id} player={selected} players={players} onStatus={onStatus} run={run} busy={busy} onTransferred={(target,warning)=>{setSlug(target.slug);history.replaceState(null,"",location.pathname+"?player="+encodeURIComponent(target.slug));if(warning){setNoticePlayer(target.id);setNotice(warning);}}}/>:<section className="empty">
 <h1>Žádný přehrávač</h1>
 <p>Nejprve připojte Player Agent pomocí párovacího kódu v části Systém → Zařízení.</p>
 <a className="primary" href="/system" onClick={e=>navigate(e,"/system")}>Otevřít Systém</a>

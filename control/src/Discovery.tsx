@@ -1,6 +1,7 @@
 import {confirmAction} from "./confirm";
 import {useEffect,useState} from "react";
 import {api} from "./api";
+import {countLabel,displayError,providerText} from "./providerText";
 import {Article} from "./Article";
 
 type Job={scope?:string;recheck?:boolean;flagged_total?:number;flagged?:{artist:string;title:string;id:string;track:string}[];planned?:number;retry_at?:number;attempts?:number;unmatched?:number;enrich?:boolean;automatic?:boolean;state:string;active:boolean;linked:number;review:number;skipped:number;error?:string;
@@ -29,7 +30,7 @@ export function ProviderCandidates({release,onConfirmed,subject,request=0,artist
     expire(0);setBusy(true);setError("");setSources([]);
     try{const result=await api<{sources:SourceResult[]}>("/discovery/candidates/"+encodeURIComponent(release)+"/"+kind+(subject?"?"+new URLSearchParams({missing_only:"true",artist,q:query,provider}):""));
       setSources(result.sources);expire(Date.now()+300000);}
-    catch(e){setError(String(e));}finally{setBusy(false);}
+    catch(e){setError(displayError(e));}finally{setBusy(false);}
   }
   type Candidate=SourceResult["candidates"][number];
   const rank:Record<string,number>={strong:4,review:3,insufficient:2,weak:1,conflict:0};
@@ -53,7 +54,7 @@ export function ProviderCandidates({release,onConfirmed,subject,request=0,artist
         setSources(sources.map(x=>x!==s?x:{...s,candidates:s.candidates.filter(hit=>hit!==c)}));
         onConfirmed();
       }else{setSources(sources.map(x=>x===s?{...x,state:"linked"}:x));setError(s.provider+" · ID "+id+" potvrzeno.");onConfirmed();}
-    }catch(e){setError(String(e));}finally{setBusy(false);}
+    }catch(e){setError(displayError(e));}finally{setBusy(false);}
   }
   if(subject)return <fieldset disabled={pending} className="source-list">
     {busy&&<p role="status">{provider} · hledám…</p>}
@@ -63,13 +64,13 @@ export function ProviderCandidates({release,onConfirmed,subject,request=0,artist
       const hits=ranked.filter(x=>x.s===s);
       const ambiguous=hits.filter(x=>x.c.confidence==="strong").length>1;
       return <details key={s.provider} >
-        <summary>{s.provider} · {s.state==="linked"?"Propojeno":hits.length?hits.length+" návrhů":s.state==="review"||s.state==="missing"?"Bez shody":providerStates[s.state]||"Nedostupné"}</summary>
+        <summary>{s.provider} · {s.state==="linked"?"Propojeno":hits.length?countLabel(hits.length,"návrh","návrhy","návrhů"):s.state==="review"||s.state==="missing"?"Bez shody":providerStates[s.state]||"Nedostupné"}</summary>
         {ambiguous&&<p>Více silných shod u tohoto zdroje. Vyberte odpovídající záznam.</p>}
         {hits.map(({c},i)=>{
           const id=c.external_id||c.mbid;
           return <details className="candidate" key={id||i} open={i===0&&c.confidence!=="conflict"&&c.confidence!=="weak"}>
             <summary>{[c.credit,c.name,c.year].filter(Boolean).join(" · ")} {c.score!=null&&" · "+c.score+" %"}</summary>
-            <small>{[c.detail,c.catalog_number,c.release_type,id&&"ID "+id].filter(Boolean).join(" · ")} {c.coverage!=null&&" · Pokrytí "+c.coverage+" %"}</small>
+            <small>{[c.detail,c.catalog_number,c.release_type].map(providerText).concat(id?"ID "+id:"").filter(Boolean).join(" · ")} {c.coverage!=null&&" · Pokrytí "+c.coverage+" %"}</small>
             {s.provider==="Discogs"&&<a href={"https://www.discogs.com/"+(kind==="album"?"master":kind)+"/"+encodeURIComponent(id||"")} target="_blank" rel="noreferrer">Data provided by Discogs</a>}
             {!!c.conflicts?.length&&<p className="warning">Rozdíly · {c.conflicts.join(", ")}</p>}
             {c.tracks&&<ol>{c.tracks.map((t,j)=><li key={j}>{t}</li>)}</ol>}
@@ -89,7 +90,7 @@ export function ProviderCandidates({release,onConfirmed,subject,request=0,artist
       <option value="release">Vydání</option><option value="album">Album</option><option value="artist">Interpret</option>
     </select>
     <button disabled={busy} onClick={()=>void search()}>{busy?"Vyhledávám…":"Vyhledat u poskytovatelů"}</button>
-    <button disabled={busy} onClick={async()=>{setBusy(true);setError("");try{const result=await api<{sources:Omit<SourceResult,"candidates">[]}>("/discovery/verify-links/"+encodeURIComponent(release)+"/"+kind,"POST");setSources(result.sources.map(s=>({...s,candidates:[]})));if(!result.sources.length)setError("Žádné aktivní alternativní propojení.");}catch(e){setError(String(e));}finally{setBusy(false);}}}>Ověřit uložená ID</button>
+    <button disabled={busy} onClick={async()=>{setBusy(true);setError("");try{const result=await api<{sources:Omit<SourceResult,"candidates">[]}>("/discovery/verify-links/"+encodeURIComponent(release)+"/"+kind,"POST");setSources(result.sources.map(s=>({...s,candidates:[]})));if(!result.sources.length)setError("Žádné aktivní alternativní propojení.");}catch(e){setError(displayError(e));}finally{setBusy(false);}}}>Ověřit uložená ID</button>
     <p className="muted">Výsledky jsou dočasné. Potvrzení MusicBrainz je dostupné níže. Ostatní zdroje ukládají pouze potvrzené ID.</p>
     {error&&<p role="alert">{error}</p>}
     {sources.map(s=><div key={s.provider}><strong>{s.provider}</strong> · {({linked:"Propojeno",review:"K revizi",missing:"Bez shody",waiting:"Čekání",temporary:"Nedostupné",auth:"Chyba autentizace",disabled:"Vypnuto",invalid:"Neplatná odpověď"} as Record<string,string>)[s.state]||s.state}
@@ -98,7 +99,7 @@ export function ProviderCandidates({release,onConfirmed,subject,request=0,artist
     <button disabled={busy} onClick={async()=>{
       setBusy(true);setError("");
       try{await api("/discovery/restore-rejected/"+encodeURIComponent(release)+"/"+kind,"POST");onConfirmed();await search();}
-      catch(e){setError(String(e));}finally{setBusy(false);}
+      catch(e){setError(displayError(e));}finally{setBusy(false);}
     }}>Obnovit odmítnuté pro vybraný záznam</button>
     {new Set(strong.map(x=>x.s.provider)).size<strong.length&&<p className="warning">Více silných shod. Ověřte konkrétní vydání podle formátu a katalogového čísla.</p>}
     <ol>{ranked.map(({s,c},i)=><li key={s.provider+(c.external_id||c.mbid||i)}>

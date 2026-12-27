@@ -5,7 +5,7 @@ import React,{useEffect,useLayoutEffect,useState,useCallback,useMemo,useRef} fro
 import {api,endpoint,clock,record,type Track,type Player,type Queue,type Now} from "./api";
 import {Artwork,Pager,usePolling,type Action} from "./ui";
 import {Icon} from "./Icon";
-import {sourceFormat,outputFormat,progressAt} from "./audio";
+import {sourceFormat,outputFormat,progressAt,trackDuration} from "./audio";
 import {followTarget,followIndex,type FollowSample} from "./queueFollow";
 
 const SourceDialog=React.lazy(()=>import("./SourcePanel").then(m=>({default:m.SourceDialog})));
@@ -20,12 +20,13 @@ const emptyPage={items:[],total:0};
 const labels={artist:"Interpret",album:"Album",track:"Skladba",lyrics:"Text",search:"Hledat"};
 const size=30;
 
-export function Playback({studio,player,players,run,busy,onTransferred}:{studio:(id:string,kind:"artist"|"album"|"track")=>void;player:Player;players:Player[];run:Action;busy:boolean;onTransferred:(player:Player,warning?:string|null)=>void}){
+export function Playback({studio,player,players,run,busy,onTransferred,onStatus}:{studio:(id:string,kind:"artist"|"album"|"track")=>void;player:Player;players:Player[];run:Action;busy:boolean;onTransferred:(player:Player,warning?:string|null)=>void;onStatus:(id:string,status:Pick<Player,"online"|"state"|"mpd">)=>void}){
   const base=endpoint(player.id);
   const [stateRefresh,setStateRefresh]=useState(0);
   const {value:now,error,receivedAt,accept}=usePolling(useCallback(()=>api<Now>(base+"/now-playing"),[base]),500,blankNow,stateRefresh);
   const [transition,setTransition]=useState(false);
-  const [queueLoading,setQueueLoading]=useState(false);
+  const [queueLoading,setQueueLoading]=useState(true);
+  const [queueKnown,setQueueKnown]=useState(false);
   const offset=0;
   const loadQueue=async():Promise<Queue>=>{
     const first=await api<Queue>(base+"/queue?limit=200&offset=0");
@@ -56,7 +57,7 @@ export function Playback({studio,player,players,run,busy,onTransferred}:{studio:
   const [dragId,setDragId]=useState<string|null>(null);
   const endDrag=()=>{const d=drag.current;if(d){cancelAnimationFrame(d.frame);d.ghost.remove();}drag.current=null;setDragTarget(null);setDragId(null);setDragFrom(null);};
   useEffect(()=>()=>{const d=drag.current;if(d){cancelAnimationFrame(d.frame);d.ghost.remove();drag.current=null;}},[]);
-  const showQueue=(q:Queue)=>{queueRef.current=q;setQueue(q);};
+  const showQueue=(q:Queue)=>{queueRef.current=q;setQueue(q);setQueueKnown(true);};
   const [query,setQuery]=useState("");
   const [searchPage,setSearchPage]=useState(0);
   const [library,setLibrary]=useState<Page<Track>>(emptyPage);
@@ -92,6 +93,7 @@ export function Playback({studio,player,players,run,busy,onTransferred}:{studio:
     const target=await api<Player & {queue_revision:number;queue_total:number}>(endpoint(destination.id)+"/status");
     if(!target.online||target.mpd!=="ok")
       throw Error("Cílový přehrávač není dostupný.");
+    if(target.queue_total>0&&!await confirmAction("Přesunout přehrávání na "+destination.name+" a nahradit jeho frontu ("+target.queue_total+" skladeb)?"))return;
     try{
       const result=await api<{warning?:string|null}>(base+"/transfer","POST",{
         target_id:destination.id,source_revision:now.revision,target_revision:target.queue_revision,
@@ -111,11 +113,12 @@ export function Playback({studio,player,players,run,busy,onTransferred}:{studio:
   const albumArtist=track?.album_artist??"";
   const album=track?.album??"";
   const entry=track?.entry_id??track?.id;
-  const duration=now.duration??track?.duration??0;
+  const duration=trackDuration(now);
   const playing=now.state==="play";
   const protectedCursor=now.queue_unlocked?-1:now.cursor;
   const online=player.online&&now.online&&!error;
   const degraded=online&&now.mpd!=="ok";
+  useLayoutEffect(()=>{onStatus(player.id,{online,state:now.state,mpd:now.mpd});},[player.id,online,now.state,now.mpd,onStatus]);
   const moveDisabled=busy||!online||degraded||queueLoading||settling;
   const disabled=busy||!online||degraded||moving;
   const queueDisabled=disabled||queueLoading;
@@ -243,7 +246,7 @@ export function Playback({studio,player,players,run,busy,onTransferred}:{studio:
   const format=outputFormat(now);
   const searchRow=(t:Track)=><div key={t.id} className="track-row">
     <button className="track-main" disabled={queueDisabled} title="Vložit jako následující skladbu" onClick={()=>add(t,"insert")}>
-      <span className="index"><Icon name="list"/></span><span><b>{t.title}</b><small>{t.artist} · {t.album}</small></span>
+      <span className="index"><Icon name="list"/></span><span><b title={t.title}>{t.title}</b><small title={[t.artist,t.album,t.year,t.edition,sourceFormat(t),t.path].filter(Boolean).join(" · ")}>{[t.artist,t.album,t.year,t.edition,sourceFormat(t)].filter(Boolean).join(" · ")}</small></span>
     </button><span className="track-time">{clock(t.duration)}</span>
     <div className="row-actions"><button title="Přidat skladbu, album nebo interpreta" aria-label={"Přidat do fronty: "+t.title} disabled={disabled} onClick={()=>openSearchAdd(t)}><Icon name="plus"/></button></div>
   </div>;
@@ -276,7 +279,7 @@ export function Playback({studio,player,players,run,busy,onTransferred}:{studio:
           {!online?"Offline":degraded?(now.audio==="RUNNING"?"Zvuk běží · ovládání MPD nedostupné (poslední známý stav)":"Ovládání MPD nedostupné"):playing?"Přehrává se":now.state==="pause"?"Pozastaveno":"Zastaveno"}
         </div>
         </div>
-        <Timeline key={entry??"empty"} elapsed={now.elapsed??0} duration={duration} receivedAt={receivedAt} playing={playing&&online&&!degraded} frozen={transition} disabled={disabled||!track||!duration||!(playing||now.state==="pause")} onSeek={position=>send("seek",{position})}/>
+        <Timeline key={entry??"empty"} elapsed={now.state==="stop"||now.queue_unlocked?0:now.elapsed??0} duration={duration} receivedAt={receivedAt} playing={playing&&online&&!degraded} frozen={transition} disabled={disabled||!track||!duration||!(playing||now.state==="pause")} onSeek={position=>send("seek",{position})}/>
         <div className="transport">
           <button title="Předchozí skladba" aria-label="Předchozí skladba" disabled={disabled||now.cursor===0} onClick={()=>send("previous")}><Icon name="previous"/></button>
           <button className="play" title={playing?"Pauza":"Přehrát"} aria-label={playing?"Pauza":"Přehrát"} disabled={disabled||!track} onClick={()=>send(playing?"pause":"play")}><Icon name={playing?"pause":"play"}/></button>
@@ -300,20 +303,20 @@ export function Playback({studio,player,players,run,busy,onTransferred}:{studio:
     </section>
     <div className="panels">
       <section className="panel queue-panel">
-        <div className="panel-head"><h2>Fronta <small>{queue.total.toLocaleString("cs")}</small></h2>
+        <div className="panel-head"><h2>Fronta <small>{queueKnown?queue.total.toLocaleString("cs"):"—"}</small></h2>
           <div className="queue-head-actions">
           <small className="queue-saving" role="status" style={{visibility:moving||queueLoading?"visible":"hidden"}}>{moving?"Ukládám…":"Načítám…"}</small>
           <button className="sample" title="100 náhodných skladeb" aria-label="100 náhodných skladeb" disabled={queueDisabled}
             onClick={async()=>{if(!queue.total||await confirmAction("Nahradit frontu až 100 náhodnými skladbami bez spuštění?"))void run("queue.sample",()=>update({operation:"replace",scope:"random_sample",start:false}));}}><Icon name="sample"/></button>
           <button title="Uložit frontu jako playlist" aria-label="Uložit frontu jako playlist" disabled={busy||moving||queueLoading||!queue.total} className="queue-save-button" onClick={()=>{setSavedList("");setSaveError("");setDestination("");setChoices([]);setSaveList({revision:queue.revision,total:queue.total,name:""});}}><Icon name="save"/></button>
           
-          <button title="Vyprázdnit frontu" aria-label="Vyprázdnit frontu" disabled={disabled||!queue.total} onClick={async()=>{if(await confirmAction("Vyprázdnit frontu a zastavit přehrávání?"))void run("queue.clear",async()=>{await update({operation:"clear"});});}}><Icon name="trash"/></button>
+          <button title="Vyprázdnit frontu" aria-label="Vyprázdnit frontu" disabled={queueDisabled||!queue.total} onClick={async()=>{if(await confirmAction("Vyprázdnit frontu a zastavit přehrávání?"))void run("queue.clear",async()=>{await update({operation:"clear"});});}}><Icon name="trash"/></button>
           </div>
         </div>
         {queueError&&<p className="warning" role="alert">{queueError}</p>}
         {moveError&&<p className="warning" role="alert">{moveError} <button aria-label="Zavřít upozornění fronty" onClick={()=>setMoveError("")}><Icon name="close"/></button></p>}
 
-        <div className="rows queue-rows" ref={rowsRef} onWheel={()=>{pendingFollow.current=null;}} onTouchStart={()=>{pendingFollow.current=null;}} onPointerDown={()=>{pendingFollow.current=null;}} onScroll={e=>setScrollTop(e.currentTarget.scrollTop)}>{!queue.items.length&&<p className="muted placeholder">{queueLoading?"Načítám frontu…":"Fronta je prázdná."}</p>}<div className="queue-virtual" style={{height:queue.items.length*48+(queue.items.length?Math.max(0,viewport-48):0)}}>{visible.map(t=><div key={t.entry_id} data-queue-position={t.position} className={"track-row "+(!now.queue_unlocked&&t.position===now.cursor?"current":"")+(dragId===t.entry_id?" dragging":"")+(dragTarget!==null&&dragTarget===t.position&&dragFrom!==dragTarget?(dragTarget> (dragFrom??0)?" drop-after":" drop-before"):"")} style={{top:((t.position??offset)-offset)*48,transform:dragFrom!==null&&dragTarget!==null&&t.entry_id!==dragId?`translateY(${dragFrom<dragTarget&&(t.position??0)>dragFrom&&(t.position??0)<=dragTarget?-48:dragFrom>dragTarget&&(t.position??0)>=dragTarget&&(t.position??0)<dragFrom?48:0}px)`:undefined}}>
+        <div className="rows queue-rows" ref={rowsRef} onWheel={()=>{pendingFollow.current=null;}} onTouchStart={()=>{pendingFollow.current=null;}} onPointerDown={()=>{pendingFollow.current=null;}} onScroll={e=>setScrollTop(e.currentTarget.scrollTop)}>{!queue.items.length&&<p className="muted placeholder">{queueLoading?"Načítám frontu…":!queueKnown?"Fronta není dostupná.":"Fronta je prázdná."}</p>}<div className="queue-virtual" style={{height:queue.items.length*48+(queue.items.length?Math.max(0,viewport-48):0)}}>{visible.map(t=><div key={t.entry_id} data-queue-position={t.position} className={"track-row "+(!now.queue_unlocked&&t.position===now.cursor?"current":"")+(dragId===t.entry_id?" dragging":"")+(dragTarget!==null&&dragTarget===t.position&&dragFrom!==dragTarget?(dragTarget> (dragFrom??0)?" drop-after":" drop-before"):"")} style={{top:((t.position??offset)-offset)*48,transform:dragFrom!==null&&dragTarget!==null&&t.entry_id!==dragId?`translateY(${dragFrom<dragTarget&&(t.position??0)>dragFrom&&(t.position??0)<=dragTarget?-48:dragFrom>dragTarget&&(t.position??0)>=dragTarget&&(t.position??0)<dragFrom?48:0}px)`:undefined}}>
           <button type="button" className="drag-handle" title="Přetáhnout skladbu" aria-label={"Přetáhnout skladbu: "+t.title} disabled={moveDisabled||(t.position??0)<=protectedCursor||!t.entry_id} onPointerDown={e=>{
             if(e.button!==0||!t.entry_id||moveState.current.settling||drag.current)return;
             const row=e.currentTarget.closest<HTMLElement>(".track-row"),rows=row?.closest<HTMLElement>(".rows");if(!row||!rows)return;
@@ -322,7 +325,7 @@ export function Playback({studio,player,players,run,busy,onTransferred}:{studio:
             const height=row.getBoundingClientRect().height;const from=t.position??0;
             drag.current={id:t.entry_id,pointer:e.pointerId,target:from,from,x:e.clientX,y:e.clientY,frame:0,rows,ghost,height};setDragId(t.entry_id);setDragFrom(from);dragFrame();
           }} onPointerMove={e=>{const d=drag.current;if(!d||d.pointer!==e.pointerId)return;d.x=e.clientX;d.y=e.clientY;}} onPointerUp={e=>{const d=drag.current;if(!d||d.pointer!==e.pointerId)return;const target=d.target;endDrag();if(target!==null)moveTrack(d.id,target);}} onPointerCancel={endDrag} onLostPointerCapture={endDrag}><span aria-hidden="true">⠿</span></button>
-          <button className="track-main" disabled={disabled} onClick={()=>send("select",{entry_id:t.entry_id})}><span className="index">{(t.position??0)+1}</span><span><b>{t.title}</b><small>{t.artist} · {t.album}</small></span></button>
+          <button className="track-main" disabled={disabled} onClick={()=>send("select",{entry_id:t.entry_id})}><span className="index">{(t.position??0)+1}</span><span><b title={t.title}>{t.title}</b><small title={[t.artist,t.album].filter(Boolean).join(" · ")}>{t.artist} · {t.album}</small></span></button>
           <span className="track-time">{clock(t.duration)}</span><div className="row-actions">
             <button title="Odstranit z fronty" aria-label={"Odstranit z fronty: "+t.title} disabled={moveDisabled||!!dragId||(t.position??0)<=protectedCursor} onClick={()=>removeTrack(t.entry_id)}><Icon name="close"/></button>
           </div></div>)}</div>

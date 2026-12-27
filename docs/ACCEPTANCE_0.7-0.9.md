@@ -411,3 +411,7 @@ Alpha.14 E04 (série 3): offline testy porovnání pozic, nejednoznačnosti, opa
 Alpha.14 candidate (fourth series): 117 targeted regression cases (114 pass/3 local Mutagen skips), two later targeted embedded-cover/draft-lyrics cases pass; full frontend typecheck/build pass. Cleanup tests demonstrate explicit second confirmation, retained unselected and modified originals, refusal if target changed, and successful cleanup after catalog commit. Cover fixtures test selected local/embedded/CAA with no network. Global DR test verifies restart/pause/resume and read-only source. Browser smoke added; local Chromium executable unavailable. A01–A14 physical acceptance remains unperformed, especially live Synology ACL, pace and playback. No deployment/merge/release authorized.
 
 Alpha.14 preflight / kontrola před nasazením — local focused suite 56 tests, 53 passed, 3 skipped. Includes interrupted cleanup, identical replacement protection and deferring catalog DR. DSM ACL, restart, mixed manual metadata editing, timing and physical acceptance remain open. Na NAS ověřit zejména zachování individuálních hodnot při hromadné editaci, restart a přístupová práva.
+
+## Alpha.15 — independent Player GUI report
+
+Report 2026-12-27: 44 PASS, 2 FAIL, 9 PARTIAL, 4 BLOCKED, 7 N/A; version and physical audio not verified. See [RPL-01–05 and retest](ALPHA15.md). No prior unperformed physical check is closed by this report. Alpha.14 A01–A14 remain open.

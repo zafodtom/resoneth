@@ -21,3 +21,10 @@ export function outputFormat(now:Now){
 export function progressAt(elapsed:number,duration:number,ageMs:number,playing:boolean){
   return Math.max(0,Math.min(duration,elapsed+(playing?Math.max(0,Math.min(ageMs,2500))/1000:0)));
 }
+
+// The stopped cursor points at the prepared track, not at an active decoder.
+export function trackDuration(now:Now){
+  if(!now.track)return 0;
+  if(now.state!=="stop"&&!now.queue_unlocked&&(now.duration??0)>0)return now.duration!;
+  return now.track.duration??0;
+}

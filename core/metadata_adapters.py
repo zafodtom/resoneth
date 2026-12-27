@@ -179,7 +179,7 @@ def discogs(token):
                 credit,separator,name=title.partition(' - ') if kind!='artist' else ('','',title)
                 hits.append(dict(provider='Discogs',external_id=str(int(x['id'])),
                     name=name if separator else title,credit=credit if separator else '',
-                    year=str(x.get('year') or ''),detail=str(x.get('format') or ''),
+                    year=str(x.get('year') or ''),detail=" · ".join(str(v) for v in x.get('format') or [] if v) if isinstance(x.get('format'),list) else str(x.get('format') or ''),
                     catalog_number=str(x.get('catno') or '') if kind=='release' else ''))
         except (KeyError,TypeError,ValueError):
             return Result('invalid')

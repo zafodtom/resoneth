@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from "react";
 import {api} from "./api";
+import {countLabel,displayError,providerText} from "./providerText";
 import "./workspace.css";
 import {fields,labels as names} from "./Article";
 import {labels,ProviderCandidates} from "./Discovery";
@@ -30,7 +31,7 @@ export function SourcePanel({query,provider,track,editionTrack,release,kind,name
     Promise.all([api<{providers:{name:string;enabled:boolean}[]}>("/discovery/providers"),
       api<{order:string[]}>("/discovery/providers/order/"+kind)]).then(([status,order])=>{
         if(live)setServices(order.order.filter(p=>p!=="MusicBrainz"&&(!provider||provider===p)&&status.providers.some(x=>x.name===p&&x.enabled)));
-      }).catch(e=>{if(live)say(String(e));});
+      }).catch(e=>{if(live)say(displayError(e));});
     return ()=>{live=false;};
   },[kind,provider]);
   async function load(search:boolean){
@@ -79,7 +80,7 @@ export function SourcePanel({query,provider,track,editionTrack,release,kind,name
         const latest=await api<Info>(url);
         if(valid())setInfo(latest);
       }
-    }catch(e){if(valid())say(String(e));}finally{if(valid())wait(false);}
+    }catch(e){if(valid())say(displayError(e));}finally{if(valid())wait(false);}
   }
   useEffect(()=>{if(request)void load(true);return ()=>{generation.current++;};},[request]);
   useEffect(()=>{
@@ -123,7 +124,7 @@ function Comparison({source,info,name,url,updated}:{source:Preview;info?:Info;na
     try{
       await api(url+"/external/select","POST",{token:source.token,fields:allowed,titles});
       done(true);say("Uloženo do knihovny. Výběr byl potvrzen.");updated();
-    }catch(e){say(String(e));}finally{wait(false);}
+    }catch(e){say(displayError(e));}finally{wait(false);}
   }
   return <section>
     <div className="ws-bar">
@@ -198,7 +199,7 @@ export function SourceDialog({close,kind,...props}:DialogProps){
         const rows=await api<Hit[]>(endpoint+(source==="MusicBrainz"?"/search":"/wikidata-search")+"?q="+encodeURIComponent(query),"POST");
         if(seq===epoch.current){list(rows);if(!rows.length)say("Žádná shoda. Upravte dotaz nebo vyberte jiný zdroj.");}
       }
-    }catch(e){if(seq===epoch.current)say(String(e));}finally{if(seq===epoch.current)wait(false);}
+    }catch(e){if(seq===epoch.current)say(displayError(e));}finally{if(seq===epoch.current)wait(false);}
   }
   useEffect(()=>{
     const dialog=ref.current!;dialog.showModal();
@@ -213,11 +214,11 @@ export function SourceDialog({close,kind,...props}:DialogProps){
         if(id){
           api<Draft>(endpoint+"/preview","POST",{provider:src,external_id:id}).then(d=>{
             if(live){previews.current[src]=d;publish([{id,name:"Propojeno · porovnat"}]);}
-          }).catch(e=>publish(String(e)));
+          }).catch(e=>publish(displayError(e)));
         }else api<Hit[]>(endpoint+(src==="MusicBrainz"?"/search":"/wikidata-search")+"?q="+encodeURIComponent(query),"POST")
-          .then(rows=>publish(rows.length?rows:"Bez shody")).catch(e=>publish(String(e)));
+          .then(rows=>publish(rows.length?rows:"Bez shody")).catch(e=>publish(displayError(e)));
       }
-    }).catch(e=>{if(live)say(String(e));});
+    }).catch(e=>{if(live)say(displayError(e));});
     return ()=>{live=false;epoch.current++;dialog.close();};
   },[endpoint]);
   useEffect(()=>{
@@ -240,7 +241,7 @@ export function SourceDialog({close,kind,...props}:DialogProps){
         ...(info?.stamp?{}:manual?.data),...Object.fromEntries(picked.map(k=>[k,draft.values[k].value]))
       }});
       props.onArticle();close();
-    }catch(e){say(String(e));}finally{wait(false);}
+    }catch(e){say(displayError(e));}finally{wait(false);}
   }
   return <dialog ref={ref} className="source-dialog" aria-label="Získat údaje" onCancel={e=>{e.preventDefault();if(!busy||!draft)close();}}>
     <header><strong>Získat údaje · {props.name}</strong>
@@ -294,7 +295,7 @@ export function SourceDialog({close,kind,...props}:DialogProps){
       <button disabled={busy&&!!draft} onClick={close}>Zavřít</button>
       {draft&&<><button disabled={busy} onClick={()=>reset()}>Zpět</button>
         <button className="ws-primary" disabled={busy||!picked.length} onClick={()=>void save()}>
-          {"Uložit "+picked.length+" změn"}</button></>}
+          {"Uložit "+countLabel(picked.length,"změnu","změny","změn")}</button></>}
     </footer>
   </dialog>;
 }

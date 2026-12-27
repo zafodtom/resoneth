@@ -247,7 +247,18 @@ def wikidata(kind,mbid):
                props='claims|sitelinks',sitefilter='cswiki|enwiki',format='json')['entities'][qid]
 
 
-def wikidata_candidates(name):
+WIKIDATA_TYPES={'artist':{'Q5','Q215380','Q5741069','Q2088357','Q42998'},
+                'album':{'Q482994','Q208569','Q169930','Q209939','Q222910'},
+                'track':{'Q7366','Q134556','Q2188189'},'release':set()}
+
+
+def wikidata_type_matches(item,kind):
+    types={x.get('mainsnak',{}).get('datavalue',{}).get('value',{}).get('id')
+           for x in item.get('claims',{}).get('P31',[]) if x.get('rank')!='deprecated'}
+    return bool(types & WIKIDATA_TYPES.get(kind,set()))
+
+
+def wikidata_candidates(name,kind=None):
     """Independent search; candidates require human confirmation, never auto-link."""
     name=str(name).strip()[:200]
     if not name:
@@ -261,6 +272,11 @@ def wikidata_candidates(name):
             if re.fullmatch('Q[1-9][0-9]*',qid) and qid not in found:
                 found[qid]=dict(id=qid,name=str(item.get('label',''))[:300],
                                 description=str(item.get('description',''))[:500],language=lang)
+    if kind and found:
+        data=get('https://www.wikidata.org/w/api.php',action='wbgetentities',
+                 ids='|'.join(found),props='claims',format='json')
+        entities=data.get('entities',{})
+        return [hit for qid,hit in found.items() if wikidata_type_matches(entities.get(qid,{}),kind)]
     return list(found.values())[:20]
 
 

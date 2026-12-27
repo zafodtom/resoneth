@@ -1,6 +1,6 @@
 # Current approved roadmap
 
-**Aktuální rozsah / Current scope** · [0.9.0-alpha.14 · R01–R08](docs/ALPHA14.md) · approved; E00 and initial E01/E07 implementation; remaining stages and acceptance open. Earlier conflicting targets are historical.
+**Aktuální rozsah / Current scope** · [0.9.0-alpha.15 · Player acceptance fixes](docs/ALPHA15.md) · dev candidate; alpha.14 R01–R08 retained; CI and physical acceptance open.
 
 
 **Historical alpha.11 baseline** · SQLite v6, identity a role, multidisk, encyklopedie, Studio, kontrola, historie, vyhledávání a Player. Po FIX-06/07/22/79 zbývají částečné FIX-14/18/20/42. Další krok je [praktická akceptace](docs/ACCEPTANCE_0.7-0.9.md) na kopii knihovny. / Development candidate, owner validation pending.
@@ -120,3 +120,7 @@ Second checkpoint: E01–E03 further implemented (quick/deep, DR, metadata infer
 - Alpha.14 E04 (série 3, rozpracováno): srovnání vydání/skladeb, párování a výběr základních externích metadat implementovány; rozšířené kredity, ISRC a výběr obalů otevřené.
 
 - Alpha.14 fourth series: E01–E08 development candidate with remaining full CI, live providers, visual and physical A01–A14 acceptance; no deployment. E09 explicitly deferred until approval. Consult [ALPHA14](docs/ALPHA14.md#7-čtvrtá-série--alpha14-development-candidate-e01e08) for limitations.
+
+## Alpha.15 — Player acceptance corrections
+
+[Scope and retest](docs/ALPHA15.md): fixes RPL-01–05 and small usability changes from the independent GUI report. Alpha.14 import acceptance remains open. / Dev-only candidate; no deployment or release.

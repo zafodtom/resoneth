@@ -180,13 +180,8 @@ def register(api,store,context,lookup,kinds,manager):
                     values[field]=dict(value=value,language='und',source=provider,url=url,license='CC0')
         else:
             item=external(providers.wikidata_entity,key)
-            types={x.get('mainsnak',{}).get('datavalue',{}).get('value',{}).get('id')
-                   for x in item.get('claims',{}).get('P31',[]) if x.get('rank')!='deprecated'}
-            valid={'artist':{'Q5','Q215380','Q5741069','Q2088357','Q42998'},
-                   'album':{'Q482994','Q208569','Q169930','Q209939','Q222910'},
-                   'track':{'Q7366','Q134556','Q2188189'},'release':set()}
-            if not types & valid[kind]:
-                raise HTTPException(422,'Nelze doložit typ položky Wikidata.')
+            if not providers.wikidata_type_matches(item,kind):
+                raise HTTPException(422,'Wikidata: položka nemá doložený odpovídající typ. Vyberte jiný záznam nebo zdroj.')
             for field,value in structured_facts(item,kind).items():
                 values[field]=dict(value=value,language='und',source='Wikidata',
                     url='https://www.wikidata.org/wiki/'+key,license='CC0')
