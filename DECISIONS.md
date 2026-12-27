@@ -247,3 +247,10 @@ Owner approved reverse-proxy compatibility before alpha.13. Root cause: Core com
 
 ## Alpha.13 — Library Ingest & Quality Management
 Owner-approved S01–S09 consolidated in [ALPHA13.md](docs/ALPHA13.md). Supersedes earlier optional Core media-write proposals: only restricted Import Worker writes approved copies/imports; Core and Players remain read-only. No automatic replacement or deletion, no audio changes, preserve user links, durable recovery. DR compatibility and DSD tag safety must be validated before writing. E00 source audit and technical plan (T01–T07, O01–O05, E01–E10) recorded in [ALPHA13.md](docs/ALPHA13.md#e00--technický-audit-27-12-2026). Technical proposals are the working plan, not implemented behavior: Core exclusively owns the DB; opt-in worker IPC/journal/receipt; additive v7; fail-closed for uncertain active paths, unverified media edits and unsafe filesystem operations. Verify the open gates before writing; E01–E10 implementation not started. / Schválená koncepce zachována; audit uzavřen na úrovni zdrojového kódu, technické důkazy a samotná implementace čekají.
+
+### Alpha.13 development candidate — technical implementation decisions
+
+- Additive-only first implementation: publish only to absent destinations; copy, never delete incoming source; no replacement, old-release backup or restore operation until client safety and filesystem evidence exist. This is a conservative implementation boundary, not a change to approved S01–S09.
+- Native FLAC full decode with STREAMINFO validation, canonical PCM and encoded payload hashes before/after staged tag writes. Peak/RMS/clipping are measurements, not TT DR; no generated DR tag and no DSD writeback.
+- External lookups are explicit through existing provider policy; draft retains only confirmed external identifier, not transient provider results. Field/cover adoption remains subject to provenance and provider-policy checks.
+- Import opt-in and separate worker IPC directories; no production RW grant until physical AC13 gates.

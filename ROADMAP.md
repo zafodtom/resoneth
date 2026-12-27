@@ -1,6 +1,6 @@
 # Current approved roadmap
 
-**Aktuální rozsah / Current scope** · [0.9.0-alpha.13 · S01–S09](docs/ALPHA13.md) · approved concept; E00 source audit and technical plan recorded, E01–E10 not started. Code baseline alpha.12, maintenance CI passed; remaining physical checks open. Implementation requires the next approval. Earlier conflicting targets are historical.
+**Aktuální rozsah / Current scope** · [0.9.0-alpha.13 · S01–S09](docs/ALPHA13.md) · approved concept; E00 complete, alpha.13 additive FLAC ingest candidate implemented across E01–E09 with limitations; isolated E10 tests started, physical acceptance and safety gates open. Not release-ready. Earlier conflicting targets are historical.
 
 
 **Historical alpha.11 baseline** · SQLite v6, identity a role, multidisk, encyklopedie, Studio, kontrola, historie, vyhledávání a Player. Po FIX-06/07/22/79 zbývají částečné FIX-14/18/20/42. Další krok je [praktická akceptace](docs/ACCEPTANCE_0.7-0.9.md) na kopii knihovny. / Development candidate, owner validation pending.
@@ -105,4 +105,8 @@ HTTPS-01–06 owner-approved stabilization before alpha.13; implementation on de
 
 ## Alpha.13 — Library Ingest & Quality Management (E00)
 
-[Schválené S01–S09 a technický plán E01–E10](docs/ALPHA13.md). E00 source audit completed: baseline 314167a, code 702fa6f, Checks 52029672584 and 52030269807 PASS. Implementation is not started. Next: E01 (additive schema migration and opt-in Import Worker), then E02–E10 according to the gates in ALPHA13. No media write, deployment, merge or release; DR, DSF, ACL and playback safety verification remain open. See [acceptance gates](docs/ACCEPTANCE_0.7-0.9.md#alpha13--acceptance-gates).
+[Schválené S01–S09 a technický plán E01–E10](docs/ALPHA13.md). E00 source audit completed: baseline 314167a, code 702fa6f, Checks 52029672584 and 52030269807 PASS. Initial implementation follows below. Original plan: E01 (additive schema migration and opt-in Import Worker), then E02–E10 according to the gates in ALPHA13. No media write, deployment, merge or release; DR, DSF, ACL and playback safety verification remain open. See [acceptance gates](docs/ACCEPTANCE_0.7-0.9.md#alpha13--acceptance-gates).
+
+### Alpha.13 — current development checkpoint
+
+E01–E09 have an additive FLAC import candidate and E10 isolated regression evidence; see [detailed coverage and blockers](docs/ALPHA13.md#implementation-candidate--e01e10). Continue missing S01–S09 functionality and CI verification before any production import. E10 physical acceptance is not complete. Never interpret the version bump as release acceptance.

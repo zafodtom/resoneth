@@ -175,9 +175,9 @@ def validate(c):
         raise RuntimeError('SQLite consistency check failed')
 
 def migrate(c, path, schema, version):
-    if version == 6:
+    if version == 7:
         return
-    if version in (1,2,3,4,5):
+    if version in (1,2,3,4,5,6):
         validate(c)
         # Unique, exclusive destination. SQLite backup includes committed WAL data.
         backup = path.with_name(path.name+f'.v{version}-'+uuid.uuid4().hex+'.sqlite')
@@ -190,8 +190,14 @@ def migrate(c, path, schema, version):
             dest.close()
     elif c.execute("SELECT 1 FROM sqlite_master WHERE type='table'").fetchone():
         raise RuntimeError('Unversioned nonempty database')
+    from .ingest_schema import V7
+    if version == 6:
+        c.executescript('BEGIN IMMEDIATE;\n'+V7)
+        c.execute('PRAGMA user_version=7')
+        validate(c)
+        return
     # executescript implicitly commits any open transaction. Start the entire upgrade here.
-    c.executescript('BEGIN IMMEDIATE;\n'+(schema if version==0 else '')+(V2 if version<2 else '')+(V3 if version<3 else '')+(V4 if version<4 else '')+(V5 if version<5 else '')+V6)
+    c.executescript('BEGIN IMMEDIATE;\n'+(schema if version==0 else '')+(V2 if version<2 else '')+(V3 if version<3 else '')+(V4 if version<4 else '')+(V5 if version<5 else '')+V6+V7)
     if version<2:
         for row in c.execute('SELECT * FROM tracks'):
             index_track(c,dict(row))
@@ -213,7 +219,7 @@ def migrate(c, path, schema, version):
     c.execute('ALTER TABLE sources DROP COLUMN original')
     c.execute('ALTER TABLE edits DROP COLUMN value')
     consolidate(c)
-    c.execute('PRAGMA user_version=6')
+    c.execute('PRAGMA user_version=7')
     validate(c)
 
 

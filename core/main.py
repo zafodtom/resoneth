@@ -21,7 +21,7 @@ from .transfer import handoff
 from .studio import studio_router, full_scan
 from protocol.messages import media_path, MAX_QUEUE, VERSION
 
-APP_VERSION="0.9.0-alpha.12"
+APP_VERSION="0.9.0-alpha.13"
 def studio_selection(store,body):
     """Expand a Studio shortcut using one read snapshot, retaining playlist duplicates."""
     play_list = body.scope=='playlist' and body.operation=='replace' and body.start
@@ -112,6 +112,33 @@ def create_app(db_path=None,music_root=None,web_root=None):
     app.state.metadata_manager=metadata_manager
     app.state.players=players
     app.state.scan_task=None
+    from .ingest import Ingest, router as ingest_router
+    ingest=Ingest(store,music,os.environ.get("RESONETH_IMPORT_REQUESTS"),os.environ.get("RESONETH_IMPORT_RESULTS"),manager=metadata_manager)
+    app.state.ingest=ingest
+    app.include_router(ingest_router(ingest))
+    async def import_loop():
+        last=0.0
+        while True:
+            try:
+                await asyncio.to_thread(ingest.tick)
+                if ingest.configured and time.monotonic()-last>=15:
+                    def detect():
+                        with ingest.lock:
+                            ingest.discover()
+                    await asyncio.to_thread(detect)
+                    last=time.monotonic()
+            except Exception:
+                # The durable intent remains blocked; never abandon publication on transient failure.
+                pass
+            await asyncio.sleep(2)
+    @app.on_event("startup")
+    async def start_import():
+        app.state.import_task=asyncio.create_task(import_loop())
+    @app.on_event("shutdown")
+    async def stop_import():
+        task=app.state.import_task
+        task.cancel()
+        await asyncio.gather(task,return_exceptions=True)
     pair_attempts=[]
 
     def host_allowed(host):
@@ -213,7 +240,11 @@ def create_app(db_path=None,music_root=None,web_root=None):
             raise HTTPException(409,"Indexace už běží nebo čeká na zápis výsledku.")
         id=uid()
         full=full_scan(store)
-        store.execute("INSERT INTO jobs(id,state,started) VALUES(?,'running',?)",(id,time.time()))
+        with store.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            if c.execute("SELECT 1 FROM import_reservations LIMIT 1").fetchone():
+                raise HTTPException(409,"Probíhá potvrzený import nebo jeho obnova.")
+            c.execute("INSERT INTO jobs(id,state,started) VALUES(?,'running',?)",(id,time.time()))
         app.state.scan_task=asyncio.create_task(supervise_scan(id,full))
         return {"id":id}
 

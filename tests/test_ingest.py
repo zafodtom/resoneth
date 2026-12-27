@@ -1,0 +1,202 @@
+"""Isolated alpha.13 fixtures. No real library, provider or player needed."""
+import json
+import shutil
+import sqlite3
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+from core.db import Store,uid
+from core.ingest import Ingest,Revision,Edit,Preview,Confirm,Group,ProviderSearch,ProviderSelect,read_metadata
+from core.ingest_shared import reserved_path,safe_path,file_hash,rename_noreplace
+from core.library import scan
+from core.main import create_app
+from core.backup import snapshot,restore
+from core.metadata_manager import MetadataManager,Result
+from worker import ingest as worker
+from worker.analysis import analyze
+
+def tags(file,rel):
+    raw=dict(albumartist='Fixture artist',artist='Fixture artist',album='Fixture album',title='Tone',
+        date='2001',originaldate='2001',tracknumber='1',tracktotal='1',discnumber='1',disctotal='1',genre='Test')
+    return dict(raw_tags=raw,title=raw['title'],artist=raw['artist'],album=raw['album'],
+        album_artist=raw['albumartist'],genre=raw['genre'],disc=1,track=1,duration=0.1,
+        sample_rate=44100,bits=16,channels=1,codec='FLAC',dr=None,album_dr=None,discs=1,embedded=False)
+
+class ImportFixture(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup)
+        self.root=Path(tmp.name)
+        self.music=self.root/'music';self.music.mkdir()
+        self.requests=self.root/'req';self.requests.mkdir()
+        self.results=self.root/'res';self.results.mkdir()
+        self.incoming=self.music/'_nove'/'fixture';self.incoming.mkdir(parents=True)
+        self.source=self.incoming/'tone.flac'
+        self.store=Store(self.root/'db')
+        self.clock=time.time()
+        self.ingest=Ingest(self.store,self.music,self.requests,self.results,clock=lambda:self.clock)
+    def heartbeat(self):
+        from core.ingest_shared import atomic_json
+        atomic_json(self.results/'heartbeat.json',dict(version=1,at=self.clock))
+    def discover(self):
+        self.ingest.discover();self.clock+=62
+        with patch('core.ingest.read_tags',tags):self.ingest.discover()
+        self.heartbeat()
+        return self.ingest.draft(self.ingest.list()[0]['id'])
+    def tone(self):
+        if not shutil.which('ffmpeg'):self.skipTest('ffmpeg unavailable')
+        subprocess.run(['ffmpeg','-nostdin','-v','error','-f','lavfi','-i','sine=frequency=997:sample_rate=44100:duration=0.1',
+                        '-c:a','flac',str(self.source)],check=True)
+    def ready(self):
+        self.tone()
+        d=self.discover()
+        d=self.ingest.analyze(d['id'],Revision(revision=d['revision']))
+        worker.run_once(self.music,self.requests,self.results)
+        self.ingest.tick()
+        d=self.ingest.draft(d['id']);self.heartbeat()
+        p=self.ingest.preview(d['id'],Preview(revision=d['revision']))
+        self.assertEqual(p['blockers'],[])
+        return d,p
+    def confirm(self,d,p):
+        return self.ingest.confirm(d['id'],Confirm(revision=d['revision'],hash=p['hash'],confirm=True))
+    def step_publish(self):
+        self.ingest.tick();worker.run_once(self.music,self.requests,self.results)
+        self.ingest.tick()
+    def test_reserved_and_path_no_clobber(self):
+        self.assertTrue(reserved_path('Band/_IMPORT/1.flac'))
+        self.assertFalse(reserved_path('Band/_Singles/1.flac'))
+        self.source.write_bytes(b'fixture')
+        for d in ('_import','_nahrazene','_Data','_Singles'):
+            (self.music/d).mkdir();(self.music/d/'1.flac').write_bytes(d.encode())
+        self.store.execute("INSERT INTO jobs(id,state,started) VALUES('scan','running',1)")
+        scan(self.store,self.music,'scan',read=tags)
+        self.assertEqual(self.store.all('SELECT path FROM tracks'),[dict(path='_Singles/1.flac')])
+        target=self.music/'existing';target.mkdir();stage=self.music/'stage';stage.mkdir()
+        with self.assertRaises(OSError):rename_noreplace(stage,target)
+        self.assertTrue(stage.is_dir());self.assertTrue(target.is_dir())
+        with self.assertRaises(ValueError):safe_path(self.music,'../outside')
+        (self.music/'link').symlink_to(self.root,target_is_directory=True)
+        with self.assertRaises(ValueError):safe_path(self.music,'link')
+    def test_discovery_version_and_split(self):
+        self.source.write_bytes(b'x')
+        other=self.incoming/'two.flac';other.write_bytes(b'y')
+        self.ingest.discover()
+        d=self.ingest.list()[0];self.assertEqual(d['state'],'stabilizing')
+        other.write_bytes(b'zmore')
+        self.clock+=62
+        self.ingest.discover()
+        self.assertTrue(any(x['state']=='stabilizing' for x in self.ingest.list()))
+        self.clock+=62
+        with patch('core.ingest.read_tags',tags):self.ingest.discover()
+        d=next(x for x in self.ingest.list() if x['state']=='draft')
+        new=self.ingest.split(d['id'],Group(revision=d['revision'],paths=['_nove/fixture/two.flac']))
+        self.assertEqual(len(new['payload']['files']),1)
+        self.assertEqual(len(self.ingest.draft(d['id'])['payload']['files']),1)
+        with self.assertRaises(HTTPException):self.ingest.edit(d['id'],Edit(revision=d['revision'],files={}))
+        self.assertEqual(self.store.all('SELECT id FROM tracks'),[])
+    def test_add_and_restart_preserves_existing_links(self):
+        d,p=self.ready();orig=file_hash(self.source)
+        job=self.confirm(d,p)
+        self.assertEqual(self.confirm(d,p)['id'],job['id'])
+        self.step_publish()
+        self.assertEqual(self.store.one('SELECT state FROM import_jobs')['state'],'publishing')
+        # Successful publication, then a simulated Core restart before catalog commit.
+        worker.run_once(self.music,self.requests,self.results)
+        self.assertEqual(self.store.all('SELECT id FROM tracks'),[])
+        restarted=Ingest(Store(self.root/'db'),self.music,self.requests,self.results,clock=lambda:self.clock)
+        with patch('core.ingest.read_tags',tags):restarted.tick();restarted.tick()
+        row=self.store.one('SELECT * FROM tracks')
+        self.assertEqual(row['title'],'Tone')
+        self.assertEqual(self.store.one('SELECT state FROM import_jobs')['state'],'completed')
+        self.assertEqual(file_hash(self.source),orig)
+        self.assertEqual(file_hash(self.music/row['path']),orig)
+        self.assertEqual(self.store.all('PRAGMA foreign_key_check'),[])
+        the_id=row['id']
+        self.store.execute('INSERT INTO preferences VALUES(?,1)',(the_id,))
+        self.store.execute("INSERT INTO jobs(id,state,started) VALUES('after','running',1)")
+        scan(self.store,self.music,'after',read=tags,full=True)
+        self.assertEqual(self.store.one('SELECT id FROM tracks')['id'],the_id)
+        self.assertEqual(self.store.one('SELECT value FROM preferences WHERE track_id=?',(the_id,))['value'],1)
+        self.assertEqual(self.store.one('SELECT count(*) n FROM import_receipts')['n'],1)
+    def test_changed_source_and_replacement_blocked(self):
+        d,p=self.ready()
+        r=self.ingest.preview(d['id'],Preview(revision=d['revision'],action='replace'))
+        self.assertTrue(r['blockers'])
+        with self.assertRaises(HTTPException):self.confirm(d,r)
+        p=self.ingest.preview(d['id'],Preview(revision=d['revision']))
+        self.source.write_bytes(b'changed')
+        with self.assertRaises(HTTPException):self.confirm(d,p)
+        self.assertEqual(self.store.all('SELECT id FROM import_jobs'),[])
+    def test_scan_reservation_and_explicit_recovery(self):
+        d,p=self.ready();job=self.confirm(d,p);self.step_publish()
+        self.assertTrue(self.store.one('SELECT 1 FROM import_reservations'))
+        with self.assertRaises(ValueError):snapshot(self.root/'db',self.root/'blocked')
+        worker.run_once(self.music,self.requests,self.results)
+        with patch('core.ingest.read_tags',side_effect=ValueError('forced failure')):self.ingest.tick()
+        self.assertEqual(self.store.one('SELECT state FROM import_jobs')['state'],'recovery_required')
+        self.assertTrue((self.music/p['target']).is_dir())
+        self.ingest.recover(job['id'],Confirm(revision=d['revision'],hash=p['hash'],confirm=True))
+        self.ingest.tick();worker.run_once(self.music,self.requests,self.results);self.ingest.tick()
+        self.assertEqual(self.store.one('SELECT state FROM import_jobs')['state'],'rolled_back')
+        self.assertFalse((self.music/p['target']).exists())
+        self.assertTrue((self.music/'_import'/job['id']).is_dir())
+        self.assertTrue(self.source.exists())
+        self.assertEqual(self.store.all('SELECT * FROM tracks'),[])
+        self.assertEqual(self.store.all('SELECT * FROM import_reservations'),[])
+    def test_cancel_before_publication(self):
+        d,p=self.ready();job=self.confirm(d,p)
+        self.ingest.cancel_job(job['id'],Confirm(revision=d['revision'],hash=p['hash'],confirm=True))
+        self.ingest.tick();worker.run_once(self.music,self.requests,self.results);self.ingest.tick()
+        self.assertEqual(self.store.one('SELECT state FROM import_jobs')['state'],'cancelled')
+        self.assertFalse((self.music/p['target']).exists())
+    def test_provider_disabled_and_no_raw_persist(self):
+        self.source.write_bytes(b'x');d=self.discover()
+        self.ingest.manager=MetadataManager({'iTunes':lambda op,row:Result('review',[dict(external_id='123',name='Candidate',detail='Ephemeral evidence')])},{'iTunes':60})
+        hits=self.ingest.provider_search(d['id'],ProviderSearch(revision=d['revision'],provider='iTunes'))
+        self.assertEqual(hits['hits'][0]['external_id'],'123')
+        selected=self.ingest.provider_select(d['id'],ProviderSelect(revision=d['revision'],token=hits['token'],external_id='123'))
+        self.assertEqual(selected['payload']['links'],[dict(provider='iTunes',external_id='123')])
+        self.assertNotIn('Ephemeral evidence',json.dumps(selected))
+        self.assertEqual(self.store.all('SELECT * FROM external_links'),[])
+    def test_v6_migration_and_backup(self):
+        with sqlite3.connect(self.root/'db') as c:
+            c.execute('PRAGMA foreign_keys=OFF')
+            for table, in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'import_%'").fetchall():
+                c.execute('DROP TABLE '+table)
+            c.execute('PRAGMA user_version=6')
+        self.store=Store(self.root/'db')
+        self.assertEqual(self.store.one('PRAGMA user_version')['user_version'],7)
+        self.assertTrue(list(self.root.glob('db.v6-*.sqlite')))
+        snapshot(self.root/'db',self.root/'snapshot');restore(self.root/'snapshot',self.root/'restored')
+        self.assertEqual(Store(self.root/'restored'/'resoneth.sqlite').one('PRAGMA user_version')['user_version'],7)
+    def test_flac_integrity_and_corruption(self):
+        self.tone();r=analyze(self.source)
+        self.assertEqual(r['integrity'],'verified')
+        self.assertEqual(r['decoded_md5'],r['md5']);self.assertEqual(r['dr_state'],'unverified')
+        data=self.source.read_bytes();self.source.write_bytes(data[:-20])
+        self.assertNotEqual(analyze(self.source)['integrity'],'verified')
+    def test_disabled_api_lan_guard(self):
+        client=TestClient(create_app(self.root/'api',self.music),headers={'X-Resoneth':'1'})
+        self.assertFalse(client.get('/api/v1/import/status').json()['configured'])
+        self.assertEqual(client.get('/api/v1/health').json()['schema'],7)
+        self.assertEqual(client.post('/api/v1/import/discover',json={},headers={'X-Resoneth':'0'}).status_code,403)
+
+    def test_tag_edit_preserves_audio_and_unknown_metadata(self):
+        try:
+            from mutagen.flac import FLAC
+        except ImportError:self.skipTest('mutagen unavailable locally')
+        from worker.ingest import write_tags
+        self.tone()
+        f=FLAC(self.source);f['custom-field']=['one','two'];f['replaygain_track_gain']=['-4.00 dB'];f.save()
+        before=analyze(self.source)
+        write_tags(self.source,{'title':'Edited fixture','originaldate':'2000'})
+        after=analyze(self.source);f=FLAC(self.source)
+        self.assertEqual(before['pcm_sha256'],after['pcm_sha256'])
+        self.assertEqual(before['payload'],after['payload'])
+        self.assertEqual(f['custom-field'],['one','two'])
+        self.assertEqual(f['replaygain_track_gain'],['-4.00 dB'])
+        self.assertEqual(f['title'],['Edited fixture'])

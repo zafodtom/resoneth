@@ -9,6 +9,7 @@ from .catalog import disc_folder, DISC_MARK
 import json
 from collections import Counter, defaultdict
 from .identity import fingerprint
+from .ingest_shared import reserved_path
 from .management import project, CREDITS
 from protocol.messages import media_path, relative_path
 
@@ -45,7 +46,7 @@ def read_tags(file, relative):
     aliases={
         "disctotal":("totaldiscs","TXXX:TOTALDISCS"),"orchestra":("TXXX:ORCHESTRA",),
         "soloist":("TXXX:SOLOIST",),"producer":("TXXX:PRODUCER",),"composer":("TCOM","©wrt"),"lyricist":("TEXT",),"conductor":("TPE3",),
-        "date":("TDRC","TYER","©day"),"compilation":("TCMP","cpil"),
+        "originaldate":("TDOR","TORY"),"tracktotal":("totaltracks","TXXX:TRACKTOTAL"),"date":("TDRC","TYER","©day"),"compilation":("TCMP","cpil"),
         "label":("LABEL","TPUB","publisher"),"catalognumber":("CATALOGNUMBER","catalogno","TXXX:CATALOGNUMBER"),"media":("MEDIA","TMED"),
         "edition":("TXXX:EDITION","TXXX:Edition"),"title":("TIT2","©nam"),"artist":("TPE1","©ART"),"album":("TALB","©alb"),
         "albumartist":("TPE2","aART"),"genre":("TCON","©gen"),"discnumber":("TPOS","disk"),
@@ -127,6 +128,8 @@ def scan(store, root, job_id, read=read_tags, full=False):
     def flush():
         with store.connect() as c:
             c.execute("BEGIN IMMEDIATE")
+            if c.execute("SELECT 1 FROM import_reservations LIMIT 1").fetchone():
+                raise Cancelled
             if c.execute("SELECT 1 FROM jobs WHERE id=? AND state='cancelling'",(job_id,)).fetchone():
                 raise Cancelled
             # Resolve locks against the latest committed values inside this batch.
@@ -171,13 +174,22 @@ def scan(store, root, job_id, read=read_tags, full=False):
     try:
         if not root.is_dir():
             raise OSError("Music root is unavailable")
+        if store.one("SELECT 1 FROM import_reservations LIMIT 1"):
+            raise OSError("Import publication reserved")
         known={r["path"]:r for r in store.all("SELECT id,path,size,mtime_ns,digest,artwork,release_id FROM tracks LEFT JOIN sources s ON id=s.track_id LEFT JOIN catalog x ON id=x.track_id")}
+        # Previously indexed work files must never be selectable or reattached.
+        excluded={p:r for p,r in known.items() if reserved_path(p)}
+        if excluded:
+            with store.connect() as c:
+                c.executemany("INSERT OR IGNORE INTO unavailable VALUES(?,?)",
+                              ((r['id'],time.time()) for r in excluded.values()))
+        known={p:r for p,r in known.items() if p not in excluded}
         original_releases={r['release_id'] for r in known.values()}
         files=[]
         # Enumerate before matching so duplicates never depend on traversal order.
         for directory, dirs, names in os.walk(root,followlinks=False,onerror=walk_error):
             check_cancel()
-            dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+            dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not reserved_path(d))
             candidates = {n.lower():n for n in names}
             cover = next((candidates[x] for x in COVER_NAMES if x in candidates),None)
             if not cover:
@@ -280,6 +292,8 @@ def scan(store, root, job_id, read=read_tags, full=False):
         state="completed" if scanned and not errors else "partial" if scanned else "empty"
         with store.connect() as c:
             c.execute("BEGIN IMMEDIATE")
+            if c.execute("SELECT 1 FROM import_reservations LIMIT 1").fetchone():
+                raise Cancelled
             if c.execute("SELECT 1 FROM jobs WHERE id=? AND state='cancelling'",(job_id,)).fetchone():
                 raise Cancelled
             if not root.is_dir():

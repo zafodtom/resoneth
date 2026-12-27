@@ -363,3 +363,9 @@ E00 (2026-12-27): read-only source audit at dev 314167a9cb9df033f3763d3348ae6c47
 - [ ] AC13-08 · Fault injection each journal/rename/DB receipt/verify/cleanup transition, restart Core and worker, recovery/retry idempotent, same FS, no overwritten unknown path, preserved backup, explicit source cleanup and explicit restoration. Compare history, ratings, playlist items, queues and old/new identities byte-for-byte where invariant.
 - [ ] AC13-09 · Studio browser flow, existing library/index/overview and unmodified HTTP/HTTPS, Core API v1, Linux/Windows/Touch/Seth contracts, full Python, Node/build and existing CI. Measure synthetic performance; NAS measurements separate.
 - [ ] AC13-10 · On private restored DB and isolated share first: verify actual NAS ACL and same-FS/no-clobber semantics, first new album, compare file/DB inventories, then replacement/recovery. Live NAS, first real album, on-device playback and owner-supplied DR references require explicit owner approval; no production writes, tag or release authorized by E00.
+
+### AC13 — initial implementation evidence
+
+- Isolated local Python regression: 188 tests, OK, 1 skipped (Mutagen unavailable locally). Actual synthetic FLAC decode, manifest and additive workflow, stale plan, cancellation, publication/DB recovery, explicit rollback exercised. Existing software contracts exercised by the available regression suite; not physical results.
+- Actual Mutagen tag roundtrip, full Control build/browser, Docker profile and real DSM ACL/rename/fsync behavior require further evidence. CI result must match exact candidate commit.
+- AC13-01–10 are **not closed** as a whole; detailed partial coverage and isolated next steps in [ALPHA13](ALPHA13.md#implementation-candidate--e01e10). Replacement, reference DR and DSD writeback remain blocked; no real media writes, NAS deployment or physical acceptance performed.

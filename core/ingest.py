@@ -1,0 +1,683 @@
+"""Persistent import proposals and Core-owned publication receipt.
+First write-capable path is additive only. Replacement is fail-closed.
+"""
+import json
+import os
+import shutil
+import sqlite3
+import time
+import threading
+import unicodedata
+from pathlib import Path, PurePosixPath
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+from typing import Literal
+from .db import uid
+from .library import read_tags,FIELDS
+from .management import project
+from .ingest_shared import (safe_path,enumerate_files,classify,default_selected,canon,component,
+    signature,read_json,atomic_json,file_hash,stat_info,relparts,reserved_path,MAX_FILES)
+
+FIELDS_EDIT=('albumartist','artist','album','title','date','originaldate','tracknumber',
+             'tracktotal','discnumber','disctotal','genre','label','catalognumber','edition')
+TERMINAL=('completed','cancelled','failed','rolled_back')
+STABILITY_SECONDS=60
+
+def decode(row):
+    return dict(row,**{'payload':json.loads(row['payload'])})
+
+def read_metadata(file,relative):
+    value=read_tags(file,relative)
+    tags=value.get('raw_tags') or {}
+    # Do not use the incoming folder as the artist/album identity.
+    effective={k:tags.get(k) or '' for k in FIELDS_EDIT}
+    return dict(effective=effective,original=effective.copy(),
+                technical={k:value.get(k) for k in ('duration','sample_rate','bits','channels','codec','dr','album_dr','embedded')})
+
+def number(value):
+    text=str(value).split('/')[0]
+    return int(text) if text.isdecimal() and len(text)<=4 and 0<int(text)<=9999 else 0
+
+def year(value):
+    import re
+    return value[:4] if re.match(r'^\d{4}(?:$|[-/])',value) and value[:4]!='0000' else ''
+
+class Revision(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    revision:int=Field(ge=1)
+
+class Edit(Revision):
+    files:dict[str,dict]=Field(max_length=MAX_FILES)
+    kind:Literal['album','compilation','soundtrack','singles']='album'
+
+class Group(Revision):
+    paths:list[str]=Field(min_length=1,max_length=MAX_FILES)
+
+class Merge(Revision):
+    other:str=Field(max_length=80)
+    other_revision:int=Field(ge=1)
+
+class Preview(Revision):
+    action:Literal['add','keep_both','replace','materials','defer']='add'
+    allow_duplicate:bool=False
+
+class ProviderSearch(Revision):
+    provider:Literal['MusicBrainz','Discogs','iTunes','TheAudioDB']
+
+class ProviderSelect(Revision):
+    token:str=Field(max_length=64)
+    external_id:str=Field(max_length=80)
+
+class Confirm(Revision):
+    hash:str=Field(min_length=64,max_length=64)
+    confirm:bool=False
+
+class Ingest:
+    def __init__(self,store,root,requests=None,results=None,clock=time.time,manager=None):
+        self.store=store;self.root=Path(root);self.requests=Path(requests) if requests else None
+        self.results=Path(results) if results else None;self.clock=clock
+        self.lock=threading.RLock();self.manager=manager;self.provider_previews={}
+
+    @property
+    def configured(self):
+        return bool(self.requests and self.results and self.requests.is_dir() and self.results.is_dir())
+
+    def online(self):
+        if not self.configured:return False
+        try:
+            beat=read_json(self.results/'heartbeat.json')
+            return beat['version']==1 and 0<=self.clock()-beat['at']<30
+        except (OSError,ValueError,TypeError,KeyError):return False
+
+    def draft(self,id):
+        row=self.store.one('SELECT * FROM import_drafts WHERE id=?',(id,))
+        if not row:raise HTTPException(404,'Návrh neexistuje.')
+        return decode(row)
+
+    def check(self,id,rev):
+        row=self.draft(id)
+        if row['revision']!=rev or row['state'] in ('completed','confirmed','cancelled'):
+            raise HTTPException(409,'Návrh se změnil nebo již byl potvrzen.')
+        return row
+
+    def save(self,row,payload,state,revision=None):
+        rev=row['revision'] if revision is None else revision
+        with self.store.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            if c.execute('UPDATE import_drafts SET revision=?,state=?,payload=?,updated=? WHERE id=? AND revision=?',
+                (rev,state,json.dumps(payload,ensure_ascii=False),self.clock(),row['id'],row['revision'])).rowcount!=1:
+                raise HTTPException(409,'Návrh se změnil.')
+            if rev!=row['revision']:
+                c.execute('DELETE FROM import_plans WHERE draft_id=? AND NOT EXISTS (SELECT 1 FROM import_jobs j WHERE j.draft_id=import_plans.draft_id AND j.revision=import_plans.revision)',(row['id'],))
+
+    def discover(self):
+        if not self.root.is_dir():raise HTTPException(503,'Hudební zdroj není dostupný.')
+        incoming=safe_path(self.root,'_nove',missing=True)
+        if not incoming.exists():return []
+        if not incoming.is_dir():raise HTTPException(409,'_nove není adresář.')
+        now=self.clock()
+        for folder in sorted(incoming.iterdir()):
+            if folder.name.startswith('.') or folder.is_symlink() or not folder.is_dir():continue
+            source='_nove/'+folder.name
+            try:
+                rows=enumerate_files(self.root,source)
+            except (OSError,ValueError):continue
+            if not any(classify(r['path'])=='audio' for r in rows):continue
+            stamp=signature(rows)
+            existing=self.store.one('SELECT * FROM import_drafts WHERE source_key=? ORDER BY created DESC LIMIT 1',(source,))
+            if existing and existing['signature']==stamp:
+                if existing['state']!='stabilizing' or now-existing['stable_since']<STABILITY_SECONDS:continue
+                payload=json.loads(existing['payload'])
+                for item in payload['files']:
+                    if item['role']=='audio':
+                        try:item.update(read_metadata(safe_path(self.root,item['path'],file=True),item['path']))
+                        except Exception:item['error']='Metadata nelze přečíst.'
+                self.save(existing,payload,'draft',existing['revision']+1)
+                continue
+            if existing and existing['state'] in ('confirmed','analyzing'):continue
+            if existing and existing['state'] not in ('completed','cancelled'):
+                # Invalidate the outdated draft, without touching incoming files.
+                self.store.execute("UPDATE import_drafts SET state='cancelled',updated=? WHERE id=?",(now,existing['id']))
+            payload=dict(kind='album',files=[dict(r,role=classify(r['path']),selected=default_selected(r['path'])) for r in rows])
+            self.store.execute('INSERT INTO import_drafts VALUES(?,?,?,?,?,?,?,?,?)',
+                (uid(),source,1,'stabilizing',stamp,now,json.dumps(payload,ensure_ascii=False),now,now))
+        return self.list()
+
+    def list(self):
+        return [dict(id=r['id'],source=r['source_key'],revision=r['revision'],state=r['state'],
+                     files=len(json.loads(r['payload'])['files']),updated=r['updated'])
+                for r in self.store.all('SELECT * FROM import_drafts ORDER BY updated DESC LIMIT 200')]
+
+    def current(self,row):
+        for f in row['payload']['files']:
+            source=safe_path(self.root,f['path'],file=True)
+            if stat_info(source)!={k:f[k] for k in ('size','mtime_ns')}:
+                raise HTTPException(409,'Vstup se změnil. Obnovte detekci.')
+
+    def edit(self,id,body):
+        row=self.check(id,body.revision)
+        if row['state'] in ('stabilizing','analyzing'):raise HTTPException(409,'Vyčkejte na přípravu.')
+        self.current(row)
+        payload=row['payload'];files={x['path']:x for x in payload['files']}
+        if not set(body.files)<=set(files):raise HTTPException(422,'Neznámý soubor.')
+        for path,fields in body.files.items():
+            f=files[path]
+            if not set(fields)<= {'selected','tags'}:raise HTTPException(422,'Neznámá změna.')
+            if 'selected' in fields:
+                if type(fields['selected']) is not bool or f['role']=='unknown' and fields['selected']:
+                    raise HTTPException(422,'Neplatný výběr.')
+                f['selected']=fields['selected']
+            if 'tags' in fields:
+                tags=fields['tags']
+                if f['role']!='audio' or not isinstance(tags,dict) or not set(tags)<=set(FIELDS_EDIT):
+                    raise HTTPException(422,'Neplatný tag.')
+                for k,v in tags.items():
+                    if not isinstance(v,str) or len(v)>1000 or any(ord(x)<32 for x in v):
+                        raise HTTPException(422,'Neplatná hodnota tagu.')
+                    f.setdefault('effective',{})[k]=v.strip()
+        payload['kind']=body.kind
+        self.save(row,payload,'draft',row['revision']+1)
+        return self.draft(id)
+
+    def split(self,id,body):
+        row=self.check(id,body.revision)
+        if row['state']!='draft':raise HTTPException(409,'Rozdělit lze připravený návrh.')
+        paths=set(body.paths)
+        files=row['payload']['files']
+        moved=[x for x in files if x['path'] in paths];kept=[x for x in files if x['path'] not in paths]
+        if len(moved)!=len(paths) or not all(any(f['role']=='audio' for f in group) for group in (moved,kept)):
+            raise HTTPException(422,'Obě skupiny musí obsahovat zvukové soubory.')
+        self.current(row)
+        new=uid();now=self.clock()
+        with self.store.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            c.execute('UPDATE import_drafts SET payload=?,revision=revision+1,updated=? WHERE id=? AND revision=?',
+                (json.dumps(dict(row['payload'],files=kept)),now,id,row['revision']))
+            c.execute('DELETE FROM import_plans WHERE draft_id=?',(id,))
+            c.execute('INSERT INTO import_drafts VALUES(?,?,?,?,?,?,?,?,?)',
+                (new,row['source_key']+'#'+new,1,'draft',signature(moved),now,
+                 json.dumps(dict(kind=row['payload']['kind'],files=moved)),now,now))
+        return self.draft(new)
+
+    def send(self,req):
+        if not self.configured:raise OSError('Worker IPC unavailable')
+        path=self.requests/(req['id']+'.'+req['action']+'.json')
+        if path.exists():
+            if read_json(path)!=req:raise ValueError('IPC conflict')
+        else:atomic_json(path,req)
+
+    def result(self,req):
+        try:r=read_json(self.results/(req['id']+'.'+req['action']+'.json'))
+        except FileNotFoundError:return None
+        if any(r.get(k)!=req.get(k) for k in ('id','hash','epoch','action','version')):
+            raise ValueError('IPC receipt mismatch')
+        return r
+
+    def analyze(self,id,body):
+        row=self.check(id,body.revision)
+        if row['state']!='draft' or not self.online():raise HTTPException(409,'Návrh nebo Worker není připraven.')
+        self.current(row)
+        # Analyze every FLAC/DSD plus selected materials; cache by exact source bytes.
+        files=[dict(source=f['path'],size=f['size'],mtime_ns=f['mtime_ns']) for f in row['payload']['files'] if f['role']=='audio' or f['selected']]
+        req=dict(version=1,id=uid(),epoch=uid(),action='analyze',files=files,hash=signature(files))
+        payload=row['payload'];payload['analysis_request']=req
+        self.save(row,payload,'analyzing')
+        self.send(req)
+        return self.draft(id)
+
+    def reconcile_analysis(self,row):
+        data=row['payload'];req=data['analysis_request']
+        self.send(req);r=self.result(req)
+        if r is None:return
+        data.pop('analysis_request',None)
+        if r.get('ok'):
+            found={f['source']:f for f in r['files']}
+            if set(found)!={f['source'] for f in req['files']}:raise ValueError('Incomplete analysis')
+            for item in data['files']:
+                value=found.get(item['path'])
+                if value:
+                    item['analysis']=value
+                    if value.get('payload') and value.get('integrity')=='verified':
+                        self.store.execute('INSERT OR REPLACE INTO import_analysis VALUES(?,?,?,?,?,?)',
+                            (value['payload'],value.get('method','unknown'),value.get('decoder','unknown'),
+                             'native PCM',json.dumps(value),self.clock()))
+        else:data['analysis_error']=r.get('error','analysis_failed')
+        self.save(row,data,'draft',row['revision']+1)
+
+    def provider_search(self,id,body):
+        row=self.check(id,body.revision)
+        if row['state']!='draft' or self.manager is None:
+            raise HTTPException(409,'Návrh není připraven.')
+        audio=next((x for x in row['payload']['files'] if x['role']=='audio' and x['selected']),None)
+        t=(audio or {}).get('effective',{})
+        if not t.get('album') or not (t.get('albumartist') or t.get('artist')):
+            raise HTTPException(422,'Doplňte album a interpreta.')
+        result=self.manager.attempt(body.provider,'release',dict(album=t['album'],album_artist=t.get('albumartist',''),
+            artist=t.get('artist',''),title=t.get('title','')))
+        hits=[]
+        if isinstance(result.value,list):
+            for hit in result.value[:10]:
+                if not isinstance(hit,dict):continue
+                key=str(hit.get('external_id') or hit.get('mbid') or '')
+                if body.provider=='MusicBrainz':
+                    from uuid import UUID
+                    try:
+                        if str(UUID(key))!=key:continue
+                    except ValueError:continue
+                elif not key.isascii() or not key.isdigit():continue
+                hits.append(dict(external_id=key,**{k:str(hit.get(k) or '')[:300] for k in ('name','year','credit','detail')}))
+        now=self.clock()
+        self.provider_previews={k:v for k,v in self.provider_previews.items() if v[0]>now}
+        while len(self.provider_previews)>=32:self.provider_previews.pop(next(iter(self.provider_previews)))
+        token=uid()
+        self.provider_previews[token]=(now+300,id,body.revision,body.provider,{h['external_id'] for h in hits})
+        return dict(token=token,hits=hits,state=result.state,retry=result.retry)
+
+    def provider_select(self,id,body):
+        row=self.check(id,body.revision);preview=self.provider_previews.pop(body.token,None)
+        if not preview or preview[0]<=self.clock() or preview[1:3]!=(id,body.revision) or body.external_id not in preview[4]:
+            raise HTTPException(409,'Obnovte externí náhled.')
+        if preview[3] not in self.manager.adapters:raise HTTPException(409,'Zdroj je vypnutý.')
+        data=row['payload']
+        links={x['provider']:x for x in data.get('links',[])}
+        links[preview[3]]=dict(provider=preview[3],external_id=body.external_id)
+        data['links']=list(links.values())
+        self.save(row,data,'draft',row['revision']+1)
+        return self.draft(id)
+
+    def candidates(self,album,artist,files):
+        rows=self.store.all("""SELECT r.id,r.folder,a.title,a.artist,count(t.id) tracks,
+           min(t.bits) bits,max(t.sample_rate) sample_rate,min(t.dr) dr
+           FROM releases r JOIN albums a ON r.album_id=a.id JOIN catalog x ON x.release_id=r.id
+           JOIN tracks t ON t.id=x.track_id GROUP BY r.id""")
+        def key(x):
+            return ''.join(ch for ch in unicodedata.normalize('NFD',x.casefold()) if not unicodedata.combining(ch)).strip()
+        names=lambda a:{key(a),key(' '.join(reversed(a.split())))}
+        result=[]
+        for r in rows:
+            if key(r['title'])==key(album) and names(r['artist'])&names(artist):
+                r['reason']='Shoda názvu a interpreta';result.append(r)
+        for f in files:
+            digest=f.get('analysis',{}).get('payload')
+            if not digest:continue
+            for r in self.store.all("""SELECT r.id,r.folder,a.title,a.artist,t.title track,t.disc,t.track position,t.dr
+                FROM sources s JOIN tracks t ON s.track_id=t.id JOIN catalog x ON x.track_id=t.id
+                JOIN releases r ON x.release_id=r.id JOIN albums a ON r.album_id=a.id WHERE s.digest=?""",(digest,)):
+                if not any(x['id']==r['id'] for x in result):
+                    r['reason']='Shodný audio payload';result.append(r)
+        for candidate in result[:20]:
+            previous=self.store.all("""SELECT t.id,t.title,t.artist,t.disc,t.track,t.duration,t.sample_rate,t.bits,t.channels,t.dr,t.size,
+                s.digest,(SELECT count(*) FROM queue_entries q WHERE q.track_id=t.id) queued,
+                (SELECT count(*) FROM playlist_items p WHERE p.track_id=t.id) playlists,
+                (SELECT count(*) FROM history h WHERE h.track_id=t.id) history,
+                EXISTS(SELECT 1 FROM preferences p WHERE p.track_id=t.id) rated
+                FROM tracks t JOIN catalog x ON t.id=x.track_id LEFT JOIN sources s ON t.id=s.track_id
+                WHERE x.release_id=? ORDER BY t.disc,t.track,t.id LIMIT 500""",(candidate['id'],))
+            comparison=[]
+            for old in previous:
+                options=[f for f in files if number(f.get('effective',{}).get('discnumber',''))==old['disc']
+                    and number(f.get('effective',{}).get('tracknumber',''))==old['track']]
+                f=options[0] if len(options)==1 else None
+                compare=dict(old=old,new=None,match='unresolved')
+                if f:
+                    tech=f.get('technical',{});tags=f.get('effective',{})
+                    identical=bool(old['digest'] and old['digest']==f.get('analysis',{}).get('payload'))
+                    compare.update(new=dict(path=f['path'],title=tags.get('title'),artist=tags.get('artist'),
+                        duration=tech.get('duration'),sample_rate=tech.get('sample_rate'),bits=tech.get('bits'),
+                        channels=tech.get('channels'),dr=tech.get('dr'),size=f['size']),
+                        match='payload' if identical else 'position_only')
+                comparison.append(compare)
+            candidate['comparison']=comparison
+        return result[:20]
+
+    def preview(self,id,body):
+        row=self.check(id,body.revision)
+        if row['state']!='draft':raise HTTPException(409,'Návrh není připraven.')
+        self.current(row)
+        data=row['payload'];files=[f for f in data['files'] if f['selected']];audio=[f for f in files if f['role']=='audio']
+        blockers=[];warnings=[];planned=[];target='';candidates=[]
+        try:
+            if not audio:raise ValueError('Vyberte zvukové soubory.')
+            fields=[f.get('effective',{}) for f in audio]
+            first=fields[0];artist=first.get('albumartist') or first.get('artist','');album=first.get('album','')
+            if not artist or not album:raise ValueError('Doplňte interpreta alba a album.')
+            if any(not t.get('albumartist') or t.get('albumartist')!=artist or t.get('album')!=album or not t.get('title') or not t.get('artist') for t in fields):
+                raise ValueError('Doplňte povinná metadata a sjednoťte album / interpreta alba.')
+            discs=[number(t.get('discnumber', '')) for t in fields];tracks=[number(t.get('tracknumber','')) for t in fields]
+            if not all(discs) or not all(tracks) or len(set(zip(discs,tracks)))!=len(tracks):raise ValueError('Chybějící nebo kolidující čísla skladeb/disků.')
+            original=year(first.get('originaldate','')) or year(first.get('date',''))
+            if not original:warnings.append('Chybí původní rok; v názvu se nepoužije.')
+            if any(not t.get('genre') for t in fields):warnings.append('Chybí žánr.')
+            formats={'DSD' if Path(f['path']).suffix.lower()!='.flac' else 'Hi-Res' if ((f.get('technical',{}).get('bits') or 0)>16 or (f.get('technical',{}).get('sample_rate') or 0)>44100) else 'FLAC' for f in audio}
+            if len(formats)!=1:raise ValueError('Smíšené formáty vyžadují rozdělení.')
+            fmt=next(iter(formats))
+            parent={'compilation':'VariousArtists','soundtrack':'OST'}.get(data['kind'],component(artist))
+            folder=component(artist+' - '+album+(' ('+original+')' if original else '')+' ['+fmt+']'+(' '+first['edition'] if first.get('edition') else ''))
+            if data['kind']=='singles':folder='_Singles'
+            target=parent+'/'+folder
+            if safe_path(self.root,target,missing=True).exists():blockers.append('Cílový adresář již existuje.')
+            # Imported tracks are written only after verified PCM checks; keep DSD blocked.
+            for f,t,d,n in zip(audio,fields,discs,tracks):
+                analysis=f.get('analysis',{})
+                if analysis.get('integrity')!='verified' or Path(f['path']).suffix.lower()!='.flac':
+                    blockers.append('Chybí ověřená integrita nebo bezpečný zapisovač: '+PurePosixPath(f['path']).name)
+                digits=3 if max(x for x,di in zip(tracks,discs) if di==d)>99 else 2
+                dest=(f'CD{d}/' if max(discs)>1 and data['kind']!='singles' else '')+component(str(n).zfill(digits)+' - '+t['artist']+' - '+t['title'])+Path(f['path']).suffix.lower()
+                effective=dict(t,tracknumber=str(n),discnumber=str(d),disctotal=str(max(discs)))
+                if data['kind']!='singles':effective['tracktotal']=str(sum(di==d for di in discs))
+                changes={k:v for k,v in effective.items() if v!=f.get('original',{}).get(k,'')}
+                planned.append(dict(source=f['path'],dest=dest,size=f['size'],mtime_ns=f['mtime_ns'],
+                    sha256=analysis.get('sha256',''),analysis=analysis,changes=changes,role='audio'))
+            cover=None
+            for f in files:
+                if f['role']=='audio':continue
+                if data['kind']=='singles':warnings.append('Doprovodný soubor Singles nebude importován.');continue
+                name=PurePosixPath(f['path']).name;ext=Path(name).suffix.lower()
+                if f['role']=='artwork':
+                    if cover is None and ext=='.jpg' and Path(name).stem.casefold() in ('cover','folder','front'):
+                        from PIL import Image
+                        try:
+                            with Image.open(safe_path(self.root,f['path'],file=True),formats=['JPEG']) as image:
+                                if image.width*image.height>40_000_000:raise ValueError('Obal je příliš velký.')
+                                image.verify()
+                        except (OSError,ValueError):
+                            blockers.append('Hlavní obal nelze ověřit.')
+                        dest='cover.jpg';cover=f
+                    else:dest='Artwork/'+component(name)
+                elif ext=='.lrc':
+                    # Map sidecar only when original stem matches exactly one selected audio.
+                    matches=[r for r in planned if Path(r['source']).stem==Path(name).stem]
+                    if len(matches)!=1:warnings.append('LRC bez jednoznačné skladby zůstane na vstupu.');continue
+                    dest=str(PurePosixPath(matches[0]['dest']).with_suffix('.lrc'))
+                else:dest=component(name)
+                selected=f.get('analysis',{})
+                if not selected.get('sha256'):blockers.append('Doprovodný soubor nebyl ověřen: '+name)
+                planned.append(dict(source=f['path'],dest=dest,size=f['size'],mtime_ns=f['mtime_ns'],
+                    sha256=selected.get('sha256',''),changes={},role=f['role']))
+            if not cover and not any(f.get('technical',{}).get('embedded') for f in audio):warnings.append('Chybí hlavní obal.')
+            if len({canon(r['dest']) for r in planned})!=len(planned):blockers.append('Kolize názvů souborů.')
+            candidates=self.candidates(album,artist,audio)
+            if candidates and not (body.action=='keep_both' and body.allow_duplicate):blockers.append('Existuje možné vydání nebo duplicita. Rozhodněte výslovně.')
+            if body.action not in ('add','keep_both'):blockers.append('Tato operace není bezpečnostně uvolněna.')
+            if shutil.disk_usage(self.root).free < sum(f['size'] for f in planned)+1024*1024:blockers.append('Nedostatek volného místa.')
+        except (ValueError,OSError) as exc:
+            blockers.append(str(exc) if isinstance(exc,ValueError) else 'Zdroj nebo cíl není dostupný.')
+        plan=dict(action='add',decision=body.action,target=target,files=planned,candidates=candidates,
+                  catalog_revision=self.store.one("SELECT revision FROM overview_sections WHERE name='catalog'")['revision'],
+                  links=data.get('links',[]),
+                  warnings=list(dict.fromkeys(warnings)),blockers=list(dict.fromkeys(blockers)),
+                  excluded=[f['path'] for f in data['files'] if f['path'] not in {r['source'] for r in planned}])
+        digest=signature(plan)
+        self.store.execute('INSERT OR REPLACE INTO import_plans VALUES(?,?,?,?)',(id,body.revision,digest,json.dumps(plan,ensure_ascii=False)))
+        return dict(plan,hash=digest,revision=body.revision)
+
+    def confirm(self,id,body):
+        existing=self.store.one('SELECT * FROM import_jobs WHERE draft_id=? AND revision=?',(id,body.revision))
+        if existing and existing['plan_hash']==body.hash and body.confirm:return existing
+        row=self.check(id,body.revision)
+        if not body.confirm or not self.online():raise HTTPException(409,'Vyžaduje se potvrzení a dostupný Worker.')
+        self.current(row)
+        saved=self.store.one('SELECT * FROM import_plans WHERE draft_id=? AND revision=?',(id,body.revision))
+        if not saved or saved['hash']!=body.hash:raise HTTPException(409,'Neaktuální náhled.')
+        plan=json.loads(saved['payload'])
+        if plan['blockers'] or not plan['target']:raise HTTPException(409,'Náhled obsahuje blokátory.')
+        self.revalidate(plan)
+        job=uid();epoch=uid()
+        try:
+            with self.store.connect() as c:
+                c.execute('BEGIN IMMEDIATE')
+                c.execute('INSERT INTO import_jobs VALUES(?,?,?,?,?,?,?,NULL)',(job,id,body.revision,body.hash,epoch,'staging',self.clock()))
+                c.execute("UPDATE import_drafts SET state='confirmed',updated=? WHERE id=? AND revision=?",(self.clock(),id,body.revision))
+                c.execute('INSERT INTO import_events VALUES(?,?,?,?)',(job,1,'staging',self.clock()))
+        except sqlite3.IntegrityError:raise HTTPException(409,'Jiný import již probíhá.')
+        return self.store.one('SELECT * FROM import_jobs WHERE id=?',(job,))
+
+    def revalidate(self,plan):
+        if self.store.one("SELECT revision FROM overview_sections WHERE name='catalog'")['revision']!=plan['catalog_revision']:
+            raise HTTPException(409,'Katalog se změnil. Obnovte náhled.')
+        if safe_path(self.root,plan['target'],missing=True).exists():raise HTTPException(409,'Cíl již existuje.')
+        if self.store.one("SELECT 1 FROM tracks WHERE substr(path,1,?)=? LIMIT 1",
+                          (len(plan['target'])+1,plan['target']+'/')):
+            raise HTTPException(409,'Cíl je již v katalogu.')
+        for row in plan['files']:
+            source=safe_path(self.root,row['source'],file=True)
+            if stat_info(source)!={k:row[k] for k in ('size','mtime_ns')} or file_hash(source)!=row['sha256']:
+                raise HTTPException(409,'Vstup se změnil.')
+
+    def job_state(self,id,state,error=None):
+        with self.store.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            c.execute('UPDATE import_jobs SET state=?,updated=?,error=? WHERE id=?',(state,self.clock(),error,id))
+            c.execute('INSERT INTO import_events SELECT ?,coalesce(max(seq),0)+1,?,? FROM import_events WHERE job_id=?',
+                      (id,state,self.clock(),id))
+            if state=='failed':
+                c.execute("UPDATE import_drafts SET state='draft',revision=revision+1,updated=? WHERE id=(SELECT draft_id FROM import_jobs WHERE id=?) AND state='confirmed'",(self.clock(),id))
+
+    def envelope(self,job,plan,action):
+        return dict(version=1,id=job['id'],epoch=job['epoch'],hash=job['plan_hash'],action=action,plan=plan)
+
+    def reserve(self,job,plan):
+        self.revalidate(plan)
+        with self.store.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            if c.execute("SELECT 1 FROM jobs WHERE state IN ('running','cancelling')").fetchone():return False
+            if c.execute("SELECT revision FROM overview_sections WHERE name='catalog'").fetchone()[0]!=plan['catalog_revision']:
+                raise HTTPException(409,'Katalog se změnil.')
+            if c.execute("SELECT 1 FROM tracks WHERE substr(path,1,?)=?",(len(plan['target'])+1,plan['target']+'/')).fetchone():
+                raise HTTPException(409,'Cíl se změnil.')
+            c.execute('INSERT INTO import_reservations VALUES(?,?)',(plan['target'],job['id']))
+            c.execute("UPDATE import_jobs SET state='publishing',updated=? WHERE id=?",(self.clock(),job['id']))
+            c.execute('INSERT INTO import_events SELECT ?,coalesce(max(seq),0)+1,?,? FROM import_events WHERE job_id=?',
+                      (job['id'],'publishing',self.clock(),job['id']))
+        return True
+
+    def commit(self,job,plan,result):
+        if result.get('target')!=plan['target']:raise ValueError('Invalid target receipt')
+        published={f['dest']:f for f in result['files']}
+        if set(published)!={f['dest'] for f in plan['files']}:raise ValueError('Incomplete published tree')
+        tree=enumerate_files(self.root,plan['target'])
+        if {f['path'] for f in tree}!={plan['target']+'/'+r['dest'] for r in plan['files']}:raise ValueError('Unexpected published files')
+        entries=[]
+        cover=next((plan['target']+'/'+r['dest'] for r in plan['files'] if r['dest']=='cover.jpg'),None)
+        for row in plan['files']:
+            rel=plan['target']+'/'+row['dest'];file=safe_path(self.root,rel,file=True)
+            evidence=published[row['dest']]
+            if file_hash(file)!=evidence['sha256']:raise ValueError('Published hash mismatch')
+            if row['role']!='audio':continue
+            if evidence['analysis'].get('pcm_sha256')!=row['analysis'].get('pcm_sha256'):raise ValueError('Audio receipt mismatch')
+            value=read_tags(file,rel)
+            value.update(id=uid(),path=rel,digest=evidence['analysis']['payload'],artwork=cover,scanning=True,**stat_info(file))
+            entries.append(value)
+        with self.store.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            if c.execute('SELECT 1 FROM import_receipts WHERE job_id=?',(job['id'],)).fetchone():return
+            if c.execute("SELECT revision FROM overview_sections WHERE name='catalog'").fetchone()[0]!=plan['catalog_revision']:
+                raise ValueError('Catalogue changed after reservation')
+            if not c.execute('SELECT 1 FROM import_reservations WHERE job_id=? AND path=?',(job['id'],plan['target'])).fetchone():
+                raise ValueError('Missing reservation')
+            for t in entries:
+                c.execute("INSERT INTO tracks("+','.join(FIELDS)+") VALUES ("+','.join('?' for _ in FIELDS)+")",tuple(t.get(k) for k in FIELDS))
+                c.execute('INSERT INTO sources VALUES(?,?)',(t['id'],t['digest']))
+                c.execute('INSERT INTO media_info VALUES(?,?,?)',(t['id'],t.get('discs',0),int(t.get('embedded',False))))
+                project(c,t)
+            releases={c.execute('SELECT release_id FROM catalog WHERE track_id=?',(t['id'],)).fetchone()[0] for t in entries}
+            if len(releases)!=1:raise ValueError('Imported release identity is ambiguous')
+            release=next(iter(releases))
+            for link in plan.get('links',[]):
+                if c.execute("SELECT 1 FROM external_links WHERE kind='release' AND entity=? AND provider=? AND external_id<>? AND state IN ('manual','automatic')",
+                             (release,link['provider'],link['external_id'])).fetchone():
+                    raise ValueError('Confirmed external identity conflict')
+                c.execute("INSERT OR IGNORE INTO external_links VALUES('release',?,?,?,'manual',?)",
+                          (release,link['provider'],link['external_id'],self.clock()))
+            c.execute('INSERT INTO import_receipts VALUES(?,?,?,?)',(job['id'],job['plan_hash'],json.dumps(result),self.clock()))
+            c.execute("UPDATE import_jobs SET state='completed',error=NULL,updated=? WHERE id=?",(self.clock(),job['id']))
+            c.execute("UPDATE import_drafts SET state='completed',updated=? WHERE id=?",(self.clock(),job['draft_id']))
+            c.execute('DELETE FROM import_reservations WHERE job_id=?',(job['id'],))
+            c.execute('INSERT INTO import_events SELECT ?,coalesce(max(seq),0)+1,?,? FROM import_events WHERE job_id=?',
+                      (job['id'],'completed',self.clock(),job['id']))
+
+    def tick(self):
+        if not self.configured:return
+        with self.lock:
+            for d in self.store.all("SELECT * FROM import_drafts WHERE state='analyzing'"):
+                try:self.reconcile_analysis(decode(d))
+                except (ValueError,OSError,sqlite3.Error):continue
+            for job in self.store.all("SELECT * FROM import_jobs WHERE state IN ('staging','waiting_safe','publishing','recovery_required','rolling_back')"):
+                saved=self.store.one('SELECT payload FROM import_plans WHERE draft_id=? AND revision=?',(job['draft_id'],job['revision']))
+                if not saved:continue
+                plan=json.loads(saved['payload'])
+                try:
+                    if job['state']=='rolling_back':
+                        req=self.envelope(job,plan,'rollback');self.send(req);r=self.result(req)
+                        if r is None:continue
+                        if not r.get('ok'):
+                            self.job_state(job['id'],'recovery_required','rollback_unverified');continue
+                        if safe_path(self.root,plan['target'],missing=True).exists():
+                            raise ValueError('Rollback not verified')
+                        with self.store.connect() as c:
+                            c.execute('BEGIN IMMEDIATE')
+                            c.execute("UPDATE import_jobs SET state='rolled_back',updated=?,error=NULL WHERE id=?",(self.clock(),job['id']))
+                            c.execute("UPDATE import_drafts SET state='cancelled',updated=? WHERE id=?",(self.clock(),job['draft_id']))
+                            c.execute('DELETE FROM import_reservations WHERE job_id=?',(job['id'],))
+                        continue
+                    if job['state']=='staging':
+                        req=self.envelope(job,plan,'stage');self.send(req);r=self.result(req)
+                        if r is None:continue
+                        if not r.get('ok'):self.job_state(job['id'],'failed',r.get('error'));continue
+                        self.job_state(job['id'],'waiting_safe');job['state']='waiting_safe'
+                    if job['state']=='waiting_safe':
+                        if not self.reserve(job,plan):continue
+                        job['state']='publishing'
+                    if job['state'] in ('publishing','recovery_required'):
+                        if job.get('error')=='rollback_unverified':continue
+                        req=self.envelope(job,plan,'publish');self.send(req);r=self.result(req)
+                        if r is None:continue
+                        if not r.get('ok'):
+                            if job['state']!='recovery_required':self.job_state(job['id'],'recovery_required',r.get('error'))
+                            continue
+                        self.commit(job,plan,r)
+                except Exception:
+                    if job['state'] in ('publishing','recovery_required','rolling_back'):
+                        if job['state']!='recovery_required':self.job_state(job['id'],'recovery_required','rollback_unverified' if job['state']=='rolling_back' else 'verification_failed')
+                    elif job['state']=='waiting_safe':
+                        self.job_state(job['id'],'failed','revalidation_failed')
+
+    def cancel_job(self,id,body):
+        job=self.store.one('SELECT * FROM import_jobs WHERE id=?',(id,))
+        if not job or not body.confirm or job['plan_hash']!=body.hash or job['revision']!=body.revision or job['state'] not in ('staging','waiting_safe'):
+            raise HTTPException(409,'Zrušení není bezpečné nebo potvrzení neplatí.')
+        with self.store.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            if c.execute("SELECT 1 FROM import_reservations WHERE job_id=?",(id,)).fetchone():
+                raise HTTPException(409,'Publikace již začala.')
+            c.execute("UPDATE import_jobs SET state='cancelled',updated=? WHERE id=?",(self.clock(),id))
+            c.execute("UPDATE import_drafts SET state='cancelled',updated=? WHERE id=?",(self.clock(),job['draft_id']))
+            c.execute('INSERT INTO import_events SELECT ?,coalesce(max(seq),0)+1,?,? FROM import_events WHERE job_id=?',
+                      (id,'cancelled',self.clock(),id))
+        return self.store.one('SELECT * FROM import_jobs WHERE id=?',(id,))
+
+    def recover(self,id,body):
+        job=self.store.one('SELECT * FROM import_jobs WHERE id=?',(id,))
+        if not job or not body.confirm or job['plan_hash']!=body.hash or job['revision']!=body.revision or job['state']!='recovery_required':
+            raise HTTPException(409,'Neplatný požadavek na obnovu.')
+        plan=json.loads(self.store.one('SELECT payload FROM import_plans WHERE draft_id=? AND revision=?',(job['draft_id'],job['revision']))['payload'])
+        if self.result(self.envelope(job,plan,'publish')) is None:
+            raise HTTPException(409,'Publikace ještě nemá konečný výsledek.')
+        with self.store.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            if c.execute('SELECT 1 FROM import_receipts WHERE job_id=?',(id,)).fetchone():
+                raise HTTPException(409,'Databázový commit již proběhl.')
+            if c.execute("SELECT 1 FROM tracks WHERE substr(path,1,?)=? LIMIT 1",(len(plan['target'])+1,plan['target']+'/')).fetchone():
+                raise HTTPException(409,'Cíl je již v katalogu.')
+            if not c.execute('SELECT 1 FROM import_reservations WHERE job_id=?',(id,)).fetchone():
+                raise HTTPException(409,'Chybí rezervace.')
+            c.execute("UPDATE import_jobs SET state='rolling_back',updated=? WHERE id=?",(self.clock(),id))
+        return self.store.one('SELECT * FROM import_jobs WHERE id=?',(id,))
+
+    def pause(self,id,body):
+        row=self.check(id,body.revision)
+        if row['state']!='draft':raise HTTPException(409,'Pozastavit lze pouze rozpracovaný návrh před spuštěním úlohy.')
+        self.save(row,row['payload'],'paused',row['revision']+1)
+        return self.draft(id)
+
+    def resume(self,id,body):
+        row=self.check(id,body.revision)
+        if row['state']!='paused':raise HTTPException(409,'Návrh není pozastaven.')
+        self.current(row)
+        self.save(row,row['payload'],'draft',row['revision']+1)
+        return self.draft(id)
+
+    def merge(self,id,body):
+        left=self.check(id,body.revision)
+        right=self.check(body.other,body.other_revision)
+        if left['id']==right['id'] or any(r['state']!='draft' for r in (left,right)):
+            raise HTTPException(409,'Sloučit lze dva různé rozpracované návrhy.')
+        self.current(left);self.current(right)
+        files=left['payload']['files']+right['payload']['files']
+        if len(files)>MAX_FILES or len({f['path'] for f in files})!=len(files):raise HTTPException(409,'Skupiny se překrývají.')
+        if left['payload'].get('links') or right['payload'].get('links'):
+            raise HTTPException(409,'Nejprve vyřešte potvrzené externí identity.')
+        with self.store.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            c.execute("UPDATE import_drafts SET payload=?,revision=revision+1,updated=? WHERE id=? AND revision=?",
+                      (json.dumps(dict(left['payload'],files=files)),self.clock(),id,left['revision']))
+            c.execute("UPDATE import_drafts SET state='cancelled',revision=revision+1,updated=? WHERE id=? AND revision=?",
+                      (self.clock(),right['id'],right['revision']))
+            c.execute('DELETE FROM import_plans WHERE draft_id IN (?,?) AND NOT EXISTS (SELECT 1 FROM import_jobs j WHERE j.draft_id=import_plans.draft_id AND j.revision=import_plans.revision)',(id,right['id']))
+        return self.draft(id)
+
+    def cancel(self,id,body):
+        row=self.check(id,body.revision)
+        self.save(row,row['payload'],'cancelled',row['revision']+1)
+        return self.draft(id)
+
+def router(ingest):
+    api=APIRouter(prefix='/api/v1/import')
+    def guarded(fn,*args):
+        try:
+            with ingest.lock:return fn(*args)
+        except (OSError,ValueError):raise HTTPException(409,'Vstup, cíl nebo Worker nelze bezpečně ověřit.') from None
+    @api.get('/status')
+    def status():return dict(configured=ingest.configured,online=ingest.online(),replacement=False)
+    @api.get('/drafts')
+    def drafts():return ingest.list()
+    @api.get('/drafts/{id}')
+    def detail(id:str):return ingest.draft(id)
+    @api.post('/discover')
+    def discover():return guarded(ingest.discover)
+    @api.patch('/drafts/{id}')
+    def edit(id:str,body:Edit):return guarded(ingest.edit,id,body)
+    @api.post('/drafts/{id}/group')
+    def split(id:str,body:Group):return guarded(ingest.split,id,body)
+    @api.post('/drafts/{id}/merge')
+    def merge(id:str,body:Merge):return guarded(ingest.merge,id,body)
+    @api.post('/drafts/{id}/pause')
+    def pause(id:str,body:Revision):return guarded(ingest.pause,id,body)
+    @api.post('/drafts/{id}/resume')
+    def resume(id:str,body:Revision):return guarded(ingest.resume,id,body)
+    @api.post('/drafts/{id}/analyze')
+    def analyze(id:str,body:Revision):return guarded(ingest.analyze,id,body)
+    @api.post('/drafts/{id}/external')
+    def external(id:str,body:ProviderSearch):
+        return JSONResponse(guarded(ingest.provider_search,id,body),headers={'Cache-Control':'no-store'})
+    @api.post('/drafts/{id}/external/select')
+    def select(id:str,body:ProviderSelect):return guarded(ingest.provider_select,id,body)
+    @api.post('/drafts/{id}/preview')
+    def preview(id:str,body:Preview):return guarded(ingest.preview,id,body)
+    @api.post('/drafts/{id}/confirm',status_code=202)
+    def confirm(id:str,body:Confirm):return guarded(ingest.confirm,id,body)
+    @api.post('/drafts/{id}/cancel')
+    def cancel(id:str,body:Revision):return guarded(ingest.cancel,id,body)
+    @api.get('/jobs')
+    def jobs():return ingest.store.all('SELECT * FROM import_jobs ORDER BY updated DESC LIMIT 100')
+    @api.post('/jobs/{id}/cancel')
+    def cancel_job(id:str,body:Confirm):return guarded(ingest.cancel_job,id,body)
+    @api.post('/jobs/{id}/recovery')
+    def recover(id:str,body:Confirm):return guarded(ingest.recover,id,body)
+    @api.get('/jobs/{id}')
+    def job(id:str):
+        r=ingest.store.one('SELECT * FROM import_jobs WHERE id=?',(id,))
+        if not r:raise HTTPException(404,'Úloha neexistuje.')
+        return dict(r,events=ingest.store.all('SELECT phase,at FROM import_events WHERE job_id=? ORDER BY seq',(id,)))
+    return api

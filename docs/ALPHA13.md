@@ -1,6 +1,6 @@
 # Resoneth 0.9.0-alpha.13 — Library Ingest & Quality Management
 
-Stav: schválená koncepce S01–S09; E00 technický audit a plán dokončen na úrovni zdrojového kódu. Implementace E01–E10 dosud nezahájena a čeká na schválení dalšího kroku. Výchozí kód alpha.12: 702fa6f (Checks 52029672584 PASS); údržba uzavřena v 80ed39a. Fyzické kontroly alpha.12 zůstávají dle ALPHA12.md. Česká specifikace autoritativní; English summary below.
+Stav: schválená koncepce S01–S09; E00 technický audit a plán dokončen na úrovni zdrojového kódu. Implementace E01–E09: vývojový kandidát pro bezpečné přidání FLAC, nikoli celý S01–S09; E10 zahájena izolovanými testy, praktická akceptace a bezpečnostní brány otevřené. Výchozí kód alpha.12: 702fa6f (Checks 52029672584 PASS); údržba uzavřena v 80ed39a. Fyzické kontroly alpha.12 zůstávají dle ALPHA12.md. Česká specifikace autoritativní; English summary below.
 
 ## S01 — Příjem
 - S01-01–10: automatická detekce složek v `_nove`, více alb, čekání na dokončení kopírování, předanalýza pouze čtením, rozdělení/sloučení nejasných skupin, trvalý rozpracovaný návrh, ruční potvrzení, opětovné využití Studia, žádné automatické mazání/přepisování, priorita přehrávání. Externí dotazy a DR až na vyžádání nebo v průvodci.
@@ -115,3 +115,35 @@ Každou etapu provést jako ucelený celek v dev, ale u nevyřešených bezpečn
 
 ## English summary
 E00 source audit confirms alpha.12, SQLite v6 and API/protocol 1, plus the exact code and documentation Checks. Existing scanner, digest matching, Studio, provider policies, database backup and player windows are the foundation, but are not a safe import engine. Proposed E01–E10 introduce additive schema v7, isolated opt-in restricted NAS worker, Core-owned database and durable versioned file IPC, draft and immutable preview, verified staging, journaled same-filesystem publication and Core transaction receipt, conservative player reservations and fault-injection recovery. Database and media are not atomically committed together. Existing user UUIDs, relationships, playback and client compatibility are mandatory. DR reference/licensing, DSF tag safety, NAS ACL/filesystem semantics and proof of safe client windows remain gates. No code change, implementation, physical verification, deployment, paid calls, production write or release was performed in E00.
+
+
+## Implementation candidate — E01–E10
+
+Po schválení v Instant vznikl první průchozí, výhradně aditivní kandidát. Schválené požadavky S01–S09 se nemění. Stav nižší než úplné splnění je záměrný: žádné násilné zpřístupnění nedoložené operace.
+
+| Etapa | Implementováno v kandidátu | Zbývá / blokátor |
+|---|---|---|
+| E01 | v7, importní DB tabulky, oddělené IPC, opt-in Compose a Worker, Core vlastní DB | skutečná DSM ACL, izolovaný Docker běh, úplná zkouška obnovy |
+| E02 | detekce stabilních vstupů, hashovaný manifest, návrhy, split/merge, pause/resume návrhu, rezervované složky mimo katalog | zátěž a kopírování/outage na skutečném izolovaném share |
+| E03 | kandidáti vydání dle normalizované identity, porovnání technických údajů/otisků, uživatelských vazeb | úplné mapování a bezpečná náhrada, preference vydání |
+| E04 | individuální/hromadné editace, uchování originálních tagů, explicitní externí výběr ID | plná provenance, přebírání polí a externích obalů podle politiky poskytovatele |
+| E05 | FLAC plný decode, STREAMINFO MD5 pokud přítomen, PCM a payload SHA256, peak/RMS/clipping | referenční DR, DSD/DSF integrita a bezpečný tag roundtrip, měření zátěže; metriky nejsou DR |
+| E06 | plán názvů, CD a Singles/kompilace, vybrané doprovodné soubory, lokální JPEG obal, tagy výhradně v kopii | kompletní materiály a konflikty, doplňování stávajících vydání, další formáty |
+| E07 | revize a hash plánu, explicitní potvrzení, kontrola zdrojů a katalogu, rezervace pro indexaci | klientská safe-window evidence; výměny blokovány |
+| E08 | aditivní staging, ověřený rename bez přepisu, journal/receipt, DB commit, restart/recovery, explicitní rollback před DB commitem | úplné fault injection, zálohování a obnova nahrazených vydání, žádný automatický úklid zdroje |
+| E09 | Studio Import alb, API v1 doplněné o nové importní endpointy, nové a upravené regresní testy | plný CI build/browser a fyzické klientské testy |
+| E10 | izolovaný syntetický FLAC průchod, ověření dat před/po, zrušení, zotavení po publikaci, Python regrese | všechny neuzavřené AC13 brány, žádné nasazení ani skutečná knihovna |
+
+Technické rozhraní: core/ingest.py, ingest_schema.py, ingest_shared.py, worker/ingest.py a analysis.py, control/src/Import.tsx. Core a Worker komunikují persistentními soubory oddělených request/result mountů; žádná sdílená DB, port ani síť Workeru. Core a Players beze změny hudebních RO mountů. Worker smí publikovat pouze nový cílový adresář; žádná funkční operace pro náhradu existujícího adresáře ani odstraňování příchozího obsahu. Návrhový pause nezastavuje již běžící dekodér. Kontroly cest a manifestů nenahrazují host ACL a neposkytují důkaz bezpečnosti při nepřátelském souběžném zásahu jiného procesu. O01–O05 a bezpečnostní podmínky výše zůstávají závazné.
+
+Evidence: lokální Python unittest discovery nad dostupnou reálnou pracovní kopií zdrojů: 188 testů, úspěch, jeden skip (Mutagen v lokálním prostředí chybí). Testy používají izolované dočasné adresáře a syntetický FLAC, skutečné FFmpeg dekódování; test skutečného tag roundtrip čeká na prostředí s Mutagen. Nejde o Docker/NAS ani fyzickou akceptaci. Stav CI vyhodnotit pro přesný commit kandidáta; žádný výsledek nepředjímat.
+
+### E10 — isolated acceptance procedure (not production)
+
+1. Prepare an independent temporary music root populated only by generated/synthetic fixtures, an independent Core data directory and independent request/result directories. Verify backup/restore into a different directory; never use the live database, player or music share.
+2. Inspect base plus compose.import.yaml effective configuration: Core music RO; Worker dedicated UID/GID, isolated request/result mounts, no network/DB/token access, no privileged capabilities; verify host ACL, same filesystem and no-clobber rename with fixtures. Start the optional profile only on that isolated test configuration after inspection.
+3. Create a synthetic FLAC in _nove, wait for stability, inspect/edit the draft, explicitly request analysis, inspect duplicate candidates/manifest and confirm an additive publication. Compare original/staged/final hashes, decoded PCM, tag fields, directory and DB inventories; verify ordinary catalog indexing excludes working directories. Original remains intact.
+4. Force isolated failures/restarts before staging, during publication and before DB receipt; test stale source/plan, occupied destination, cancel and explicit rollback. Verify journal, no unexpected file or DB modification, and retry/reconciliation. Run existing playback, playlist, rating and history regressions.
+5. Record exact outcomes in ACCEPTANCE. Replacement, DSF/DFF writeback, generated DR tags and real-library operations must remain blocked pending the applicable evidence and implementation. Owner approval required before NAS or physical player acceptance.
+
+English summary: partial alpha.13 candidate on dev, additive FLAC only; no release or deployment. Local regression passed with one dependency skip; review exact CI and all outstanding safety gates before enabling on any non-fixture share.

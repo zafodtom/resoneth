@@ -78,7 +78,7 @@ class Store:
         with self.connect(create=True) as c:
             c.execute("PRAGMA journal_mode=WAL")
             version = c.execute("PRAGMA user_version").fetchone()[0]
-            if version > 6:
+            if version > 7:
                 raise RuntimeError("Database is newer than this Core")
             migrate(c, self.path, SCHEMA, version)
             from .catalog import install_editions

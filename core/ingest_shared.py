@@ -1,0 +1,176 @@
+"""Pure, bounded import path and journal helpers. No DB or network access."""
+import ctypes
+import errno
+import hashlib
+import json
+import os
+import re
+import stat
+import unicodedata
+from pathlib import Path, PurePosixPath
+from uuid import UUID
+
+RESERVED = frozenset(('_nove','_import','_nahrazene','_data'))
+AUDIO = frozenset(('.flac','.dsf','.dff'))
+IMAGES = frozenset(('.jpg','.jpeg','.png','.tiff','.tif','.bmp','.webp'))
+ART = IMAGES | {'.pdf'}
+MATERIAL = ART | {'.txt','.nfo','.log','.lrc','.cue','.m3u','.m3u8'}
+MAX_FILES=2000
+MAX_JSON=16*1024*1024
+
+def reserved_path(value):
+    return any(p.casefold() in RESERVED for p in PurePosixPath(value).parts)
+
+def canon(value):
+    return unicodedata.normalize('NFC',str(value)).casefold()
+
+def component(value):
+    value=unicodedata.normalize('NFC',str(value)).strip()
+    value=re.sub(r'[<>:"/\\|?*\x00-\x1f]', '-', value).rstrip('. ')
+    if not value or value in ('.','..') or value.startswith('.') or canon(value) in RESERVED:
+        raise ValueError('Neplatný název složky nebo souboru')
+    if re.fullmatch(r'(?i)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?',value):
+        value='_'+value
+    if len(value.encode('utf-8'))>220:
+        raise ValueError('Příliš dlouhý název')
+    return value
+
+def relparts(value):
+    if not isinstance(value,str) or not value or len(value.encode())>1600 or '\\' in value or any(ord(x)<32 for x in value):
+        raise ValueError('Neplatná cesta')
+    parts=value.split('/')
+    if any(x in ('','.','..') for x in parts):
+        raise ValueError('Neplatná cesta')
+    return parts
+
+def safe_path(root, relative, *, missing=False, file=False):
+    """Reject symlinks, case ambiguity and hardlinked files; recheck every operation."""
+    parts=relparts(relative)
+    root=Path(root)
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError('Zdroj není dostupný')
+    current=root
+    for i,part in enumerate(parts):
+        if not current.is_dir() or current.is_symlink():
+            raise ValueError('Neplatná nadřazená složka')
+        matches=[e.name for e in os.scandir(current) if canon(e.name)==canon(part)]
+        if matches and matches!=[part]:
+            raise ValueError('Kolize názvu')
+        current=current/part
+        try:
+            st=current.lstat()
+        except FileNotFoundError:
+            if missing:
+                return current.joinpath(*parts[i+1:])
+            raise
+        if stat.S_ISLNK(st.st_mode) or not (stat.S_ISDIR(st.st_mode) or stat.S_ISREG(st.st_mode)):
+            raise ValueError('Odkaz nebo speciální soubor')
+        if stat.S_ISREG(st.st_mode) and st.st_nlink!=1:
+            raise ValueError('Vícenásobný hardlink')
+        if i<len(parts)-1 and not stat.S_ISDIR(st.st_mode):
+            raise ValueError('Kolize souboru a složky')
+    if file and not current.is_file():
+        raise ValueError('Soubor není dostupný')
+    return current
+
+def directory(root, relative):
+    for i in range(1,len(relparts(relative))+1):
+        p=safe_path(root,'/'.join(relparts(relative)[:i]),missing=True)
+        try:
+            p.mkdir()
+        except FileExistsError:
+            if not p.is_dir() or p.is_symlink(): raise
+    return safe_path(root,relative)
+
+def stat_info(file):
+    s=file.lstat()
+    if not stat.S_ISREG(s.st_mode) or s.st_nlink!=1:
+        raise ValueError('Neplatný vstupní soubor')
+    return dict(size=s.st_size,mtime_ns=s.st_mtime_ns)
+
+def file_hash(file):
+    before=stat_info(file)
+    fd=os.open(file,os.O_RDONLY|os.O_NOFOLLOW)
+    with os.fdopen(fd,'rb') as f:
+        opened=os.fstat(f.fileno())
+        if opened.st_nlink!=1 or not stat.S_ISREG(opened.st_mode):
+            raise ValueError('Neplatný vstup')
+        result=hashlib.file_digest(f,'sha256').hexdigest()
+    if stat_info(file)!=before:
+        raise ValueError('Soubor se změnil')
+    return result
+
+def canonical(data):
+    return json.dumps(data,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False)
+
+def signature(data):
+    return hashlib.sha256(canonical(data).encode()).hexdigest()
+
+def uuid_text(value):
+    if str(UUID(value))!=value:
+        raise ValueError('Neplatný identifikátor')
+    return value
+
+def fsync_dir(path):
+    fd=os.open(path,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    try: os.fsync(fd)
+    finally: os.close(fd)
+
+def atomic_json(path, data):
+    raw=canonical(data).encode()
+    if len(raw)>MAX_JSON:
+        raise ValueError('Příliš velký manifest')
+    import secrets
+    tmp=path.with_name('.'+path.name+'.'+secrets.token_hex(8))
+    fd=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o660)
+    try:
+        with os.fdopen(fd,'wb') as f:
+            f.write(raw); f.flush(); os.fsync(f.fileno())
+        os.replace(tmp,path); fsync_dir(path.parent)
+    finally:
+        if tmp.exists(): tmp.unlink()
+
+def read_json(path):
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW)
+    with os.fdopen(fd,'rb') as f:
+        data=f.read(MAX_JSON+1)
+    if len(data)>MAX_JSON: raise ValueError('Příliš velký manifest')
+    return json.loads(data)
+
+def rename_noreplace(source,target):
+    """Linux atomic no-clobber; fail closed on unsupported filesystem/kernel."""
+    if source.stat().st_dev!=target.parent.stat().st_dev:
+        raise OSError(errno.EXDEV,'Different filesystems')
+    libc=ctypes.CDLL(None,use_errno=True)
+    fn=getattr(libc,'renameat2',None)
+    if fn is None: raise OSError(errno.ENOSYS,'renameat2 unavailable')
+    fn.argtypes=[ctypes.c_int,ctypes.c_char_p,ctypes.c_int,ctypes.c_char_p,ctypes.c_uint]
+    fn.restype=ctypes.c_int
+    if fn(-100,os.fsencode(source),-100,os.fsencode(target),1):
+        code=ctypes.get_errno()
+        raise OSError(code,os.strerror(code))
+    fsync_dir(source.parent)
+    if source.parent!=target.parent: fsync_dir(target.parent)
+
+def classify(path):
+    suffix=PurePosixPath(path).suffix.lower()
+    if suffix in AUDIO:return 'audio'
+    if suffix in ART:return 'artwork'
+    if suffix in MATERIAL:return 'material'
+    return 'unknown'
+
+def default_selected(path):
+    return classify(path)!='unknown' and PurePosixPath(path).suffix.lower() not in ('.cue','.m3u','.m3u8')
+
+def enumerate_files(root,relative):
+    start=safe_path(root,relative)
+    rows=[]
+    for base,dirs,files in os.walk(start,followlinks=False):
+        for d in dirs:
+            safe_path(root,str((Path(base)/d).relative_to(root)))
+        for name in sorted(files):
+            path=str((Path(base)/name).relative_to(root))
+            f=safe_path(root,path,file=True)
+            rows.append(dict(path=path,**stat_info(f)))
+            if len(rows)>MAX_FILES: raise ValueError('Příliš mnoho souborů')
+    return sorted(rows,key=lambda x:x['path'])
