@@ -244,3 +244,6 @@ Owner approved repository correction after physical DSD128 tests. Select SoXR Ve
 ## HTTPS-01–06 — alpha.12 maintenance (2026-12-27)
 
 Owner approved reverse-proxy compatibility before alpha.13. Root cause: Core compared browser Origin to the internal HTTP scheme. Trust only explicit socket-peer IP addresses; preserve original authority or accept one overwritten forwarded host from a trusted peer. Disable Uvicorn's independent proxy processing; no trust in forwarded client identity or Referer, no cross-origin or CSRF exception, no forced HTTPS on direct clients. No deployment, merge or release. / Přesná konfigurace, oddělení proxy od přímých klientů a akceptace: [Core and Player setup](docs/CORE_PLAYER.md#https-behind-a-trusted-reverse-proxy-alpha12--https-0106).
+
+## Alpha.13 — Library Ingest & Quality Management
+Owner-approved S01–S09 consolidated in [ALPHA13.md](docs/ALPHA13.md). Supersedes earlier optional Core media-write proposals: only restricted Import Worker writes approved copies/imports; Core and Players remain read-only. No automatic replacement or deletion, no audio changes, preserve user links, durable recovery. DR compatibility and DSD tag safety must be validated before writing. E00–E10 proposed technical stages, implementation not started. / Schválená koncepce, technické detaily otevřené.
