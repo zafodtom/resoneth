@@ -1,6 +1,6 @@
 # Current approved roadmap
 
-**Aktuální rozsah / Current scope** · [0.9.0-alpha.15 · Player acceptance fixes](docs/ALPHA15.md) · dev candidate; alpha.14 R01–R08 retained; CI and physical acceptance open.
+**Aktuální rozsah / Current scope** · [0.9.0-alpha.15 · Player acceptance fixes](docs/ALPHA15.md) · dev candidate; [alpha.16 import refactoring](docs/ALPHA16_IMPORT_REFACTORING.md) is approved specification/audit scope only; implementation, CI and physical acceptance not yet complete.
 
 
 **Historical alpha.11 baseline** · SQLite v6, identity a role, multidisk, encyklopedie, Studio, kontrola, historie, vyhledávání a Player. Po FIX-06/07/22/79 zbývají částečné FIX-14/18/20/42. Další krok je [praktická akceptace](docs/ACCEPTANCE_0.7-0.9.md) na kopii knihovny. / Development candidate, owner validation pending.
@@ -124,3 +124,8 @@ Second checkpoint: E01–E03 further implemented (quick/deep, DR, metadata infer
 ## Alpha.15 — Player acceptance corrections
 
 [Scope and retest](docs/ALPHA15.md): fixes RPL-01–05 and small usability changes from the independent GUI report. Alpha.14 import acceptance remains open. / Dev-only candidate; no deployment or release.
+
+
+## Alpha.16 — Import Workflow Refactoring (approved specification)
+
+The approved scope is [docs/ALPHA16_IMPORT_REFACTORING.md](docs/ALPHA16_IMPORT_REFACTORING.md). It supersedes conflicting alpha.14 design requirements while retaining the existing implementation and safety contracts as baseline. Next: map R01–R08 to current code, endpoints, UI and tests; then implement in safe functional batches on dev. No deployment, main merge, tag or release authorized. Do not claim specification items are implemented until verified.
