@@ -41,6 +41,7 @@ export function Playback({studio,player,players,run,busy,onTransferred}:{studio:
   const [moving,setMoving]=useState(false);
   const [settling,setSettling]=useState(false);
   const [moveError,setMoveError]=useState("");
+  const [queueError,setQueueError]=useState("");
   const moveState=useRef<{active:boolean;generation:number;revision:number;settling?:boolean;pending:{id:string;to?:number}[]}>({active:false,generation:0,revision:0,pending:[]});
   const queueRef=useRef(queue);
   const drag=useRef<{id:string;pointer:number;target:number|null;from:number;x:number;y:number;frame:number;rows:HTMLElement;ghost:HTMLElement;height:number}|null>(null);
@@ -142,8 +143,8 @@ export function Playback({studio,player,players,run,busy,onTransferred}:{studio:
   },[queue,queueLoading,offset,base,online,degraded,now.revision,now.cursor,now.state,now.queue_unlocked,entry,viewport]);
 
   useEffect(()=>{let done=false;const generation=moveState.current.generation;if(moveState.current.active)return;setQueueLoading(true);loadQueue().then(q=>{
-    if(!done&&!moveState.current.active&&generation===moveState.current.generation){showQueue(q);setMoveError("");}
-  }).catch(e=>{if(!done)setMoveError(String(e));}).finally(()=>{if(!done)setQueueLoading(false);});return()=>{done=true;};},[base,now.revision,now.total,refresh,error]);
+    if(!done&&!moveState.current.active&&generation===moveState.current.generation){showQueue(q);setQueueError("");}
+  }).catch(e=>{if(!done&&!moveState.current.active&&generation===moveState.current.generation)setQueueError(String(e));}).finally(()=>{if(!done)setQueueLoading(false);});return()=>{done=true;};},[base,now.revision,now.total,refresh,error]);
   useEffect(()=>{
     if(tab!=="search")return;
     setSearchError("");
@@ -203,11 +204,11 @@ export function Playback({studio,player,players,run,busy,onTransferred}:{studio:
           const result=await api<Queue>(base+"/queue","POST",{revision:state.revision,operation:next.to===undefined?"remove":"move",move_id:next.id,move_to:next.to});
           state.revision=result.revision;
         }
-      }catch(e){state.pending=[];setMoveError("Změnu fronty se nepodařilo potvrdit. Obnovuji frontu: "+String(e));}
+      }catch(e){state.pending=[];setMoveError("Změnu fronty se nepodařilo potvrdit: "+String(e));}
       finally{
         state.settling=true;setSettling(true);
-        try{const actual=await loadQueue();showQueue(actual);}
-        catch(e){setMoveError("Frontu nelze ověřit. Obnovuji stav: "+String(e));setRefresh(n=>n+1);}
+        try{const actual=await loadQueue();showQueue(actual);setQueueError("");}
+        catch(e){setQueueError("Frontu nelze ověřit: "+String(e));setRefresh(n=>n+1);}
         state.active=false;state.settling=false;setSettling(false);state.generation++;setMoving(false);
       }
     })();
@@ -309,7 +310,8 @@ export function Playback({studio,player,players,run,busy,onTransferred}:{studio:
           <button title="Vyprázdnit frontu" aria-label="Vyprázdnit frontu" disabled={disabled||!queue.total} onClick={async()=>{if(await confirmAction("Vyprázdnit frontu a zastavit přehrávání?"))void run("queue.clear",async()=>{await update({operation:"clear"});});}}><Icon name="trash"/></button>
           </div>
         </div>
-        {moveError&&<p className="warning" role="alert">{moveError}</p>}
+        {queueError&&<p className="warning" role="alert">{queueError}</p>}
+        {moveError&&<p className="warning" role="alert">{moveError} <button aria-label="Zavřít upozornění fronty" onClick={()=>setMoveError("")}><Icon name="close"/></button></p>}
 
         <div className="rows queue-rows" ref={rowsRef} onWheel={()=>{pendingFollow.current=null;}} onTouchStart={()=>{pendingFollow.current=null;}} onPointerDown={()=>{pendingFollow.current=null;}} onScroll={e=>setScrollTop(e.currentTarget.scrollTop)}>{!queue.items.length&&<p className="muted placeholder">{queueLoading?"Načítám frontu…":"Fronta je prázdná."}</p>}<div className="queue-virtual" style={{height:queue.items.length*48+(queue.items.length?Math.max(0,viewport-48):0)}}>{visible.map(t=><div key={t.entry_id} data-queue-position={t.position} className={"track-row "+(!now.queue_unlocked&&t.position===now.cursor?"current":"")+(dragId===t.entry_id?" dragging":"")+(dragTarget!==null&&dragTarget===t.position&&dragFrom!==dragTarget?(dragTarget> (dragFrom??0)?" drop-after":" drop-before"):"")} style={{top:((t.position??offset)-offset)*48,transform:dragFrom!==null&&dragTarget!==null&&t.entry_id!==dragId?`translateY(${dragFrom<dragTarget&&(t.position??0)>dragFrom&&(t.position??0)<=dragTarget?-48:dragFrom>dragTarget&&(t.position??0)>=dragTarget&&(t.position??0)<dragFrom?48:0}px)`:undefined}}>
           <button type="button" className="drag-handle" title="Přetáhnout skladbu" aria-label={"Přetáhnout skladbu: "+t.title} disabled={moveDisabled||(t.position??0)<=protectedCursor||!t.entry_id} onPointerDown={e=>{
