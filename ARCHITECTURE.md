@@ -113,3 +113,7 @@ See [ALPHA13.md](docs/ALPHA13.md) for authoritative requirements. Restricted NAS
 ## Alpha.13 implementation boundary
 
 SQLite v7 adds import drafts, immutable plans, jobs, reservations, receipts, events and analysis. Core manages DB transactions and the private file IPC. The optional worker runs without network or database access and only copies/edits verified staging FLAC files, then publishes using Linux no-clobber rename. Existing library mounts in base Compose and Players remain RO. The worker RW mount is broader than an application path allowlist: dedicated UID/GID and real DSM ACL/atomicity verification are mandatory; no production enablement yet. Reconciliation of a published additive folder uses a checked receipt and a Core DB transaction; an explicit pre-commit rollback can return it to staging. No existing release is modified. See [ALPHA13](docs/ALPHA13.md) for unapplied gates, including playback/client cache proof, replacement, backup/restore, DR and DSD writeback.
+
+## Alpha.14 import refinement
+
+[ALPHA14](docs/ALPHA14.md) supersedes the requirement to decode the same FLAC before and after each tag write. Exact verified copy, unchanged encoded frames and STREAMINFO, preserved source validation, immutable journal and no-clobber publication remain mandatory. No change to Core/Worker boundary, schema or protocol; existing receipts remain readable.

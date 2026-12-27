@@ -254,3 +254,7 @@ Owner-approved S01–S09 consolidated in [ALPHA13.md](docs/ALPHA13.md). Supersed
 - Native FLAC full decode with STREAMINFO validation, canonical PCM and encoded payload hashes before/after staged tag writes. Peak/RMS/clipping are measurements, not TT DR; no generated DR tag and no DSD writeback.
 - External lookups are explicit through existing provider policy; draft retains only confirmed external identifier, not transient provider results. Field/cover adoption remains subject to provenance and provider-policy checks.
 - Import opt-in and separate worker IPC directories; no production RW grant until physical AC13 gates.
+
+## Alpha.14 — approved scope
+
+R01–R08 [approved](docs/ALPHA14.md). Prioritize removing unnecessary work rather than optimizing it. Keep Core and Players RO, dedicated Worker RW and additive import only. Verify byte identity and frame preservation rather than redetecting DR during tag editing; deep integrity is separate from the future ordinary import path. No default CPU quota. Reference DR v2 preserved, missing tags and optional measurement still pending.

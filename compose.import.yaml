@@ -30,7 +30,6 @@ services:
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]
-    cpus: 0.75
     mem_limit: 512m
     environment:
       RESONETH_MUSIC: /music

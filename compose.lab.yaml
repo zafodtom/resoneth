@@ -41,7 +41,6 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     tmpfs: ["/tmp:size=64m"]
-    cpus: 0.75
     mem_limit: 512m
     environment:
       RESONETH_MUSIC: /music

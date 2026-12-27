@@ -250,8 +250,10 @@ class ImportFixture(unittest.TestCase):
         d=self.ingest.draft(d['id']);self.heartbeat()
         plan=self.ingest.preview(d['id'],Preview(revision=d['revision']))
         self.assertEqual(plan['blockers'],[])
-        self.confirm(d,plan);self.step_publish()
-        worker.run_once(self.music,self.requests,self.results);self.ingest.tick()
+        self.confirm(d,plan)
+        with patch('worker.ingest.analyze',side_effect=AssertionError('unexpected decode')):
+            self.step_publish()
+            worker.run_once(self.music,self.requests,self.results);self.ingest.tick()
         self.assertEqual(self.store.one('SELECT state FROM import_jobs')['state'],'completed')
         row=self.store.one('SELECT path,title FROM tracks')
         self.assertEqual(row['title'],'New fixture title')
@@ -260,6 +262,44 @@ class ImportFixture(unittest.TestCase):
         self.assertEqual(analyze(final)['pcm_sha256'],pcm)
         self.assertEqual(file_hash(self.source),before)
         self.assertEqual(FLAC(self.source)['title'],['Tone'])
+
+    def test_confirmed_import_does_not_decode_again(self):
+        d,p=self.ready()
+        original=file_hash(self.source)
+        job=self.confirm(d,p)
+        with patch('worker.ingest.analyze',side_effect=AssertionError('unexpected decode')):
+            self.step_publish()
+            worker.run_once(self.music,self.requests,self.results)
+            with patch('core.ingest.read_tags',tags):self.ingest.tick()
+        self.assertEqual(self.store.one('SELECT state FROM import_jobs')['state'],'completed')
+        receipt=json.loads(self.store.one('SELECT published FROM import_receipts WHERE job_id=?',(job['id'],))['published'])
+        self.assertEqual(receipt['files'][0]['analysis']['verification'],'prior_pcm_identical_frames')
+        self.assertGreaterEqual(receipt['stage_seconds'],0)
+        self.assertEqual(file_hash(self.source),original)
+
+    def test_repeat_analysis_reuses_verified_identical_source(self):
+        d,p=self.ready()
+        first=d['payload']['files'][0]['analysis']
+        self.ingest.analyze(d['id'],Revision(revision=d['revision']))
+        with patch('worker.ingest.analyze',side_effect=AssertionError('unexpected decode')):
+            worker.run_once(self.music,self.requests,self.results)
+            self.ingest.tick()
+        fresh=self.ingest.draft(d['id'])
+        self.assertEqual(fresh['payload']['files'][0]['analysis'],first)
+
+    def test_changed_frames_during_tagging_are_rejected(self):
+        d,p=self.ready()
+        job=self.confirm(d,p)
+        def corrupt(path,changes):
+            raw=path.read_bytes()
+            path.write_bytes(raw[:-1]+bytes([raw[-1]^1]))
+        # Force the tag-only path on a valid analyzed file.
+        plan=dict(p,files=[dict(p['files'][0],changes={'title':'Fixture'})])
+        req=dict(id=job['id'],epoch=job['epoch'],hash=job['plan_hash'],plan=plan)
+        with patch('worker.ingest.write_tags',side_effect=corrupt):
+            with self.assertRaisesRegex(ValueError,'Audio changed'):
+                worker.stage(self.music,req,self.results/'test.journal.json')
+        self.assertFalse((self.music/p['target']).exists())
 
     def test_tag_edit_preserves_audio_and_unknown_metadata(self):
         try:
@@ -293,8 +333,10 @@ class ImportFixture(unittest.TestCase):
         plan=self.ingest.preview(d['id'],body)
         self.assertEqual(plan['blockers'],[])
         self.assertEqual(plan['target'],'Existing/Album/Artwork')
-        self.confirm(d,plan);self.step_publish()
-        worker.run_once(self.music,self.requests,self.results);self.ingest.tick()
+        self.confirm(d,plan)
+        with patch('worker.ingest.analyze',side_effect=AssertionError('unexpected decode')):
+            self.step_publish()
+            worker.run_once(self.music,self.requests,self.results);self.ingest.tick()
         self.assertEqual(self.store.one('SELECT state FROM import_jobs')['state'],'completed')
         self.assertEqual(self.store.all('SELECT * FROM tracks'),existing)
         self.assertEqual((old.parent/'Artwork'/'booklet.pdf').read_bytes(),booklet.read_bytes())

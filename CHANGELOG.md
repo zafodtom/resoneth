@@ -159,3 +159,8 @@ Owner approved terminal v3 (original large glyph, SOKAR/RESONETH, animated indet
 ## Sokar LCD ghosting investigation — 2026-12-24
 ST-22–26 experimental scene isolation, hidden clock updates and forced repaint reverted at owner's request; physical tests did not resolve ghosting despite passing CI 51459529022 and 51460651939. Temporary renderer and clock relocation tests did not eliminate the original imprint; restore clock/date upper left. Direct RGB565 framebuffer test (800×480, 1600-byte stride), with Cog and terminal splash stopped, showed visible artifacts and owner reported residual rectangle corner after 120 seconds of geometric shapes followed by uniform gray. DSI mode 800×480 at 60.03 Hz, 30 MHz, no reported undervoltage/throttling. Suspect LCD retention/panel electronics or display driving compatibility; exact cause unconfirmed, Volumio comparison not performed. No boot, audio, input or Core changes. Close application workaround investigation; preserve approved Touch and splash functionality. Physical rollback acceptance pending.
 
+## Unreleased — alpha.14 development
+
+- Reuse previously verified PCM evidence for confirmed FLAC import; verify encoded payload and STREAMINFO after tag edits without decoding again.
+- Reuse unchanged verified draft analysis by source SHA256; include staging operation timings in durable receipts.
+- Remove CPU quota from the opt-in Worker and lab Compose for DSM compatibility. No production deployment.

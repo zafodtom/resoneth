@@ -5,7 +5,9 @@ import time
 from pathlib import Path
 from core.ingest_shared import (safe_path,directory,relparts,reserved_path,stat_info,file_hash,
     classify,signature,uuid_text,read_json,atomic_json,rename_noreplace,fsync_dir,canonical,MAX_FILES,canon)
-from .analysis import analyze,read_dr_report
+from .analysis import analyze,read_dr_report,streaminfo
+from core.identity import fingerprint
+from core.dr import METHOD
 
 def checked_source(root,row):
     if relparts(row['source'])[0]!='_nove' or len(relparts(row['source']))<2:
@@ -87,7 +89,13 @@ def analyze_request(root,req):
     for row in rows:
         file=checked_source(root,row)
         if classify(row['source'])=='audio':
-            value=analyze(file)
+            cached=row.get('cached') or {}
+            if (cached.get('integrity')=='verified' and cached.get('sha256') and
+                    cached.get('dynamic_range',{}).get('method')==METHOD and
+                    file_hash(file)==cached['sha256']):
+                value={k:v for k,v in cached.items() if k!='source'}
+                value['reused_analysis']=True
+            else:value=analyze(file)
         else:value=dict(sha256=file_hash(file),integrity='not_audio')
         if file.name.casefold()=='foo_dr.txt':
             value['report']=read_dr_report(file)
@@ -108,27 +116,44 @@ def stage(root,req,journal):
     atomic_json(journal,dict(id=job,epoch=req['epoch'],hash=req['hash'],phase='staging'))
     directory(root,relative)
     result=[]
+    started=time.monotonic()
     for row in plan['files']:
+        timings={}
+        step=time.monotonic()
         source=checked_source(root,row)
         where=relative+'/'+row['dest']
         directory(root,'/'.join(relparts(where)[:-1]))
         dest=safe_path(root,where,missing=True)
         copy_exclusive(source,dest)
-        if file_hash(dest)!=row['sha256'] or file_hash(source)!=row['sha256']:
+        copied_hash=file_hash(dest)
+        if copied_hash!=row['sha256'] or stat_info(source)!={k:row[k] for k in ('size','mtime_ns')}:
             raise ValueError('Copy verification failed')
+        timings['copy_verify_seconds']=round(time.monotonic()-step,3)
         if classify(row['source'])=='audio':
-            before=analyze(dest)
-            if before['integrity']!='verified' or before['pcm_sha256']!=row['analysis']['pcm_sha256']:
+            # The exact copied bytes were already verified by analysis. A tag-only
+            # edit cannot change decoded samples if STREAMINFO and frames are identical.
+            before=row['analysis']
+            if (before.get('integrity')!='verified' or before.get('sha256')!=copied_hash
+                    or not before.get('pcm_sha256') or not before.get('payload')):
                 raise ValueError('Source audio verification failed')
-            write_tags(dest,row.get('changes',{}))
-            after=analyze(dest)
-            if (after['integrity']!='verified' or any(before[k]!=after[k] for k in
-                ('pcm_sha256','payload','rate','channels','bits','samples'))):
-                raise ValueError('Audio changed during tag editing')
-        else:after=dict(sha256=file_hash(dest),integrity='not_audio')
-        result.append(dict(dest=row['dest'],sha256=after['sha256'],analysis=after))
+            changes=row.get('changes',{})
+            step=time.monotonic()
+            write_tags(dest,changes)
+            timings['tag_seconds']=round(time.monotonic()-step,3)
+            step=time.monotonic()
+            if changes:
+                meta=streaminfo(dest)
+                if (any(before.get(k)!=v for k,v in meta.items()) or
+                        fingerprint(dest,lambda:None)!=before['payload']):
+                    raise ValueError('Audio changed during tag editing')
+                final_hash=file_hash(dest)
+            else:final_hash=copied_hash
+            after=dict(before,sha256=final_hash,verification='prior_pcm_identical_frames')
+            timings['audio_verify_seconds']=round(time.monotonic()-step,3)
+        else:after=dict(sha256=copied_hash,integrity='not_audio')
+        result.append(dict(dest=row['dest'],sha256=after['sha256'],analysis=after,timings=timings))
     if not matching_tree(root,relative,result):raise ValueError('Staging tree mismatch')
-    atomic_json(journal,dict(id=job,epoch=req['epoch'],hash=req['hash'],phase='verified',files=result,directory_id=directory_id(staging)))
+    atomic_json(journal,dict(id=job,epoch=req['epoch'],hash=req['hash'],phase='verified',files=result,directory_id=directory_id(staging),stage_seconds=round(time.monotonic()-started,3)))
     return dict(files=result)
 
 def publish(root,req,journal):
@@ -157,7 +182,7 @@ def publish(root,req,journal):
         rename_noreplace(source,target)
         if not matching_tree(root,plan['target'],files):raise ValueError('Published tree mismatch')
     atomic_json(journal,dict(old,phase='published'))
-    return dict(files=files,target=plan['target'],directory_id=old['directory_id'])
+    return dict(files=files,target=plan['target'],directory_id=old['directory_id'],stage_seconds=old.get('stage_seconds'))
 
 def rollback(root,req,journal):
     plan=req['plan'];validate_plan(plan)

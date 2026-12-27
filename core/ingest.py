@@ -227,7 +227,10 @@ class Ingest:
         files=[dict(source=f['path'],size=f['size'],mtime_ns=f['mtime_ns']) for f in row['payload']['files'] if f['role']=='audio' or f['selected']]
         payload=row['payload']
         payload.pop('analysis_error',None)
-        for item in payload['files']:item.pop('analysis',None)
+        previous={item['path']:item.pop('analysis',None) for item in payload['files']}
+        for entry in files:
+            cached=previous.get(entry['source'])
+            if cached and cached.get('integrity')=='verified':entry['cached']=cached
         payload['pending_audio']=[x for x in files if classify(x['source'])=='audio']
         payload['analysis_total']=len(payload['pending_audio'])
         materials=[x for x in files if classify(x['source'])!='audio']
@@ -252,7 +255,9 @@ class Ingest:
             for item in data['files']:
                 value=found.get(item['path'])
                 if value:
+                    reused=value.pop('reused_analysis',False)
                     item['analysis']=value
+                    if reused:continue  # preserve original measurement timestamp
                     dr_catalog.record(self,value)
                     if value.get('payload') and value.get('integrity')=='verified':
                         self.store.execute('INSERT OR REPLACE INTO import_analysis VALUES(?,?,?,?,?,?)',
@@ -595,7 +600,8 @@ class Ingest:
             evidence=published[row['dest']]
             if file_hash(file)!=evidence['sha256']:raise ValueError('Published hash mismatch')
             if row['role']!='audio':continue
-            if evidence['analysis'].get('pcm_sha256')!=row['analysis'].get('pcm_sha256'):raise ValueError('Audio receipt mismatch')
+            if any(evidence['analysis'].get(k)!=row['analysis'].get(k) for k in ('pcm_sha256','payload','rate','channels','bits','samples','md5')):
+                raise ValueError('Audio receipt mismatch')
             value=read_tags(file,rel)
             value.update(id=uid(),path=rel,digest=evidence['analysis']['payload'],artwork=cover,scanning=True,**stat_info(file))
             entries.append(value)

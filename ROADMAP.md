@@ -1,6 +1,6 @@
 # Current approved roadmap
 
-**Aktuální rozsah / Current scope** · [0.9.0-alpha.13 · S01–S09](docs/ALPHA13.md) · approved concept; E00 complete, alpha.13 additive FLAC ingest candidate implemented across E01–E09 with limitations; isolated E10 tests started, physical acceptance and safety gates open. Not release-ready. Earlier conflicting targets are historical.
+**Aktuální rozsah / Current scope** · [0.9.0-alpha.14 · R01–R08](docs/ALPHA14.md) · approved; E00 and initial E01/E07 implementation; remaining stages and acceptance open. Earlier conflicting targets are historical.
 
 
 **Historical alpha.11 baseline** · SQLite v6, identity a role, multidisk, encyklopedie, Studio, kontrola, historie, vyhledávání a Player. Po FIX-06/07/22/79 zbývají částečné FIX-14/18/20/42. Další krok je [praktická akceptace](docs/ACCEPTANCE_0.7-0.9.md) na kopii knihovny. / Development candidate, owner validation pending.
@@ -110,3 +110,7 @@ HTTPS-01–06 owner-approved stabilization before alpha.13; implementation on de
 ### Alpha.13 — current development checkpoint
 
 E01–E09 have an additive FLAC import candidate and E10 isolated regression evidence; see [detailed coverage and blockers](docs/ALPHA13.md#implementation-candidate--e01e10). Continue missing S01–S09 functionality and CI verification before any production import. E10 physical acceptance is not complete. Never interpret the version bump as release acceptance.
+
+## Alpha.14 — current development
+
+[Approved R01–R08 and E00–E09](docs/ALPHA14.md). First checkpoint E00 / partial E01 and E07: remove repeated PCM decoding during staging, reuse verified unchanged draft analysis, remove CPU quota. Remaining scope and physical acceptance open.

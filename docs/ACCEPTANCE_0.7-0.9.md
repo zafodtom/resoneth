@@ -399,3 +399,7 @@ Compared all four user-returned test FLACs with the generated originals. Origina
 ### AC13 · isolated deployment candidate
 
 Dedicated [lab instructions](../deployment/lab/README.md) and standalone compose.lab.yaml with generated test media, loopback and project-owned Docker volumes. See the isolated-lab job for the exact build and preview result. DSM start, ACLs, physical players and owner approval remain pending. The default Compose configuration and production library are unchanged.
+
+## Alpha.14 — acceptance
+
+Approved A01–A14 in [ALPHA14](ALPHA14.md). Practical acceptance remains pending; first implementation includes regression tests for no decode during staging, unchanged-source analysis reuse and rejection of altered frames. No physical benchmark, deployment or release.
