@@ -395,3 +395,7 @@ Local analytical tests passed for known block energy and peaks, stereo averaging
 ### AC13 DR v2 calibration
 
 Compared all four user-returned test FLACs with the generated originals. Original file SHA256 matched the initial manifest and audio frames matched after tagging. The DR Meter 1.0.8 page was supplied as reference. No plugin was executed here. V2 track results 0, 10, 11, 14 match all DYNAMIC RANGE values. Unrounded mean 8.73713 rounds to 9, matching ALBUM DYNAMIC RANGE in all files. V1 variable track was 2 and album 6. This is calibration on the same fixtures, not independent validation. No real library or writeback. O02 remains open for broader validation.
+
+### AC13 · isolated deployment candidate
+
+Dedicated [lab instructions](../deployment/lab/README.md) and standalone compose.lab.yaml with generated test media, loopback and project-owned Docker volumes. See the isolated-lab job for the exact build and preview result. DSM start, ACLs, physical players and owner approval remain pending. The default Compose configuration and production library are unchanged.

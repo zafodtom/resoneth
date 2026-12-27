@@ -1,0 +1,58 @@
+# Standalone project only. Never merge this with a production Compose file.
+services:
+  core:
+    build:
+      context: .
+      dockerfile: deployment/lab/Dockerfile
+      target: labcore
+    user: "19012:19014"
+    read_only: true
+    restart: "no"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:size=64m"]
+    ports:
+      - "127.0.0.1:18013:8080"
+    environment:
+      RESONETH_DB: /data/resoneth.sqlite
+      RESONETH_MUSIC: /music
+      RESONETH_IMPORT_REQUESTS: /import-requests
+      RESONETH_IMPORT_RESULTS: /import-results
+      RESONETH_ALLOWED_HOSTS: "127.0.0.1:18013,localhost:18013,127.0.0.1:8080"
+    volumes:
+      - lab_data:/data
+      - lab_music:/music:ro
+      - lab_requests:/import-requests
+      - lab_results:/import-results:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/v1/health',timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+  import-worker:
+    build:
+      context: .
+      dockerfile: deployment/lab/Dockerfile
+      target: labworker
+    user: "19013:19014"
+    network_mode: none
+    read_only: true
+    restart: "no"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:size=64m"]
+    cpus: 0.75
+    mem_limit: 512m
+    environment:
+      RESONETH_MUSIC: /music
+      RESONETH_IMPORT_REQUESTS: /import-requests
+      RESONETH_IMPORT_RESULTS: /import-results
+    volumes:
+      - lab_music:/music
+      - lab_requests:/import-requests:ro
+      - lab_results:/import-results
+volumes:
+  lab_data: {}
+  lab_music: {}
+  lab_requests: {}
+  lab_results: {}
