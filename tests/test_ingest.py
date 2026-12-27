@@ -573,6 +573,34 @@ class ImportFixture(unittest.TestCase):
             self.assertIn('"'+rel+'"',(dest/'album.cue').read_text())
         self.assertIn('CD1/song.flac',cue.read_text())
 
+    def test_profile_selection_published_only_with_album(self):
+        from core.ingest import ProfileQuery
+        from PIL import Image
+        portrait=self.incoming/'portrait.jpg'
+        Image.new('RGB',(16,16),'red').save(portrait)
+        d,_=self.ready()
+        audio=next(f['path'] for f in d['payload']['files'] if f['role']=='audio')
+        d=self.ingest.edit(d['id'],Edit(revision=d['revision'],files={'_nove/fixture/portrait.jpg':{'portrait':audio}}))
+        query=ProfileQuery(revision=d['revision'],kind='artist',path=audio,qid='Q101')
+        facts={'biography':dict(value='Fixture bio',language='cs',source='Wikipedia',url='https://example.org/',license='CC BY-SA 4.0')}
+        with patch('core.selection.wikidata_text',return_value=({},facts,[])):
+            preview=self.ingest.profile_query(d['id'],query)
+        chosen=query.model_copy(update=dict(confirm=True,token=preview['token'],fields=['biography']))
+        d=self.ingest.profile_query(d['id'],chosen)
+        self.assertFalse(self.store.one("SELECT 1 FROM articles WHERE source='selected'"))
+        self.assertFalse(self.store.one("SELECT 1 FROM external_links WHERE provider='Wikidata'"))
+        p=self.ingest.preview(d['id'],Preview(revision=d['revision']))
+        self.assertFalse(p['blockers'])
+        self.confirm(d,p);self.step_publish()
+        worker.run_once(self.music,self.requests,self.results)
+        with patch('core.ingest.read_tags',tags):self.ingest.tick()
+        record=self.store.one("SELECT data,entity FROM articles WHERE kind='artist' AND source='selected'")
+        self.assertEqual(json.loads(record['data'])['biography'],'Fixture bio')
+        meta=self.store.one('SELECT value FROM settings WHERE key=?',('provenance:artist:'+record['entity']+':cs:biography',))
+        self.assertEqual(json.loads(meta['value'])['external_id'],'Q101')
+        saved=self.store.one('SELECT value FROM settings WHERE key=?',('info-image:artist:'+record['entity'],))
+        self.assertEqual(saved['value'],portrait.read_bytes())
+
     def test_explicit_discard_is_bound_to_draft_folder(self):
         from core.ingest import Discard
         self.tone()

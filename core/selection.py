@@ -147,6 +147,25 @@ def clear_field(c,kind,entity,lang,field,modified=False):
                       (time.time(),json.dumps(data),kind,entity,lang,source))
 
 
+def wikidata_text(kind,key):
+    values={};warnings=[]
+    item=external(providers.wikidata_entity,key)
+    if not providers.wikidata_type_matches(item,kind):
+        raise HTTPException(422,'Wikidata: položka nemá doložený odpovídající typ. Vyberte jiný záznam nebo zdroj.')
+    for field,value in structured_facts(item,kind).items():
+        values[field]=dict(value=value,language='und',source='Wikidata',
+            url='https://www.wikidata.org/wiki/'+key,license='CC0')
+    try:
+        article=external(providers.biography,item)
+        if article:
+            lang,text,url=article
+            field='biography' if kind=='artist' else 'history'
+            values[field]=dict(value=text,language=lang,source='Wikipedia',url=url,license='CC BY-SA 4.0')
+    except HTTPException as exc:
+        warnings.append(exc.detail)
+    return item,values,warnings
+
+
 def register(api,store,context,lookup,kinds,manager):
     pending={}
     lock=threading.Lock()
@@ -179,20 +198,7 @@ def register(api,store,context,lookup,kinds,manager):
                 if field not in ('mbid','matched') and len(value)<=65536:
                     values[field]=dict(value=value,language='und',source=provider,url=url,license='CC0')
         else:
-            item=external(providers.wikidata_entity,key)
-            if not providers.wikidata_type_matches(item,kind):
-                raise HTTPException(422,'Wikidata: položka nemá doložený odpovídající typ. Vyberte jiný záznam nebo zdroj.')
-            for field,value in structured_facts(item,kind).items():
-                values[field]=dict(value=value,language='und',source='Wikidata',
-                    url='https://www.wikidata.org/wiki/'+key,license='CC0')
-            try:
-                article=external(providers.biography,item)
-                if article:
-                    lang,text,url=article
-                    field='biography' if kind=='artist' else 'history'
-                    values[field]=dict(value=text,language=lang,source='Wikipedia',url=url,license='CC BY-SA 4.0')
-            except HTTPException as exc:
-                warnings.append(exc.detail)
+            item,values,warnings=wikidata_text(kind,key)
             if kind=='artist':
                 try:
                     photo=external(providers.portrait,item)

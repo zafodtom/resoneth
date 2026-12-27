@@ -111,6 +111,52 @@ class Confirm(Revision):
     hash:str=Field(min_length=64,max_length=64)
     confirm:bool=False
 
+class ProfileQuery(Revision):
+    kind:Literal['artist','album','track']
+    path:str=Field(max_length=1600)
+    query:str=Field(default='',max_length=300)
+    qid:str=Field(default='',pattern=r'^(?:Q[1-9][0-9]{0,16})?$')
+    token:str=Field(default='',max_length=80)
+    fields:list[str]=Field(default_factory=list,max_length=12)
+    confirm:bool=False
+    clear:bool=False
+
+def profile_subject(kind,tags):
+    if kind=='artist':return [tags.get('artist','')]
+    if kind=='album':return [tags.get('albumartist',''),tags.get('album','')]
+    return [tags.get('artist',''),tags.get('title','')]
+
+def publish_profiles(c,entries,links):
+    """Fill explicitly selected facts on newly created subjects only, in the catalog transaction."""
+    imported={t['id'] for t in entries}
+    skipped=[]
+    for link in links:
+        t=next((x for x in entries if x['import_source']==link['path']),None)
+        kind=link['kind']
+        if not t:continue
+        column={'artist':'artist_id','album':'album_id','track':'track_id'}[kind]
+        identity=c.execute(f'SELECT {column} FROM identities WHERE track_id=?',(t['id'],)).fetchone()
+        entity=identity[0] if identity else None
+        if (not entity or any(r[0] not in imported for r in c.execute(f'SELECT track_id FROM identities WHERE {column}=?',(entity,)))
+                or c.execute('SELECT 1 FROM articles WHERE kind=? AND entity=?',(kind,entity)).fetchone()
+                or c.execute('SELECT 1 FROM suppressed_fields WHERE kind=? AND entity=?',(kind,entity)).fetchone()
+                or c.execute("SELECT 1 FROM external_links WHERE kind=? AND provider='Wikidata' AND (entity=? OR external_id=?)",(kind,entity,link['qid'])).fetchone()):
+            skipped.append(link['qid'])
+            continue
+        c.execute("INSERT INTO external_links VALUES(?,?,'Wikidata',?,'manual',?)",(kind,entity,link['qid'],time.time()))
+        languages={}
+        for field,fact in link['values'].items():
+            lang=fact['language']
+            article=languages.setdefault(lang,{})
+            article[field]=fact['value']
+            if fact['source']=='Wikipedia':article['wiki']=fact['url']
+            meta={k:v for k,v in fact.items() if k!='value'}
+            meta.update(external_id=link['qid'],provider='Wikidata',fetched=link['fetched'],origin='external')
+            c.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',(f'provenance:{kind}:{entity}:{lang}:{field}',json.dumps(meta)))
+        for lang,facts in languages.items():
+            c.execute("INSERT INTO articles VALUES(?,?,'selected',?,?,?)",(kind,entity,lang,time.time(),json.dumps(facts)))
+    return skipped
+
 class Discard(Revision):
     hash:str=Field(default='',max_length=64)
     confirm:bool=False
@@ -127,7 +173,7 @@ class Ingest:
         self.store=store;self.root=Path(root);self.requests=Path(requests) if requests else None
         self.results=Path(results) if results else None;self.clock=clock
         self.scan_seconds=SCAN_SECONDS
-        self.lock=threading.RLock();self.manager=manager;self.provider_previews={}
+        self.lock=threading.RLock();self.manager=manager;self.provider_previews={};self.profile_previews={}
 
     @property
     def configured(self):
@@ -246,11 +292,17 @@ class Ingest:
         if not set(body.files)<=set(files):raise HTTPException(422,'Neznámý soubor.')
         for path,fields in body.files.items():
             f=files[path]
-            if not set(fields)<= {'selected','tags','artwork_name','location'}:raise HTTPException(422,'Neznámá změna.')
+            if not set(fields)<= {'selected','tags','artwork_name','location','portrait'}:raise HTTPException(422,'Neznámá změna.')
             if 'selected' in fields:
                 if type(fields['selected']) is not bool or f['role']=='unknown' and fields['selected']:
                     raise HTTPException(422,'Neplatný výběr.')
                 f['selected']=fields['selected']
+            if 'portrait' in fields:
+                anchor=fields['portrait']
+                if (f['role']!='artwork' or Path(path).suffix.lower() not in ('.jpg','.jpeg')
+                        or not isinstance(anchor,str) or anchor and files.get(anchor,{}).get('role')!='audio'):
+                    raise HTTPException(422,'Neplatná vazba portrétu.')
+                f['portrait']=anchor
             if 'location' in fields:
                 if f['role'] not in ('material','artwork') or Path(path).suffix.lower() in ('.cue','.lrc') or fields['location'] not in ('','root','Artwork'):
                     raise HTTPException(422,'Neplatné umístění přílohy.')
@@ -293,6 +345,7 @@ class Ingest:
     def split(self,id,body):
         row=self.check(id,body.revision)
         if row['state']!='draft':raise HTTPException(409,'Rozdělit lze připravený návrh.')
+        if row['payload'].get('profiles'):raise HTTPException(409,'Před rozdělením zrušte výběr profilů.')
         paths=set(body.paths)
         files=row['payload']['files']
         moved=[x for x in files if x['path'] in paths];kept=[x for x in files if x['path'] not in paths]
@@ -386,6 +439,42 @@ class Ingest:
         data.pop('analysis_total',None)
         self.save(row,data,'draft',row['revision']+1)
         self.store.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',('retire-ipc:'+req['id'],json.dumps(['analyze'])))
+
+    def profile_query(self,id,body):
+        from . import selection,providers
+        from .discovery import external
+        row=self.check(id,body.revision)
+        if row['state']!='draft':raise HTTPException(409,'Návrh není připraven.')
+        data=row['payload']
+        if body.clear:
+            data.pop('profiles',None)
+            self.save(row,data,'draft',row['revision']+1)
+            return self.draft(id)
+        item=next((f for f in data['files'] if f['path']==body.path and f['selected'] and f['role']=='audio'),None)
+        if not item:raise HTTPException(422,'Vyberte skladbu.')
+        subject=profile_subject(body.kind,item.get('effective',{}))
+        if not all(subject):raise HTTPException(422,'Doplňte jméno a název.')
+        context=(id,body.revision,body.kind,body.path,body.qid)
+        if body.confirm:
+            with self.lock:
+                snapshot=self.profile_previews.pop(body.token,None)
+                if not snapshot or snapshot[0]+300<=self.clock() or snapshot[1]!=context:
+                    raise HTTPException(409,'Obnovte náhled profilu.')
+                if not body.fields or not set(body.fields)<=snapshot[2].keys():raise HTTPException(422,'Vyberte dostupné údaje.')
+                profiles=[p for p in data.get('profiles',[]) if (p['kind'],p['path'])!=(body.kind,body.path)]
+                if len(profiles)>=100:raise HTTPException(422,'Příliš mnoho profilů.')
+                profiles.append(dict(kind=body.kind,path=body.path,subject=subject,qid=body.qid,fetched=snapshot[0],
+                                     values={k:snapshot[2][k] for k in body.fields}))
+                data['profiles']=profiles
+                self.save(row,data,'draft',row['revision']+1)
+                return self.draft(id)
+        if not body.qid:return external(providers.wikidata_candidates,body.query.strip() or subject[-1],body.kind)
+        _,values,warnings=selection.wikidata_text(body.kind,body.qid)
+        token=uid()
+        with self.lock:
+            while len(self.profile_previews)>=16:self.profile_previews.pop(next(iter(self.profile_previews)))
+            self.profile_previews[token]=(self.clock(),context,values)
+        return dict(token=token,values=values,warnings=warnings)
 
     def profiles(self,id):
         row=self.draft(id)
@@ -689,6 +778,11 @@ class Ingest:
         parent_id=None
         try:
             if not audio:raise ValueError('Vyberte zvukové soubory.')
+            for profile in data.get('profiles',[]):
+                source=next((f for f in audio if f['path']==profile['path']),None)
+                if materials or not source or profile_subject(profile['kind'],source.get('effective',{}))!=profile['subject']:
+                    blockers.append('Změněná identita profilu. Zrušte výběr v Externích zdrojích.')
+                else:warnings.append('Nový profil '+profile['qid']+' · '+', '.join(profile['values'])+' (existující údaje se nepřepisují)')
             fields=[f.get('effective',{}) for f in audio]
             first=fields[0];artist=first.get('albumartist') or first.get('artist','');album=first.get('album','')
             if not artist or not album:raise ValueError('Doplňte interpreta alba a album.')
@@ -790,10 +884,19 @@ class Ingest:
                     else:dest=('Artwork/' if f.get('location')=='Artwork' else '')+component(name)
                     if canon(dest) in ('cover.jpg','cover.png','cover.jpeg') and cover is not f:
                         blockers.append('Název hlavního obalu je vyhrazen.')
+                    if f.get('portrait'):
+                        if f['portrait'] not in {x['path'] for x in audio} or f['size']>4*1024*1024:
+                            blockers.append('Portrét vyžaduje vybranou skladbu a JPEG do 4 MiB.')
+                        else:
+                            from PIL import Image
+                            with Image.open(safe_path(self.root,f['path'],file=True),formats=['JPEG']) as pic:
+                                if pic.width*pic.height>12000000:raise ValueError('Příliš velký portrét.')
+                                pic.verify()
+                            warnings.append('Doplnit chybějící portrét interpreta podle skladby '+f['portrait'])
                     selected=f.get('analysis',{})
                     if not selected.get('sha256'):blockers.append('Doprovodný soubor nebyl ověřen: '+name)
                     planned.append(dict(source=f['path'],dest=dest,size=f['size'],mtime_ns=f['mtime_ns'],
-                        sha256=selected.get('sha256',''),changes={},role=f['role'],rewrite_cue=ext=='.cue'))
+                        sha256=selected.get('sha256',''),changes={},role=f['role'],portrait=f.get('portrait'),rewrite_cue=ext=='.cue'))
                 if data.get('cover')=='external' and data['kind']!='singles':
                     material=data.get('external_cover')
                     valid=material and any(x['provider']=='MusicBrainz' and x['external_id']==material.get('mbid') for x in data.get('links',[]))
@@ -946,17 +1049,24 @@ class Ingest:
         tree=enumerate_files(self.root,plan['target'])
         if {f['path'] for f in tree}!={plan['target']+'/'+r['dest'] for r in plan['files']}:raise ValueError('Unexpected published files')
         started=time.monotonic()
-        entries=[]
+        entries=[];portraits={}
         cover=next((plan['target']+'/'+r['dest'] for r in plan['files'] if r['dest'] in ('cover.jpg','cover.png')),None)
         for row in plan['files']:
             rel=plan['target']+'/'+row['dest'];file=safe_path(self.root,rel,file=True)
             evidence=published[row['dest']]
             if file_hash(file)!=evidence['sha256']:raise ValueError('Published hash mismatch')
+            if row.get('portrait'):
+                import hashlib
+                with file.open('rb') as picture:raw=picture.read(4194305)
+                if len(raw)>4194304 or not raw.startswith(b'\xff\xd8\xff') or hashlib.sha256(raw).hexdigest()!=row['sha256']:
+                    raise ValueError('Portrait changed')
+                portraits[row['portrait']]=raw
             if row['role']!='audio':continue
             if any(evidence['analysis'].get(k)!=row['analysis'].get(k) for k in ('integrity','pcm_sha256','payload','rate','channels','bits','samples','md5')):
                 raise ValueError('Audio receipt mismatch')
             value=read_tags(file,rel)
             value.update(id=uid(),path=rel,digest=evidence['analysis']['payload'],artwork=cover,scanning=True,**stat_info(file))
+            value['import_source']=row['source']
             value['import_origin']=row.get('provenance',{})
             value['recording_id']=row.get('recording_id')
             entries.append(value)
@@ -993,6 +1103,16 @@ class Ingest:
                         raise ValueError('Confirmed external identity conflict')
                     c.execute("INSERT OR IGNORE INTO external_links VALUES('release',?,?,?,'manual',?)",
                               (release,link['provider'],link['external_id'],self.clock()))
+            draft=json.loads(c.execute('SELECT payload FROM import_drafts WHERE id=?',(job['draft_id'],)).fetchone()[0])
+            result=dict(result,skipped_profiles=publish_profiles(c,entries,draft.get('profiles',[])))
+            for entry in entries:
+                raw=portraits.get(entry['import_source'])
+                if raw:
+                    from .discovery import image_key
+                    person=c.execute('SELECT artist_id FROM identities WHERE track_id=?',(entry['id'],)).fetchone()[0]
+                    if person and not c.execute('SELECT 1 FROM settings WHERE key IN (?,?)',('selected-media:'+person,image_key('artist',person))).fetchone():
+                        c.execute('INSERT INTO settings VALUES(?,?)',(image_key('artist',person),raw))
+                        c.execute('INSERT OR IGNORE INTO settings VALUES(?,?)',(f'provenance:artist:{person}:und:photo',json.dumps(dict(source='manual',origin='local',updated=self.clock()))))
             if cover and plan.get('preferred_cover'):
                 c.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',('import-cover:'+release,cover))
             for material in plan['files']:
@@ -1062,7 +1182,7 @@ class Ingest:
                 for f in evidence['files']:
                     for k,v in f.get('timings',{}).items():totals[k]=round(totals.get(k,0)+v,3)
                 track=self.store.one('SELECT track_id FROM catalog WHERE release_id=? LIMIT 1',(detail.get('release_id'),))
-                pending=dict(job,track=track['track_id'] if track else None,folders=folders,identities=evidence.get('folders',{}),target=plan['target'],
+                pending=dict(job,skipped_profiles=evidence.get('skipped_profiles',[]),track=track['track_id'] if track else None,folders=folders,identities=evidence.get('folders',{}),target=plan['target'],
                              release_id=detail.get('release_id'),timings=totals,elapsed=detail.get('elapsed'),
                              stage_seconds=detail.get('stage_seconds'),total=detail['total'],excluded=detail['excluded'])
                 prior=detail.get('cleanup',{})
@@ -1153,7 +1273,7 @@ class Ingest:
             item=next((x for x in self.pending_sources() if x['id']==id),None)
             if not item:return dict(id=id,state='closed')
             return dict({k:item[k] for k in ('id','track','state','revision','target','release_id','elapsed','total','excluded','stage_seconds','timings')},
-                        folders=list(item['folders']),legacy=not bool(item.get('identities')),cleanup=item.get('cleanup',dict(state='retained')))
+                        folders=list(item['folders']),skipped_profiles=item.get('skipped_profiles',[]),legacy=not bool(item.get('identities')),cleanup=item.get('cleanup',dict(state='retained')))
         events=self.store.all('SELECT phase,at FROM import_events WHERE job_id=? ORDER BY seq',(id,))
         saved=self.store.one('SELECT payload FROM import_plans WHERE draft_id=? AND revision=?',(job['draft_id'],job['revision']))
         if not saved:return dict(job,events=events)
@@ -1325,7 +1445,7 @@ class Ingest:
         self.current(left);self.current(right)
         files=left['payload']['files']+right['payload']['files']
         if len(files)>MAX_FILES or len({f['path'] for f in files})!=len(files):raise HTTPException(409,'Skupiny se překrývají.')
-        if left['payload'].get('links') or right['payload'].get('links'):
+        if any(r['payload'].get('links') or r['payload'].get('profiles') for r in (left,right)):
             raise HTTPException(409,'Nejprve vyřešte potvrzené externí identity.')
         with self.store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
@@ -1426,6 +1546,9 @@ def router(ingest):
     def status():return ingest.diagnostics()
     @api.get('/drafts')
     def drafts():return ingest.list()
+    @api.post('/drafts/{id}/profiles')
+    def profile_query(id:str,body:ProfileQuery):
+        return JSONResponse(ingest.profile_query(id,body),headers={'Cache-Control':'no-store'})
     @api.get('/drafts/{id}/profiles')
     def profiles(id:str):return guarded(ingest.profiles,id)
     @api.get('/drafts/{id}')

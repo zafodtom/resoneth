@@ -257,7 +257,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
             return Response(saved['value'],media_type='image/jpeg',headers={'Cache-Control':'private, no-cache'})
         preferred=store.one("""SELECT s.value,r.folder FROM catalog c JOIN releases r ON r.id=c.release_id
             JOIN settings s ON s.key='import-cover:'||r.id WHERE c.track_id=?""",(id,))
-        if preferred and preferred['value']==preferred['folder']+'/cover.jpg':
+        if preferred and preferred['value'] in (preferred['folder']+'/cover.jpg',preferred['folder']+'/cover.png'):
             try:
                 path=media_path(music,preferred['value'])
                 if path.is_file():return FileResponse(path,headers={'Cache-Control':'private, no-cache'})
