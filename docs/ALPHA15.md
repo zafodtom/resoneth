@@ -15,3 +15,5 @@ Baseline: alpha.14 `e0f85e4`, retaining import functionality, schema 7 and proto
 Desktop Player at 800 × 480 is lower priority; dedicated Touch remains unchanged. No new transport features or forced provider matches. No audio, schema, import protocol or native client change. No physical deployment, main merge or release.
 
 Local checks: 11 Control unit tests passed; 2 focused Python tests passed (mock Wikidata and isolated SQLite search); TypeScript/Vite production build performed. Physical NAS/Player and existing alpha.14 A01–A14 acceptance remain open. Check Actions on this candidate before rollout.
+
+CI follow-up: first isolated-lab run started both containers but failed on a stale alpha.14 literal in the health assertion; compare to the repository VERSION instead. The full Core unit suite and Control unit/build steps passed on that first candidate. Recheck the new commit's full CI.
