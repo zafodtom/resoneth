@@ -41,6 +41,7 @@ if command -v synoacltool >/dev/null; then
 else echo 'ACL not inspected. Production gate remains closed.'; fi
 d exec -i "$worker" python - <<'PY'
 import os
+if not __debug__:raise SystemExit('STOP: Python assertions disabled')
 assert os.geteuid()!=0 and not os.path.exists('/data')
 assert os.access('/import-results',os.W_OK) and not os.access('/import-requests',os.W_OK)
 assert os.access('/music/_nove',os.W_OK|os.X_OK)
@@ -48,6 +49,7 @@ print('Worker effective access OK, delete rights not proven')
 PY
 d exec -i "$core" python - <<'PY'
 import os,sqlite3,json,tempfile,shutil,urllib.request,pathlib
+if not __debug__:raise SystemExit('STOP: Python assertions disabled')
 def get(path):
     with urllib.request.urlopen('http://127.0.0.1:8080/api/v1/'+path,timeout=8) as r:return json.load(r)
 h=get('health')
@@ -61,9 +63,18 @@ assert os.access('/import-requests',os.W_OK) and not os.access('/import-results'
 db=pathlib.Path(os.environ['RESONETH_DB']).resolve(strict=True)
 assert db.parent==pathlib.Path('/data')
 src=sqlite3.connect(db.as_uri()+'?mode=ro',uri=True)
-assert not src.execute("SELECT 1 FROM import_jobs WHERE state NOT IN ('completed','cancelled','failed','rolled_back')").fetchone()
-assert not src.execute("SELECT 1 FROM import_reservations").fetchone()
-assert not src.execute("SELECT 1 FROM import_drafts WHERE state IN ('analyzing','analysis_paused','confirmed')").fetchone()
+def check_import_idle(db):
+    if db.execute("SELECT 1 FROM import_jobs WHERE state NOT IN ('completed','cancelled','failed','rolled_back')").fetchone():
+        raise SystemExit('STOP: unfinished import')
+    if db.execute("SELECT 1 FROM import_reservations").fetchone():
+        raise SystemExit('STOP: active import reservation')
+    if db.execute("SELECT 1 FROM import_drafts WHERE state IN ('analyzing','analysis_paused','confirmed','discarding','discard_failed')").fetchone():
+        raise SystemExit('STOP: unfinished preparation or draft cleanup')
+    for value, in db.execute("SELECT value FROM settings WHERE key GLOB 'pending-source:*'"):
+        item=json.loads(value)
+        if item.get('request') or (item.get('cleanup') or {}).get('state') in ('pending','failed'):
+            raise SystemExit('STOP: pending or unresolved source cleanup')
+check_import_idle(src)
 assert shutil.disk_usage(db.parent).free>3*db.stat().st_size+268435456
 dest=pathlib.Path(tempfile.mkdtemp(prefix='pre-alpha16-',dir=db.parent))
 print('New snapshot directory:',dest.name,flush=True)
@@ -75,6 +86,7 @@ with sqlite3.connect(backup.as_uri()+'?mode=ro',uri=True) as saved:
     with tempfile.TemporaryDirectory(dir=dest) as tmp:
         with sqlite3.connect(str(pathlib.Path(tmp)/'restore.sqlite')) as restored:
             saved.backup(restored)
+            check_import_idle(restored)
             assert restored.execute('PRAGMA integrity_check').fetchall()==[('ok',)]
             assert not restored.execute('PRAGMA foreign_key_check').fetchone()
             assert restored.execute('PRAGMA user_version').fetchone()==(7,)

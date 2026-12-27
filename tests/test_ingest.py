@@ -638,6 +638,29 @@ class ImportFixture(unittest.TestCase):
         self.assertFalse(list(self.requests.glob('*.sources.json')))
         self.assertTrue(self.source.exists())
 
+    def test_preflight_blocks_inflight_cleanup_and_checks_restored_snapshot(self):
+        script=Path('scripts/alpha16-preflight.sh')
+        subprocess.run(['sh','-n',str(script)],check=True)
+        code=script.read_text(encoding='utf-8')
+        function=code[code.index('def check_import_idle'):code.index('\ncheck_import_idle(src)')]
+        scope={'json':json}
+        exec(function,scope)
+        check=scope['check_import_idle']
+        with self.store.connect() as db:
+            check(db)
+            for item in ({'request':{'id':'active'}},{'cleanup':{'state':'pending'}},{'cleanup':{'state':'failed'}}):
+                db.execute("INSERT OR REPLACE INTO settings VALUES('pending-source:test',?)",(json.dumps(item),))
+                with self.assertRaises(SystemExit):check(db)
+            db.execute("DELETE FROM settings WHERE key='pending-source:test'")
+            check(db)
+        self.tone()
+        draft=self.discover()
+        for state in ('discarding','discard_failed'):
+            self.store.execute('UPDATE import_drafts SET state=? WHERE id=?',(state,draft['id']))
+            with sqlite3.connect(':memory:') as restored,self.store.connect() as db:
+                db.backup(restored)
+                with self.assertRaises(SystemExit):check(restored)
+
     def test_artwork_sample_preserves_original_dimensions_and_bytes(self):
         from PIL import Image
         image=self.incoming/'variant.png'
