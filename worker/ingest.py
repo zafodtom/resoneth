@@ -185,16 +185,26 @@ def handle(root,requests,results,path):
     req=read_json(path)
     job=uuid_text(req['id']);uuid_text(req['epoch'])
     action=req['action']
-    if req.get('version')!=1 or action not in ('analyze','stage','publish','rollback') or path.name!=job+'.'+action+'.json':
+    if req.get('version')!=1 or action not in ('catalog_dr','analyze','stage','publish','rollback') or path.name!=job+'.'+action+'.json':
         raise ValueError('Invalid IPC envelope')
     dest=results/path.name
     if dest.exists():return
-    if req['hash']!=signature(req['files'] if action=='analyze' else req['plan']):
+    if req['hash']!=signature(req['files'] if action in ('analyze','catalog_dr') else req['plan']):
         raise ValueError('Invalid manifest hash')
     journal=results/(job+'.journal.json')
     try:
         # Atomic stage/publish receipts mean repeated commands are safe.
-        if action=='analyze':value=analyze_request(root,req)
+        if action=='catalog_dr':
+            if len(req['files'])!=1:raise ValueError('Expected one track')
+            row=req['files'][0]
+            if reserved_path(row['source']) or Path(row['source']).suffix.lower() not in ('.flac','.dsf'):
+                raise ValueError('Unsupported catalog source')
+            file=safe_path(root,row['source'],file=True)
+            if stat_info(file)!={k:row[k] for k in ('size','mtime_ns')}:raise ValueError('Stale source')
+            result=analyze(file)
+            if result.get('payload')!=row['digest']:raise ValueError('Source identity changed')
+            value=dict(files=[result])
+        elif action=='analyze':value=analyze_request(root,req)
         elif action=='stage':
             if journal.exists():
                 old=read_json(journal)
@@ -228,6 +238,13 @@ def main():
     except OSError:pass
     with (results/'.worker.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        import threading
+        def heartbeat():
+            while True:
+                time.sleep(8)
+                try:atomic_json(results/'heartbeat.json',dict(version=1,at=time.time()))
+                except OSError:continue
+        threading.Thread(target=heartbeat,daemon=True).start()
         while True:
             run_once(root,requests,results)
             time.sleep(2)

@@ -1,0 +1,94 @@
+"""One persistent read-only library analysis at a time, using the existing worker IPC."""
+import json
+from fastapi import HTTPException
+from .db import uid
+from .dr import METHOD,album
+from .ingest_shared import signature,safe_path,stat_info,reserved_path
+
+KEY='ingest:dr:current'
+
+def status(engine):
+    row=engine.store.one('SELECT value FROM settings WHERE key=?',(KEY,))
+    return json.loads(row['value']) if row else dict(state='idle')
+
+def save(engine,job):
+    engine.store.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',(KEY,json.dumps(job)))
+
+def tracks(engine,release):
+    return engine.store.all("""SELECT t.id,t.path source,t.title,t.size,t.mtime_ns,t.dr,t.album_dr,s.digest
+        FROM tracks t JOIN catalog c ON c.track_id=t.id LEFT JOIN sources s ON s.track_id=t.id
+        WHERE c.release_id=? ORDER BY t.disc,t.track,t.id""",(release,))
+
+def results(engine,release):
+    rows=tracks(engine,release)
+    hits=engine.store.all("""SELECT a.audio_identity,a.result,a.measured FROM import_analysis a
+        JOIN sources s ON s.digest=a.audio_identity JOIN catalog c ON c.track_id=s.track_id
+        WHERE c.release_id=? AND a.method=? ORDER BY a.measured""",(release,METHOD))
+    cached={r['audio_identity']:r for r in hits}
+    for row in rows:
+        hit=cached.get(row['digest'])
+        if hit:row.update(dynamic_range=json.loads(hit['result']),measured=hit['measured'])
+    return dict(tracks=rows,album=album(rows))
+
+def record(engine,result):
+    dr=result.get('dynamic_range')
+    if not dr or dr.get('method')!=METHOD or not result.get('payload'):return
+    engine.store.execute('INSERT OR REPLACE INTO import_analysis VALUES(?,?,?,?,?,?)',
+        (result['payload'],METHOD,result['decoder'],result.get('pcm_method','native PCM'),
+         json.dumps(dr),engine.clock()))
+
+def control(engine,release,action):
+    job=status(engine)
+    if action=='start':
+        if job['state'] in ('running','paused') or not engine.online():
+            raise HTTPException(409,'Probíhá měření nebo Worker není dostupný.')
+        rows=tracks(engine,release)
+        if not rows or len(rows)>2000 or any(not t['digest'] or reserved_path(t['source']) or
+            not t['source'].lower().endswith(('.flac','.dsf')) for t in rows):
+            raise HTTPException(409,'Vyberte indexované vydání FLAC nebo DSF s audio otisky.')
+        job=dict(release=release,state='running',index=0,total=len(rows),revision=signature(rows),errors=0)
+    else:
+        if job.get('release')!=release or (job['state'],action) not in (
+                ('running','pause'),('paused','resume'),('running','cancel'),('paused','cancel')):
+            raise HTTPException(409,'Stav měření se změnil.')
+        job['state']={'pause':'paused','resume':'running','cancel':'cancelled'}[action]
+    save(engine,job)
+    return job
+
+def tick(engine):
+    job=status(engine)
+    if job['state']!='running':return
+    rows=tracks(engine,job['release'])
+    if signature(rows)!=job['revision']:
+        job['state']='stale';save(engine,job);return
+    row=rows[job['index']]
+    try:
+        if 'request' not in job:
+            files=[{k:row[k] for k in ('source','size','mtime_ns','digest')}]
+            job['request']=dict(version=1,id=uid(),epoch=uid(),action='catalog_dr',files=files,hash=signature(files))
+            save(engine,job)
+        req=job['request']
+        engine.send(req)
+        reply=engine.result(req)
+        if reply is None:return
+        if not reply['ok']:raise ValueError('Unreadable track')
+        result=reply['files'][0]
+        if result.get('payload')!=row['digest'] or not result.get('dynamic_range'):
+            raise ValueError('Analysis unavailable')
+        if stat_info(safe_path(engine.root,row['source'],file=True))!={k:row[k] for k in ('size','mtime_ns')}:
+            raise ValueError('Stale track')
+        record(engine,result)
+        if result['dynamic_range']['value'] is None:job['errors']+=1
+    except (OSError,ValueError,KeyError,IndexError,TypeError):
+        job['errors']+=1
+    job.pop('request',None)
+    job['index']+=1
+    if job['index']==job['total']:
+        job['state']='partial' if job['errors'] else 'completed'
+        if not job['errors']:
+            report=results(engine,job['release'])['album']
+            if report['value'] is not None:
+                engine.store.execute('INSERT OR REPLACE INTO import_analysis VALUES(?,?,?,?,?,?)',
+                    ('album:'+signature([r['digest'] for r in rows]),METHOD,'v1','equal track weighting',
+                     json.dumps(report),engine.clock()))
+    save(engine,job)

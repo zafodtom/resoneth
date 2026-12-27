@@ -2,6 +2,8 @@
 
 ## 0.9.0-alpha.13 · Library Ingest & Quality Management · dev candidate
 
+- Resoneth DR v1 track and album estimates during ingest and on-demand read-only catalog measurement. Existing DR tags remain independent pending reference validation.
+
 - SQLite v7 additive import schema, working directory exclusions and scan/backup gates.
 - Opt-in isolated Import Worker, persistent drafts, explicit preview/confirmation, candidate comparison and verified staged FLAC tag editing; Studio import workspace.
 - No-clobber additive publication, durable receipts, reconciliation and explicit pre-commit rollback; source files retained. Read-only canonical DSF structural checks (not decoded integrity or write approval).

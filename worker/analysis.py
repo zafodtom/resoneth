@@ -1,5 +1,6 @@
 """Offline, streaming verification; DR compatibility is intentionally not claimed."""
 import hashlib
+from core.dr import Meter
 import math
 import shutil
 import struct
@@ -99,6 +100,7 @@ def analyze(file):
             return dict(result,integrity='corrupt')
     sha=hashlib.sha256();md5=hashlib.md5(usedforsecurity=False)
     count=0;peak=0;power=0;clip=0
+    meter=Meter(meta["rate"],meta["channels"])
     width=meta['bits']//8
     # ffmpeg emits native-rate/width PCM; no resampling, gain, channel remix or audio output file.
     cmd=['ffmpeg','-nostdin','-v','error','-xerror','-err_detect','explode','-threads','1',
@@ -123,7 +125,9 @@ def analyze(file):
                 else: values=(int.from_bytes(buf[i:i+3],'little',signed=True) for i in range(0,n,3))
                 limit=1<<(meta['bits']-1)
                 for x in values:
-                    peak=max(peak,abs(x));power+=(x/limit)**2
+                    normalized=x/limit
+                    meter.add(normalized)
+                    peak=max(peak,abs(x));power+=normalized*normalized
                     clip+=int(x in (-limit,limit-1))
             status=proc.wait()
         finally:
@@ -137,7 +141,7 @@ def analyze(file):
     if stat_info(file)!=before or file_hash(file)!=result['sha256']:
         raise ValueError('File changed during verification')
     def db(value):return 20*math.log10(value) if value>0 else None
-    return dict(result,integrity='verified',pcm_sha256=sha.hexdigest(),
+    return dict(result,integrity='verified',dynamic_range=meter.finish(),pcm_sha256=sha.hexdigest(),
                 decoded_md5=md5.hexdigest(),peak_dbfs=db(peak/(1<<(meta['bits']-1))),
                 rms_dbfs=db(math.sqrt(power/(count//width))),clipping_samples=clip,
                 method='ffmpeg-pcm-v1',decoder=subprocess.check_output(['ffmpeg','-version'],text=True).splitlines()[0][:200])
@@ -159,6 +163,7 @@ def dsd_metrics(file,info):
     """Offline analytical PCM only. No PCM reaches playback or a stored media file."""
     if not shutil.which('ffmpeg'):return dict(pcm_state='unavailable')
     channels=info['channels']
+    meter=Meter(88200,channels)
     cmd=['ffmpeg','-nostdin','-v','error','-xerror','-threads','1','-i',str(file),
          '-map','0:a:0','-af','aresample=88200:filter_size=64:cutoff=0.95',
          '-c:a','pcm_f32le','-f','f32le','pipe:1']
@@ -174,6 +179,7 @@ def dsd_metrics(file,info):
             if len(chunk)%4:return dict(pcm_state='invalid')
             for (x,) in struct.iter_unpack('<f',chunk):
                 if not math.isfinite(x):return dict(pcm_state='invalid')
+                meter.add(x)
                 count+=1;peak=max(peak,abs(x));power+=x*x;clip+=int(abs(x)>=1)
             if count>(limit+4096)*channels:return dict(pcm_state='invalid')
         if proc.wait() or not count or count%channels or abs(count//channels-limit)>1:
@@ -182,7 +188,7 @@ def dsd_metrics(file,info):
         timer.cancel()
         if proc.poll() is None:proc.kill();proc.wait()
         proc.stdout.close()
-    return dict(pcm_state='analytical_only',pcm_method='ffmpeg native DSD decode, swr 88200 Hz filter_size=64 cutoff=0.95, 0 dB gain, f32le',
+    return dict(pcm_state='analytical_only',dynamic_range=meter.finish(),pcm_method='ffmpeg native DSD decode, swr 88200 Hz filter_size=64 cutoff=0.95, 0 dB gain, f32le',
                 decoder=subprocess.check_output(['ffmpeg','-version'],text=True).splitlines()[0][:200],
                 peak_dbfs=20*math.log10(peak) if peak else None,
                 rms_dbfs=10*math.log10(power/count) if power else None,clipping_samples=clip)

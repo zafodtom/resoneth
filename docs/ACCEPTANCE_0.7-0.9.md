@@ -387,3 +387,7 @@ Local 195 tests OK (two Mutagen skips). New isolated checks cover rejected rollb
 024ec2e Windows Player 52088834509 PASS. Checks 52088834559 passed Python 233, Node 9, build, browser and container import/restart assertions, then failed while cleaning up the test directory owned by the separate worker UID. The test now uses the same umask as worker.main. Check the subsequent workflow for the final result.
 
 Local focused suite 22 tests OK with two Mutagen skips. Additional evidence covers pause at track boundary across a Core restart, DSF analytical PCM on a synthetic fixture, release identity by confirmed ID, backup inventory, stale approval, recovery to staging and rejection of altered archived data. See [ALPHA13](ALPHA13.md) for limitations. Hardware and DSM remain untested.
+
+### AC13 DR v1
+
+Local analytical tests passed for known block energy and peaks, stereo averaging, silence, short tracks, incomplete albums, restart, immutable tags and cache invalidation by changed audio identity. Local generated FLAC fixture estimates in order 0, 10, 2, 14 and album 6. These are Resoneth results only. Reference component/version, independent readings and standard tag compatibility remain unverified. No production library touched.

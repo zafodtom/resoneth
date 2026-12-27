@@ -101,6 +101,9 @@ class ImportFixture(unittest.TestCase):
         self.assertEqual(self.store.all('SELECT id FROM tracks'),[])
     def test_add_and_restart_preserves_existing_links(self):
         d,p=self.ready();orig=file_hash(self.source)
+        self.assertEqual(p['dynamic_range']['measured'],1)
+        self.assertEqual(p['dynamic_range']['value'],d['payload']['files'][0]['analysis']['dynamic_range']['value'])
+        self.assertTrue(self.store.one("SELECT 1 FROM import_analysis WHERE method='resoneth-dr-v1'"))
         job=self.confirm(d,p)
         self.assertEqual(self.confirm(d,p)['id'],job['id'])
         self.step_publish()

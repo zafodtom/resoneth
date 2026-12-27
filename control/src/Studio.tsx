@@ -1,3 +1,4 @@
+import {DynamicRange} from "./DynamicRange";
 import {ImportWorkspace} from "./Import";
 import {confirmAction} from "./confirm";
 import {Find} from "./Find";
@@ -340,6 +341,7 @@ export default function Studio(props:Props){
         ["discovery","search","Doplnění informací","Dávky a neshody k prověření"],
         ["genres","edit","Správa žánrů","Struktura a přiřazení"]
       ] as const).map(([id,icon,label,desc])=><button key={id} onClick={()=>go(initial(id),true)}><Icon name={icon}/><strong>{label}</strong><small>{desc}</small></button>)}</div></>}
+      {section==="dr"&&<DynamicRange/>}
       {section==="dr"&&info&&<section className="panel studio-panel"><h2>DR ze značek skladeb</h2>
         <p>{num(info.dr)} / {num(info.tracks)} skladeb s údajem DR</p>
         <button onClick={()=>switchArea("library",initial("tracks","Bez DR",{status:"no_dr"}))}>Zobrazit bez DR ({num(info.tracks-info.dr)})</button></section>}

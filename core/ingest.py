@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from typing import Literal
 from .db import uid
+from . import dr, dr_catalog
 from .library import read_tags,FIELDS
 from .management import project
 from .ingest_shared import (safe_path,enumerate_files,classify,default_selected,canon,component,
@@ -252,6 +253,7 @@ class Ingest:
                 value=found.get(item['path'])
                 if value:
                     item['analysis']=value
+                    dr_catalog.record(self,value)
                     if value.get('payload') and value.get('integrity')=='verified':
                         self.store.execute('INSERT OR REPLACE INTO import_analysis VALUES(?,?,?,?,?,?)',
                             (value['payload'],value.get('method','unknown'),value.get('decoder','unknown'),
@@ -493,6 +495,22 @@ class Ingest:
                   links=[] if materials else data.get('links',[]),
                   warnings=list(dict.fromkeys(warnings)),blockers=list(dict.fromkeys(blockers)),
                   excluded=[f['path'] for f in data['files'] if f['path'] not in {r['source'] for r in planned}])
+        if not materials:
+            summary=dr.album([f.get('analysis',{}) for f in audio])
+            plan['dynamic_range']=summary
+            for item in audio:
+                actual=item.get('analysis',{}).get('dynamic_range',{}).get('value')
+                tagged=dr.tag_number(item.get('technical',{}).get('dr'))
+                if actual is not None and tagged is not None and actual!=tagged:
+                    plan['warnings'].append(f"{PurePosixPath(item['path']).name} · DR tag {tagged}, odhad {actual}.")
+            tagged_albums={dr.tag_number(f.get('technical',{}).get('album_dr')) for f in audio}
+            if summary['value'] is not None and tagged_albums-{None,summary['value']}:
+                plan['warnings'].append('Odhad DR výběru se liší od album DR v souborech.')
+            for item in files:
+                reported=item.get('analysis',{}).get('report',{})
+                if (reported.get('status')=='reported_only' and summary['value'] is not None
+                    and len(reported['tracks'])==len(audio) and reported['album']!=summary['value']):
+                    plan['warnings'].append(f"DR report {reported['album']}, odhad výběru {summary['value']}. Ověřte shodu vydání.")
         digest=signature(plan)
         self.store.execute('INSERT OR REPLACE INTO import_plans VALUES(?,?,?,?)',(id,body.revision,digest,json.dumps(plan,ensure_ascii=False)))
         return dict(plan,hash=digest,revision=body.revision)
@@ -612,6 +630,8 @@ class Ingest:
     def tick(self):
         if not self.configured:return
         with self.lock:
+            try:dr_catalog.tick(self)
+            except (ValueError,OSError,sqlite3.Error):pass
             for d in self.store.all("SELECT * FROM import_drafts WHERE state='analyzing'"):
                 try:self.reconcile_analysis(decode(d))
                 except (ValueError,OSError,sqlite3.Error):continue
@@ -737,6 +757,19 @@ def router(ingest):
         try:
             with ingest.lock:return fn(*args)
         except (OSError,ValueError):raise HTTPException(409,'Vstup, cíl nebo Worker nelze bezpečně ověřit.') from None
+    @api.get('/dr')
+    def dr_list(q:str='',offset:int=0):
+        pattern='%'+q[:200]+'%'
+        rows=ingest.store.all('''SELECT r.id,r.folder,a.title,a.artist FROM releases r JOIN albums a ON a.id=r.album_id
+            WHERE (sort_text(a.title) LIKE sort_text(?) OR sort_text(a.artist) LIKE sort_text(?))
+            AND EXISTS (SELECT 1 FROM catalog c WHERE c.release_id=r.id)
+            ORDER BY sort_text(a.artist),sort_text(a.title),r.id LIMIT 31 OFFSET ?''',(pattern,pattern,max(0,offset)))
+        return dict(items=rows[:30],more=len(rows)>30,job=dr_catalog.status(ingest),online=ingest.online())
+    @api.get('/dr/{release}')
+    def dr_results(release:str):return dr_catalog.results(ingest,release)
+    @api.post('/dr/{release}/{action}')
+    def dr_control(release:str,action:Literal['start','pause','resume','cancel']):
+        return guarded(dr_catalog.control,ingest,release,action)
     @api.get('/status')
     def status():return dict(configured=ingest.configured,online=ingest.online(),replacement=False)
     @api.get('/drafts')
