@@ -1,6 +1,6 @@
 # Development instructions
 
-**Aktuální rozsah / Current scope** · [0.9.0-alpha.15 · Player acceptance fixes](docs/ALPHA15.md) · dev candidate; alpha.14 R01–R08 retained; CI and physical acceptance open.
+**Aktuální rozsah / Current scope** · [0.9.0-alpha.15 · Player acceptance fixes](docs/ALPHA15.md) · dev candidate; [alpha.16 import refactoring specification](docs/ALPHA16_IMPORT_REFACTORING.md) approved for audit/planning only; no implementation or deployment claimed.
 
 Read README, ARCHITECTURE, DECISIONS, ROADMAP and docs/HARDWARE before editing. Communicate in Czech; maintain CZ/EN documentation. Keep decisions and roadmap current; distinguish verified facts from proposals. No production deployment or destructive hardware/library changes without explicit approval. Preserve existing Volumio SD. No secrets, private IPs, real library paths, personal history or raw diagnostic dumps in public GitHub. Use sample config and local overrides. No fabricated test results. Prefer simple standard components, no speculative abstractions, no unnecessary dependencies or services. Tests for changed behavior; report actual results and blockers. Main stable, dev development, feature/fix when useful. No license grant until dependency audit and owner confirmation. No public support commitments. Proposed monorepo: core/, control/, player/linux/, player/windows/, worker/, protocol/, profiles/, branding/, deployment/docker/, deployment/raspberry-pi/, tests/, docs/, scripts/. Create implementation directories only when needed.
 
@@ -24,3 +24,8 @@ Aktuální plán / active scope [F00–F08](docs/ALPHA10.md) supersedes conflict
 ## 2026-12-24 · Alpha.11 handoff
 
 Verify dev SHA and Actions. Read [implementation audit](docs/ALPHA11.md) and [practical checks](docs/ACCEPTANCE_0.7-0.9.md). Preserve SQLite v6 and compatibility with API v1. Test on a private copy only. Ověření na skutečných zařízeních zůstává otevřené. Vydání ani nasazení není součástí tohoto kroku.
+
+
+## 2026-12-27 — Alpha.16 import refactoring handoff
+
+Before implementation, read [docs/ALPHA16_IMPORT_REFACTORING.md](docs/ALPHA16_IMPORT_REFACTORING.md), current [alpha.14 implementation history](docs/ALPHA14.md), ARCHITECTURE, DECISIONS and ROADMAP. Alpha.16 is approved as a specification, not yet as verified implementation. Audit current code and tests against every R01–R08 requirement, then implement the largest safe batches on dev. Preserve alpha.14 security boundaries and alpha.15 Player fixes. No deployment, merge to main, tag or release. Destructive cleanup tests only on synthetic data. Report actual tests and CI; never infer physical NAS acceptance from CI.
