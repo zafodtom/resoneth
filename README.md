@@ -1,6 +1,6 @@
 # Resoneth — Open High Fidelity
 
-**Aktuální rozsah / Current scope** · [0.9.0-alpha.15 · Player acceptance fixes](docs/ALPHA15.md) · dev candidate; [alpha.16 import refactoring specification](docs/ALPHA16_IMPORT_REFACTORING.md) approved for planning/audit only; no alpha.16 implementation or deployment yet.
+**Aktuální rozsah / Current scope** · [0.9.0-alpha.16 · Import Workflow Refactoring](docs/ALPHA16_IMPORT_REFACTORING.md) · dev in progress, physical acceptance pending.
 
 
 Personal-first, local-first high-fidelity music system. Architecture approved 2026-12-19; Audio Foundation manual baseline verified; installer re-run verified on reference player. No dependency on Volumio. Public source is a convenience, not a commitment to support third parties.
@@ -26,4 +26,4 @@ Před prvním otevřením v6 vytvořte úplnou zálohu dat Core a ověřte obnov
 
 ### Import workflow
 
-The existing alpha.14 import implementation remains the technical baseline. The newly approved [alpha.16 import refactoring specification](docs/ALPHA16_IMPORT_REFACTORING.md) consolidates the next audit and development scope. It is a specification only: CI, browser, NAS and physical acceptance remain separate gates. Core remains the only SQLite writer; the restricted Import Worker is the only component permitted to publish approved new imports. Existing releases are never replaced.
+The dev build prepares stable incoming folders, edits tracks and manages pending source decisions separately from active jobs. See [implementation status and limits](docs/ALPHA16_IMPORT_REFACTORING.md#14-audit-a-průběh--implementation-evidence). No production acceptance yet.

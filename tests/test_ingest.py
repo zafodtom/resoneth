@@ -524,6 +524,33 @@ class ImportFixture(unittest.TestCase):
         self.assertFalse(self.source.exists())
         self.assertFalse(self.ingest.pending_sources())
 
+    def test_partial_unlink_restart_and_ipc_retirement(self):
+        import os
+        extra=self.incoming/'booklet.txt';extra.write_bytes(b'notes')
+        d,p,job=self.completed_fixture()
+        self.ingest.finish_imports()
+        unlink=os.unlink
+        failed=[]
+        def interrupted(name,*args,**kwargs):
+            if isinstance(name,bytes) and name.startswith(b'.resoneth-') and not failed:
+                failed.append(name)
+                raise PermissionError()
+            return unlink(name,*args,**kwargs)
+        with patch('worker.ingest.os.unlink',interrupted):self.decision(job,'standard')
+        files=self.ingest.job_detail(job['id'])['cleanup']['files']
+        self.assertEqual(sorted(f['state'] for f in files),['removed','retained'])
+        self.assertEqual(len(list(self.incoming.iterdir())),1)
+        self.ingest=Ingest(self.store,self.music,self.requests,self.results,clock=lambda:self.clock)
+        self.heartbeat()
+        self.decision(job,'force')
+        self.assertFalse(list(self.incoming.iterdir()))
+        self.ingest.finish_imports()
+        worker.run_once(self.music,self.requests,self.results)
+        self.ingest.finish_imports()
+        self.assertFalse(list(self.requests.iterdir()))
+        self.assertEqual([x.name for x in self.results.iterdir()],['heartbeat.json'])
+        self.assertTrue(self.store.one('SELECT id FROM tracks'))
+
     def test_folder_rejects_aliases_then_removes_only_preview(self):
         from core.ingest import SourceAction
         d,p,job=self.completed_fixture()

@@ -268,3 +268,8 @@ Selected Player header uses the same observed transport state as Player. A trans
 ## 2026-12-27 · Alpha.16 — Import Workflow Refactoring
 
 Owner approved the consolidated import concept in [docs/ALPHA16_IMPORT_REFACTORING.md](docs/ALPHA16_IMPORT_REFACTORING.md). It supersedes conflicting alpha.14 design requirements but preserves the existing Core-only DB ownership, restricted Import Worker, no-clobber publication, audio-payload preservation, and recovery boundaries. Key decisions: import is a simple Tools workflow; year-only editing/display is global while existing precise source values are not destructively discarded; import can enrich the shared artist/album/track encyclopedia; source deletion is a separately confirmed operation and can be forced within safe path boundaries; completed import records are removed rather than archived; only failed/incomplete processes and minimal pending source-cleanup state remain. No AI enrichment/translation, production deployment, main merge, tag or release is authorized. Specification and implementation status must remain distinct.
+
+
+### Alpha.16 · Pending originals / Původní soubory
+On dev the background loop detaches completed jobs after the catalog transaction. A pending source decision uses existing v7 settings. Explicit keep retains a detection fingerprint only. Folder/force require a fresh tree or file snapshot and a matching published directory identity. Missing legacy evidence blocks deletion. No production authorization follows from a successful build.
+Po indexaci je rozhodnutí o originálech samostatné. Změna obsahu od náhledu ruší potvrzení. Starší doklady bez identity složky neopravňují k odstranění.

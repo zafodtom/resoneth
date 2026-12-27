@@ -1,6 +1,6 @@
 # Development instructions
 
-**Aktuální rozsah / Current scope** · [0.9.0-alpha.15 · Player acceptance fixes](docs/ALPHA15.md) · dev candidate; [alpha.16 import refactoring specification](docs/ALPHA16_IMPORT_REFACTORING.md) approved for audit/planning only; no implementation or deployment claimed.
+**Aktuální rozsah / Current scope** · [0.9.0-alpha.16 · Import Workflow Refactoring](docs/ALPHA16_IMPORT_REFACTORING.md) · dev in progress, physical acceptance pending.
 
 Read README, ARCHITECTURE, DECISIONS, ROADMAP and docs/HARDWARE before editing. Communicate in Czech; maintain CZ/EN documentation. Keep decisions and roadmap current; distinguish verified facts from proposals. No production deployment or destructive hardware/library changes without explicit approval. Preserve existing Volumio SD. No secrets, private IPs, real library paths, personal history or raw diagnostic dumps in public GitHub. Use sample config and local overrides. No fabricated test results. Prefer simple standard components, no speculative abstractions, no unnecessary dependencies or services. Tests for changed behavior; report actual results and blockers. Main stable, dev development, feature/fix when useful. No license grant until dependency audit and owner confirmation. No public support commitments. Proposed monorepo: core/, control/, player/linux/, player/windows/, worker/, protocol/, profiles/, branding/, deployment/docker/, deployment/raspberry-pi/, tests/, docs/, scripts/. Create implementation directories only when needed.
 

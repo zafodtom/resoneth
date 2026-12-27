@@ -48,14 +48,18 @@ def check(root):
                 time.sleep(.1)
             assert engine.draft(draft['id'])['payload']['files'][0]['effective']['album']=='Edited fixture'
             tabs.get_by_role('button',name='Skladby',exact=True).click()
-            page.locator('.import-table').get_by_role('button',name='Tone').click()
+            table=page.locator('.import-table')
+            assert table.get_by_role('textbox',name='Název').input_value()=='Tone'
+            table.get_by_role('checkbox',name='Upravit').check()
+            assert table.get_by_role('checkbox',name='Importovat').is_checked()
+            table.get_by_role('button',name='Detail').click()
             page.get_by_label('Název',exact=True).wait_for()
-            tabs.get_by_role('button',name='Obaly',exact=True).click()
+            tabs.get_by_role('button',name='Obaly a soubory',exact=True).click()
             page.get_by_text('Obaly a doprovodné materiály',exact=True).wait_for()
-            page.get_by_role('button',name='Historie importů').click()
-            page.get_by_role('heading',name='Historie úloh').wait_for()
+            page.get_by_role('button',name='Chybové úlohy').click()
+            page.get_by_role('heading',name='Chybové úlohy').wait_for()
             page.get_by_role('button',name='Aktivní importy').click()
-            tabs.get_by_role('button',name='Obaly',exact=True).wait_for()
+            tabs.get_by_role('button',name='Obaly a soubory',exact=True).wait_for()
             assert not errors,errors
             browser.close()
         finally:

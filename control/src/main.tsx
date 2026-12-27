@@ -68,6 +68,7 @@ function App(){
     if(open){history.pushState(null,"",url);setView("player");}else history.replaceState(null,"",url);
     record("player.select","playback",p.id);
   };
+  const {value:importJob}=usePolling<{state?:string;target?:string;progress?:{done:number;total:number;file:string}}>(useCallback(()=>api<{state?:string;target?:string;progress?:{done:number;total:number;file:string}}>("/import/progress"),[]),5000,{});
   const [editor,edit]=useState<Context>();
   const [find,requestFind]=useState(0);
   const lens=useRef<HTMLButtonElement>(null);
@@ -96,6 +97,9 @@ function App(){
 <button ref={lens} className="global-find" title="Hledat všude (Ctrl+K)" aria-label="Globální vyhledávání" onClick={()=>{requestFind(n=>n+1);if(!library)move("/library");}}><Icon name="search"/></button>
 </nav>
 {(library||view==="player"||view==="overview"||view==="playlists")&&<Target players={headerPlayers} selected={headerSelected} change={target} error={connectionError}/>}
+{importJob.state&&view!=="tools"&&<a href={"/tools"+suffix} title={importJob.progress?.file||importJob.target} onClick={e=>navigate(e,"/tools")} aria-live="polite">
+ Import · {importJob.progress?importJob.progress.done+"/"+importJob.progress.total:({staging:"Kopírování",waiting_safe:"Čeká",publishing:"Publikace",recovery_required:"Vyžaduje obnovu",rolling_back:"Obnova"} as Record<string,string>)[importJob.state]||importJob.state}
+ </a>}
 </header>
   <main className={view!=="player"?"studio-main":"playback-main"}>{connectionError&&<div role="alert" className="alert">Core je nedostupný. {connectionError}
 </div>}{notice&&(!noticePlayer||noticePlayer===selected?.id)&&<div role="alert" className="alert">

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.0-alpha.16 · dev
+- Import v Nástrojích: příprava na pozadí, úpravy skladeb, rok, porovnání zdrojů, PNG, vložené obaly, CUE/LRC a samostatná správa originálů.
+- Background preparation, inline bulk edits, shared profiles, artwork policies, scoped cleanup and progress. Physical acceptance pending.
+
 ## 0.9.0-alpha.15 · Player acceptance fixes · dev candidate
 
 - Synchronize selected device header and Player state; prepared duration and unknown queue count.

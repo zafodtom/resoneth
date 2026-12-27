@@ -283,3 +283,15 @@ Baseline ffa64a0, Checks 52157513930 success. API paths below relative to /api/v
 | R08 01–11 | drafts/jobs, import_schema v7 (core/ingest_schema.py), Import.tsx | terminal drafts filtered, lifecycle pending. test_scan_reservation_and_explicit_recovery |
 
 AC-01–20: fyzická akceptace neprovedena / physical acceptance pending.
+
+### Development update / Stav vývoje
+- bff49c4, 75aca86: scheduled preparation, files and editor. Initial Checks failed on syntax, then a CUE test fixture.
+- b4eaf52: source decisions via GET /sources and POST /sources/{id}, finished-job removal after catalog commit. Regression exposed a simulated clock mismatch.
+- 333841f: Python and control build passed, including tagged fast path, payload checks and synthetic source tests. Shared Article / SourceDialog for existing catalog entities and confirmed imports. PNG and embedded policies. No automatic external identity confirmation in UI.
+- Follow-up: reload and genre suggestions, global progress, retire consumed IPC across separate permissions, partial unlink regression. Preflight in scripts/alpha16-preflight.sh. No DSM or playback evidence.
+- Open: verify all GUI variants, date projection across providers and legacy displays, deeper new-entity enrichment, per-file destination overrides, similar artwork, draft deletion with originals, interrupted quarantine, full NAS acceptance. DSD write remains blocked by the existing unverified writer gate. Use only a synthetic library for testing.
+
+### DSM / Provozní kontrola
+Run the preflight from a privileged SSH session. It discovers one matching live pair, checks effective access and creates a new SQLite backup with isolated restore. A readable ACL does not prove scoped delete rights. Any STOP, unknown mount, missing ACL evidence, pending work, non-v7 schema, or mismatched identities blocks rollout.
+For isolated testing use a separate Compose project and unique unused loopback port, four fresh bind directories and no production environment or mounts. Verify docker compose config and inspect mounts before staging fixtures. Run AC-01–20 above and check the phase sums and player continuity. Never point destructive fixtures at production.
+After approval drain jobs and stop both services. Preserve old image IDs, Compose, .env, data including WAL, both IPC folders, ACLs and a verified snapshot of the music share. Validate the candidate config without changing local settings, update both containers together and verify /api/v1/health and /api/v1/import/status. Do not start new imports until verified. On failure stop both, reconcile any published files with the journal before restoring the matched images, configuration, database and IPC snapshot. Never remove published albums as rollback.

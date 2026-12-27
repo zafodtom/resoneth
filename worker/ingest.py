@@ -373,7 +373,10 @@ def remove_sources(root,req,results):
     for name,expected in snap['files'].items():
         state='retained'
         try:
-            if expected is None:state='absent';continue
+            if expected is None:
+                marker_name='/'.join(relparts(name)[:-1])+ '/.resoneth-'+signature([plan['job'],name])[:32]
+                if not safe_path(root,marker_name,missing=True).exists():state='absent'
+                continue
             parent=pinned_parent(root,name,snap['dirs'])
             try:
                 leaf=relparts(name)[-1]
@@ -387,18 +390,21 @@ def remove_sources(root,req,results):
                     if linked.st_nlink!=1 or file_identity(linked)!=expected:continue
                     # Pin a private name before unlink. If a replacement wins the rename,
                     # restore it without overwriting anything and stop this entry.
-                    import secrets,ctypes
-                    token=os.fsencode('.resoneth-'+secrets.token_hex(16))
+                    import ctypes
+                    token=os.fsencode('.resoneth-'+signature([plan['job'],name])[:32])
                     rename=ctypes.CDLL(None,use_errno=True).renameat2
                     if rename(parent,os.fsencode(leaf),parent,token,1):continue
                     moved=os.stat(token,dir_fd=parent,follow_symlinks=False)
                     if moved.st_nlink!=1 or not os.path.samestat(moved,before) or moved.st_size!=before.st_size or moved.st_mtime_ns!=before.st_mtime_ns:
                         rename(parent,token,parent,os.fsencode(leaf),1)
                         continue
-                    os.unlink(token,dir_fd=parent)
+                    try:os.unlink(token,dir_fd=parent)
+                    except OSError:
+                        rename(parent,token,parent,os.fsencode(leaf),1)
+                        raise
                     state='removed';os.fsync(parent)
             finally:os.close(parent)
-        except FileNotFoundError:state='absent'
+        except FileNotFoundError:state='retained'
         except (OSError,ValueError):pass
         finally:
             outcome.append(dict(source=name,state=state))
@@ -468,6 +474,16 @@ def heartbeat_state(root,requests,results):
 
 def run_once(root,requests,results):
     atomic_json(results/'heartbeat.json',heartbeat_state(root,requests,results))
+    for marker in requests.glob('*.retire'):
+        try:
+            key=uuid_text(marker.stem)
+            data=read_json(marker)
+            if data['id']!=key or any(requests.glob(key+'.*.json')):continue
+            for suffix in ('analyze.json','stage.json','publish.json','cleanup.json','sources.json',
+                           'progress.json','journal.json','cleanup-started','sources-started'):
+                (results/(key+'.'+suffix)).unlink(missing_ok=True)
+            fsync_dir(results)
+        except (ValueError,OSError,KeyError,TypeError):continue
     for path in sorted(requests.glob('*.json')):
         try:
             if not (results/path.name).exists():handle(root,requests,results,path)

@@ -360,11 +360,13 @@ class Ingest:
                              'native PCM',json.dumps(value),self.clock()))
             if data.get('pending_audio'):
                 self.next_analysis(row,data,[])
+                self.store.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',('retire-ipc:'+req['id'],json.dumps(['analyze'])))
                 return
         else:data['analysis_error']=r.get('error','analysis_failed')
         data.pop('pending_audio',None)
         data.pop('analysis_total',None)
         self.save(row,data,'draft',row['revision']+1)
+        self.store.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',('retire-ipc:'+req['id'],json.dumps(['analyze'])))
 
     def profiles(self,id):
         row=self.draft(id)
@@ -983,12 +985,30 @@ class Ingest:
             c.execute('INSERT INTO import_events SELECT ?,coalesce(max(seq),0)+1,?,? FROM import_events WHERE job_id=?',
                       (job['id'],'completed',self.clock(),job['id']))
 
+    def retire_ipc(self):
+        # Only Core can remove requests, only Worker can unlink result files.
+        from .ingest_shared import uuid_text,fsync_dir
+        for row in self.store.all("SELECT key,value FROM settings WHERE key GLOB 'retire-ipc:*' LIMIT 100"):
+            key=uuid_text(row['key'].split(':')[1])
+            actions=json.loads(row['value'])
+            marker=self.requests/(key+'.retire')
+            if not marker.exists():
+                for action in actions:
+                    if action not in ('analyze','stage','publish','sources','cleanup'):raise ValueError('Bad IPC action')
+                    (self.requests/(key+'.'+action+'.json')).unlink(missing_ok=True)
+                fsync_dir(self.requests)
+                atomic_json(marker,dict(id=key,actions=actions))
+            if not any(self.results.glob(key+'.*')):
+                self.store.execute('DELETE FROM settings WHERE key=?',(row['key'],))
+                marker.unlink(missing_ok=True)
+
     def pending_sources(self):
         return [json.loads(r['value']) for r in self.store.all("SELECT value FROM settings WHERE key GLOB 'pending-source:*'")]
 
     def finish_imports(self):
         """Background maintenance. Keep only the proof needed for a separate source decision."""
         with self.lock:
+            self.retire_ipc()
             for job in self.store.all("SELECT * FROM import_jobs WHERE state='completed'"):
                 key=job['id']
                 if (self.requests/(key+'.cleanup.json')).exists() and not (self.results/(key+'.cleanup.json')).exists():continue
@@ -1026,6 +1046,7 @@ class Ingest:
                 result=self.result(req)
                 if result is None:continue
                 folder=req['plan']['snapshot']['folder']
+                item.setdefault('attempts',[]).append(req['id'])
                 item.pop('request')
                 remaining=[r for r in result.get('files',[]) if r['state']=='retained']
                 if result.get('ok') and not remaining:
@@ -1044,7 +1065,11 @@ class Ingest:
             c.execute('BEGIN IMMEDIATE')
             if item['folders']:
                 c.execute('UPDATE settings SET value=? WHERE key=?',(json.dumps(item),'pending-source:'+item['id']))
-            else:c.execute('DELETE FROM settings WHERE key=?',('pending-source:'+item['id'],))
+            else:
+                c.execute('DELETE FROM settings WHERE key=?',('pending-source:'+item['id'],))
+                c.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',('retire-ipc:'+item['id'],json.dumps(['stage','publish','cleanup'])))
+            for attempt in item.get('attempts',[]):
+                c.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',('retire-ipc:'+attempt,json.dumps(['sources'])))
 
     def source_action(self,id,body):
         from .ingest_shared import source_snapshot
@@ -1274,6 +1299,30 @@ class Ingest:
             c.execute('DELETE FROM import_plans WHERE draft_id IN (?,?) AND NOT EXISTS (SELECT 1 FROM import_jobs j WHERE j.draft_id=import_plans.draft_id AND j.revision=import_plans.revision)',(id,right['id']))
         return self.draft(id)
 
+    def reload(self,id,body):
+        row=self.check(id,body.revision)
+        if row['state'] not in ('draft','paused'):raise HTTPException(409,'Dokončete přípravu.')
+        folder=row['source_key']
+        if any(not f['path'].startswith(folder+'/') for f in row['payload']['files']):
+            raise HTTPException(409,'Rozdělené nebo sloučené návrhy obnovte samostatně.')
+        rows=enumerate_files(self.root,folder)
+        if {r['path'] for r in rows}!={f['path'] for f in row['payload']['files']}:
+            raise HTTPException(409,'Složka obsahuje jiný výběr. Obnovte detekci.')
+        old={f['path']:f for f in row['payload']['files']}
+        files=[]
+        for r in rows:
+            item=dict(r,role=classify(r['path']),selected=default_selected(r['path']))
+            previous=old[r['path']]
+            if all(previous[k]==v for k,v in r.items()) and previous.get('analysis'):
+                item['analysis']=previous['analysis']
+            files.append(item)
+        with self.store.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            c.execute("UPDATE import_drafts SET revision=revision+1,state='stabilizing',signature=?,stable_since=?,updated=?,payload=? WHERE id=? AND revision=?",
+                      (signature(rows),self.clock(),self.clock(),json.dumps(dict(files=files,kind='album')),id,body.revision))
+            c.execute('DELETE FROM import_plans WHERE draft_id=? AND revision=?',(id,body.revision))
+        return self.draft(id)
+
     def cancel(self,id,body):
         row=self.check(id,body.revision)
         self.save(row,row['payload'],'cancelled',row['revision']+1)
@@ -1344,6 +1393,16 @@ def router(ingest):
     def preview(id:str,body:Preview):return guarded(ingest.preview,id,body)
     @api.post('/drafts/{id}/confirm',status_code=202)
     def confirm(id:str,body:Confirm):return guarded(ingest.confirm,id,body)
+    @api.post('/drafts/{id}/reload')
+    def reload(id:str,body:Revision):return guarded(ingest.reload,id,body)
+    @api.get('/genres')
+    def genres():return ingest.store.all("SELECT DISTINCT main,sub FROM genre_map WHERE assigned=1 ORDER BY main,sub LIMIT 2000")
+    @api.get('/progress')
+    def progress():
+        job=ingest.store.one("SELECT id,state FROM import_jobs WHERE state NOT IN ('completed','cancelled','rolled_back','failed')")
+        if not job:return {}
+        detail=ingest.job_detail(job['id'])
+        return dict(state=job['state'],progress=detail.get('progress'),target=detail.get('target'))
     @api.post('/drafts/{id}/cancel')
     def cancel(id:str,body:Revision):return guarded(ingest.cancel,id,body)
     @api.get('/jobs')
