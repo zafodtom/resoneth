@@ -331,3 +331,70 @@ class ImportFixture(unittest.TestCase):
         self.assertEqual(read_dr_report(f),dict(status='reported_only',album=11,tracks=[11]))
         f.write_text('DR10\nOfficial DR value: DR08')
         self.assertEqual(read_dr_report(f)['status'],'unrecognized')
+
+    def test_archive_roundtrip_and_tamper(self):
+        from worker.archive import preview,backup,restore,verify
+        from core.ingest_shared import signature
+        folder='Fixture/Release'
+        album=self.music/folder
+        (album/'CD1').mkdir(parents=True)
+        audio=album/'CD1'/'1.flac';audio.write_bytes(b'unchanged')
+        (album/'cover.jpg').write_bytes(b'art')
+        token=signature(preview(self.music,folder))
+        audio.write_bytes(b'changed')
+        with self.assertRaises(ValueError):backup(self.music,folder,token)
+        audio.write_bytes(b'unchanged')
+        key=backup(self.music,folder,token)
+        self.assertEqual(verify(self.music,key,token),preview(self.music,folder))
+        dest=restore(self.music,key,token)
+        self.assertTrue(dest.startswith('_import/'))
+        self.assertEqual((self.music/dest/'CD1'/'1.flac').read_bytes(),audio.read_bytes())
+        self.assertEqual((self.music/dest/'cover.jpg').read_bytes(),b'art')
+        (self.music/'_nahrazene'/key/'media'/'cover.jpg').write_bytes(b'changed')
+        with self.assertRaises(ValueError):restore(self.music,key,token)
+        self.assertEqual((album/'cover.jpg').read_bytes(),b'art')
+        with self.assertRaises(ValueError):preview(self.music,'_nove/fixture')
+
+    def test_analysis_stops_at_boundary_across_restart(self):
+        self.tone()
+        shutil.copyfile(self.source,self.incoming/'two.flac')
+        d=self.discover();key=d['id']
+        active=self.ingest.analyze(key,Revision(revision=d['revision']))
+        paused=self.ingest.pause(key,Revision(revision=active['revision']))
+        worker.run_once(self.music,self.requests,self.results)
+        restarted=Ingest(self.store,self.music,self.requests,self.results)
+        restarted.tick()
+        self.assertEqual(len(list(self.requests.glob('*.analyze.json'))),1)
+        self.assertEqual(restarted.draft(key)['state'],'analysis_paused')
+        restarted.resume(key,Revision(revision=paused['revision']))
+        restarted.tick()
+        self.assertEqual(len(list(self.requests.glob('*.analyze.json'))),2)
+        worker.run_once(self.music,self.requests,self.results);restarted.tick()
+        result=restarted.draft(key)
+        self.assertEqual(result['state'],'draft')
+        self.assertTrue(all(f['analysis']['integrity']=='verified' for f in result['payload']['files']))
+
+    def test_analysis_pcm_dsf_fixture_never_enables_write(self):
+        if not shutil.which('ffmpeg'):self.skipTest('ffmpeg unavailable')
+        payload=b'\x69'*40960
+        fmt=b'fmt '+struct.pack('<QIIIIIIQII',52,1,0,1,1,2822400,1,len(payload)*8,4096,0)
+        data=b'data'+struct.pack('<Q',12+len(payload))+payload
+        file=self.incoming/'signal.dsf'
+        file.write_bytes(b'DSD '+struct.pack('<QQQ',28,28+len(fmt)+len(data),0)+fmt+data)
+        old=file_hash(file);result=analyze(file)
+        self.assertEqual(result['pcm_state'],'analytical_only')
+        self.assertEqual(result['integrity'],'structural_only')
+        self.assertEqual(result['dr_state'],'unverified')
+        self.assertEqual(file_hash(file),old)
+
+    def test_explicit_release_link_finds_otherwise_unmatched_candidate(self):
+        old=self.music/'Existing'/'Album'/'1.flac'
+        old.parent.mkdir(parents=True);old.write_bytes(b'old fixture')
+        self.store.execute("INSERT INTO jobs(id,state,started) VALUES('before','running',1)")
+        scan(self.store,self.music,'before',read=tags)
+        release=self.store.one('SELECT id FROM releases')['id']
+        self.store.execute("INSERT INTO external_links VALUES('release',?,'Discogs','123','manual',1)",(release,))
+        matches=self.ingest.candidates('Different title','Different artist',[],[dict(provider='Discogs',external_id='123')])
+        self.assertEqual(matches[0]['id'],release)
+        self.assertIn('Discogs',matches[0]['reason'])
+        self.assertIn('Neúplné',matches[0]['advice'])

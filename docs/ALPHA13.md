@@ -163,3 +163,16 @@ Výchozí Checks 52034788780 PASS. Tento zápis aktualizuje předchozí stav. Wo
 MusicBrainz nabízí explicitní převzetí názvu alba, interpreta alba a roku vydání s původem v návrhu. Ručně upravené pole je chráněné. Ostatní zdroje poskytují výběr ID. Zobrazení foo_dr.txt je pouze údaj z reportu, bez automatického přidělení skladbám. U podporované struktury DSF se Worker pokusí o analytický převod FFmpeg na 88,2 kHz float32, původní kanály, filtr swr 64, cutoff 0,95, bez přidaného gainu. Kontrola počtu vzorků brání prezentaci neúplných výsledků. Zápis DSD a generování DR tagů zůstávají blokované.
 
 English: the optional Compose smoke builds the worker in CI, checks effective mounts, runs with a separate UID on temporary fixtures and exercises a staged FLAC edit and a Core restart. Local Python suite 195 tests OK with two Mutagen skips. CI must be checked for this commit. No DSM acceptance or production media access. Replacement, old-release backup/restore, external image workflow, reference DR and DSD writeback remain open.
+
+### E05 / E08 / E10 · záloha a zkušební obnova
+
+Analýza po jedné skladbě ukládá průběh v návrhu. Pozastavení nechá doběhnout přidělenou skladbu a další vydá až po obnovení. Volba externího ID rozšíří porovnání kandidátů i při rozdílném názvu. Doporučení podle úplnosti a audio otisku nemění rozhodnutí uživatele.
+
+Pouze pro izolovaný test na privátním dočasném rootu, v offline Import Workeru se stejnou konfigurací jako v testu. Run each step explicitly, inspect the preview before copying. The archive is a media file inventory with SHA256 hashes. It does not contain the Core DB, filesystem ownership, ACLs, timestamps or empty directories. Use a separate verified Core snapshot. Never run these instructions on the production share in this phase.
+
+1. `python -m worker.archive preview "Fixture/Release"` zobrazí soubory a otisk plánu. Uchovat kompaktní otisk nezávisle na záloze.
+2. `python -m worker.archive backup "Fixture/Release" --confirm HASH` ověří plán, zkopíruje soubory a ověří výsledek před publikací do `_nahrazene/UUID`. Původní vydání zůstává na místě.
+3. `python -m worker.archive verify UUID --confirm HASH` kontroluje manifest a obsah.
+4. `python -m worker.archive restore UUID --confirm HASH` připraví novou ověřenou kopii v `_import/UUID/restored`. Nezasahuje do katalogu a nemění aktivní vydání. Přerušené kopie zůstanou v pracovním prostoru. Žádné automatické mazání.
+
+Live replacement is still disabled. The current player protocol does not prove that cached paths on disconnected players are safe to exchange. This offline facility does not replace the required online transaction, player reservation and link migration. Foobar-compatible DR still needs independent reference evidence. DSF analysis never authorizes DSF editing.

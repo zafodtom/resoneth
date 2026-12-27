@@ -44,7 +44,7 @@ def smoke(root):
     compose('build','import-worker')
     def step():
         compose('run','--rm','--no-deps','-T','import-worker','python','-c',
-            "from pathlib import Path; import os; from worker.ingest import run_once; "
+            "from pathlib import Path; import os; from worker.ingest import run_once; os.umask(0o007); "
             "assert os.getuid()==19013 and not Path('/data').exists(); "
             "run_once(Path('/music'),Path('/import-requests'),Path('/import-results'))")
     db=Store(data/'fixture.sqlite')

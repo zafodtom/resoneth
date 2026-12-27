@@ -381,3 +381,9 @@ E00 (2026-12-27): read-only source audit at dev 314167a9cb9df033f3763d3348ae6c47
 ### AC13 follow-up
 
 Local 195 tests OK (two Mutagen skips). New isolated checks cover rejected rollback of a foreign byte-identical directory, additive Artwork on an existing release, explicitly selected MusicBrainz fields and DR report parsing. Tests use synthetic inputs and mock providers. The new Compose smoke uses disposable directories and a worker container only. Check Actions for actual result. DSM, hardware playback, replacement and recovery of replaced editions remain open.
+
+### AC13 isolated worker and archive checks
+
+024ec2e Windows Player 52088834509 PASS. Checks 52088834559 passed Python 233, Node 9, build, browser and container import/restart assertions, then failed while cleaning up the test directory owned by the separate worker UID. The test now uses the same umask as worker.main. Check the subsequent workflow for the final result.
+
+Local focused suite 22 tests OK with two Mutagen skips. Additional evidence covers pause at track boundary across a Core restart, DSF analytical PCM on a synthetic fixture, release identity by confirmed ID, backup inventory, stale approval, recovery to staging and rejection of altered archived data. See [ALPHA13](ALPHA13.md) for limitations. Hardware and DSM remain untested.

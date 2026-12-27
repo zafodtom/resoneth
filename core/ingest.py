@@ -137,7 +137,7 @@ class Ingest:
                         except Exception:item['error']='Metadata nelze přečíst.'
                 self.save(existing,payload,'draft',existing['revision']+1)
                 continue
-            if existing and existing['state'] in ('confirmed','analyzing'):continue
+            if existing and existing['state'] in ('confirmed','analyzing','analysis_paused'):continue
             if existing and existing['state'] not in ('completed','cancelled'):
                 # Invalidate the outdated draft, without touching incoming files.
                 self.store.execute("UPDATE import_drafts SET state='cancelled',updated=? WHERE id=?",(now,existing['id']))
@@ -159,7 +159,7 @@ class Ingest:
 
     def edit(self,id,body):
         row=self.check(id,body.revision)
-        if row['state'] in ('stabilizing','analyzing'):raise HTTPException(409,'Vyčkejte na přípravu.')
+        if row['state'] in ('stabilizing','analyzing','analysis_paused'):raise HTTPException(409,'Vyčkejte na přípravu.')
         self.current(row)
         payload=row['payload'];files={x['path']:x for x in payload['files']}
         if not set(body.files)<=set(files):raise HTTPException(422,'Neznámý soubor.')
@@ -222,13 +222,23 @@ class Ingest:
         row=self.check(id,body.revision)
         if row['state']!='draft' or not self.online():raise HTTPException(409,'Návrh nebo Worker není připraven.')
         self.current(row)
-        # Analyze every FLAC/DSD plus selected materials; cache by exact source bytes.
+        # Bound each request to one decode. Persist the remaining work before sending.
         files=[dict(source=f['path'],size=f['size'],mtime_ns=f['mtime_ns']) for f in row['payload']['files'] if f['role']=='audio' or f['selected']]
-        req=dict(version=1,id=uid(),epoch=uid(),action='analyze',files=files,hash=signature(files))
-        payload=row['payload'];payload['analysis_request']=req
-        self.save(row,payload,'analyzing')
-        self.send(req)
+        payload=row['payload']
+        payload.pop('analysis_error',None)
+        for item in payload['files']:item.pop('analysis',None)
+        payload['pending_audio']=[x for x in files if classify(x['source'])=='audio']
+        payload['analysis_total']=len(payload['pending_audio'])
+        materials=[x for x in files if classify(x['source'])!='audio']
+        self.next_analysis(row,payload,materials)
         return self.draft(id)
+
+    def next_analysis(self,row,payload,files):
+        if payload['pending_audio']:files.append(payload['pending_audio'].pop(0))
+        req=dict(version=1,id=uid(),epoch=uid(),action='analyze',files=files,hash=signature(files))
+        payload['analysis_request']=req
+        self.save(row,payload,'analyzing',row['revision']+1)
+        self.send(req)
 
     def reconcile_analysis(self,row):
         data=row['payload'];req=data['analysis_request']
@@ -246,7 +256,12 @@ class Ingest:
                         self.store.execute('INSERT OR REPLACE INTO import_analysis VALUES(?,?,?,?,?,?)',
                             (value['payload'],value.get('method','unknown'),value.get('decoder','unknown'),
                              'native PCM',json.dumps(value),self.clock()))
+            if data.get('pending_audio'):
+                self.next_analysis(row,data,[])
+                return
         else:data['analysis_error']=r.get('error','analysis_failed')
+        data.pop('pending_audio',None)
+        data.pop('analysis_total',None)
         self.save(row,data,'draft',row['revision']+1)
 
     def provider_search(self,id,body):
@@ -304,7 +319,7 @@ class Ingest:
         self.save(row,data,'draft',row['revision']+1)
         return self.draft(id)
 
-    def candidates(self,album,artist,files):
+    def candidates(self,album,artist,files,links=()):
         rows=self.store.all("""SELECT r.id,r.folder,a.title,a.artist,count(t.id) tracks,
            min(t.bits) bits,max(t.sample_rate) sample_rate,min(t.dr) dr
            FROM releases r JOIN albums a ON r.album_id=a.id JOIN catalog x ON x.release_id=r.id
@@ -316,6 +331,16 @@ class Ingest:
         for r in rows:
             if key(r['title'])==key(album) and names(r['artist'])&names(artist):
                 r['reason']='Shoda názvu a interpreta';result.append(r)
+        for link in links:
+            for r in self.store.all('''SELECT r.id,r.folder,a.title,a.artist FROM external_links l
+                JOIN releases r ON r.id=l.entity JOIN albums a ON a.id=r.album_id
+                WHERE l.kind='release' AND l.provider=? AND l.external_id=? AND l.state IN ('manual','automatic')''',
+                (link['provider'],link['external_id'])):
+                existing=next((x for x in result if x['id']==r['id']),None)
+                if existing:existing['reason']+=' · '+link['provider']+' ID'
+                else:
+                    r['reason']='Shoda ID vydání '+link['provider']
+                    result.insert(0,r)
         for f in files:
             digest=f.get('analysis',{}).get('payload')
             if not digest:continue
@@ -347,6 +372,13 @@ class Ingest:
                         match='payload' if identical else 'position_only')
                 comparison.append(compare)
             candidate['comparison']=comparison
+            matches=[x['new']['path'] for x in comparison if x['match']=='payload']
+            if len(matches)==len(files)==len(previous)==len(set(matches)) and len(previous)<500:
+                candidate['advice']='Všechny pozice mají shodný audio otisk. Zvažte pouze doplnění materiálů.'
+            elif len(previous)!=len(files) or len(previous)>=500 or any(x['new'] is None for x in comparison):
+                candidate['advice']='Neúplné párování skladeb. Zkontrolujte edici a počet disků.'
+            else:
+                candidate['advice']='Pozice samy nepotvrzují stejný mastering. Porovnejte vydání před zachováním obou.'
         return result[:20]
 
     def preview(self,id,body):
@@ -363,7 +395,7 @@ class Ingest:
             fields=[f.get('effective',{}) for f in audio]
             first=fields[0];artist=first.get('albumartist') or first.get('artist','');album=first.get('album','')
             if not artist or not album:raise ValueError('Doplňte interpreta alba a album.')
-            candidates=self.candidates(album,artist,audio)
+            candidates=self.candidates(album,artist,audio,data.get("links",[]))
             if materials:
                 candidate=next((x for x in candidates if x['id']==body.release_id),None)
                 if not candidate:raise ValueError('Vyberte odpovídající vydání.')
@@ -657,12 +689,19 @@ class Ingest:
 
     def pause(self,id,body):
         row=self.check(id,body.revision)
+        if row['state']=='analyzing':
+            self.save(row,row['payload'],'analysis_paused',row['revision']+1)
+            return self.draft(id)
         if row['state']!='draft':raise HTTPException(409,'Pozastavit lze pouze rozpracovaný návrh před spuštěním úlohy.')
         self.save(row,row['payload'],'paused',row['revision']+1)
         return self.draft(id)
 
     def resume(self,id,body):
         row=self.check(id,body.revision)
+        if row['state']=='analysis_paused':
+            self.current(row)
+            self.save(row,row['payload'],'analyzing',row['revision']+1)
+            return self.draft(id)
         if row['state']!='paused':raise HTTPException(409,'Návrh není pozastaven.')
         self.current(row)
         self.save(row,row['payload'],'draft',row['revision']+1)
