@@ -676,7 +676,12 @@ class ImportFixture(unittest.TestCase):
         _,plan,job=self.completed_fixture()
         self.ingest.finish_imports()
         original=self.source.read_bytes()
-        with patch('worker.ingest.os.unlink',side_effect=SystemExit):
+        unlink=worker.os.unlink
+        def crash_at_source(name,*args,**kwargs):
+            if isinstance(name,bytes) and name.startswith(b'.resoneth-') and 'dir_fd' in kwargs:
+                raise SystemExit
+            return unlink(name,*args,**kwargs)
+        with patch('worker.ingest.os.unlink',crash_at_source):
             with self.assertRaises(SystemExit):self.decision(job,'standard')
         self.assertFalse(self.source.exists())
         self.assertTrue((self.music/plan['target']/plan['files'][0]['dest']).exists())
