@@ -69,4 +69,9 @@ Explicit HTTPS origin allowlist with actual Host matching for Docker shared gate
 CZ: Všech šest síťových testů a praktická kontrola uživatelem úspěšné; HTTPS údržba uzavřena. Ostatní akceptační položky nejsou tímto automaticky uzavřeny.
 
 ### GUI-08 maintenance follow-up
-Queue operation warnings and recoverable queue read errors separated in 12e7370. Browser regression for failed edit followed by successful authoritative reload added in 7cc92f6. Final CI and physical GUI recovery acceptance pending. No deferred features implemented.
+Queue operation warnings and recoverable queue read errors separated in 12e7370. Browser regression for failed edit followed by successful authoritative reload added in 7cc92f6. Final Checks passed at 702fa6f (run 52029672584); physical GUI recovery acceptance remains open. No deferred features implemented.
+
+### Maintenance closure
+Development maintenance closed at tested code baseline 702fa6f13fdd504cba53fa3e3b1a89f19bc41385: Checks 52029672584 passed Python, frontend tests/build and Studio browser smoke including GUI-08. HTTPS owner acceptance recorded above. Remaining physical GUI and extended audio/storage checks remain open, not falsely marked passed. FIX-14/18/20/42 and DIAG-01–08 remain deferred. Next phase is documentation of owner-approved alpha.13, not implementation. No merge, tag or release.
+
+CZ: Vývojová údržba uzavřena, CI úspěšné. Zbývající fyzické kontroly zůstávají otevřené; následuje specifikace alpha.13.
