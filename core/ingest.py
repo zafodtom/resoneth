@@ -62,6 +62,7 @@ class Edit(Revision):
     files:dict[str,dict]=Field(max_length=MAX_FILES)
     kind:Literal['album','compilation','soundtrack','singles']='album'
     cover:str|None=None
+    embedded:Literal['keep','missing','replace','remove']='keep'
 
 class Group(Revision):
     paths:list[str]=Field(min_length=1,max_length=MAX_FILES)
@@ -265,6 +266,7 @@ class Ingest:
             if body.cover=='external' and not payload.get('external_cover'):raise HTTPException(422,'Nejprve vyberte externí obal.')
             if body.cover=='embedded_export' and not payload.get('embedded_cover'):raise HTTPException(422,'Nejprve vyberte vložený obal.')
             payload['cover']=body.cover
+        payload['embedded_policy']=body.embedded
         payload['kind']=body.kind
         self.save(row,payload,'draft',row['revision']+1)
         return self.draft(id)
@@ -363,6 +365,19 @@ class Ingest:
         data.pop('pending_audio',None)
         data.pop('analysis_total',None)
         self.save(row,data,'draft',row['revision']+1)
+
+    def profiles(self,id):
+        row=self.draft(id)
+        f=next((x for x in row['payload']['files'] if x['selected'] and x['role']=='audio'),{})
+        tags=f.get('effective',{})
+        artist=tags.get('albumartist','')
+        album=tags.get('album','')
+        if not artist:return []
+        return self.store.all("""SELECT t.id track,t.artist,t.album_artist,t.album,t.title,t.disc,t.track position,
+            i.album_id,i.release_id,substr(c.year,1,4) year
+            FROM tracks t JOIN identities i ON i.track_id=t.id JOIN catalog c ON c.track_id=t.id
+            WHERE t.album_artist=? OR t.artist=?
+            ORDER BY t.album=? DESC,t.album,t.disc,t.track LIMIT 200""",(artist,artist,album))
 
     def provider_search(self,id,body):
         row=self.check(id,body.revision)
@@ -769,6 +784,9 @@ class Ingest:
                         generated_cover(material);planned.append(material);cover=material
                 if data.get('cover') not in ('',None,'embedded','external','embedded_export') and not cover:blockers.append('Vybraný hlavní obal není zahrnut.')
                 if not cover and not any(f.get('technical',{}).get('embedded') for f in audio):warnings.append('Chybí hlavní obal.')
+            policy=data.get('embedded_policy','keep') if not materials else 'keep'
+            if policy in ('replace','missing') and not cover:blockers.append('Vyberte hlavní obal pro vložení.')
+            if policy!='keep':warnings.append('Změna vložených obalů: '+{'replace':'sjednotit přední','missing':'doplnit chybějící','remove':'odstranit všechny'}[policy])
             if len(planned)>MAX_FILES:blockers.append('Příliš mnoho souborů v plánu.')
             if len({canon(r['dest']) for r in planned})!=len(planned):blockers.append('Kolize názvů souborů.')
             if candidates and not materials and not (body.action=='keep_both' and body.allow_duplicate):blockers.append('Existuje možné vydání nebo duplicita. Rozhodněte výslovně.')
@@ -776,7 +794,7 @@ class Ingest:
             if shutil.disk_usage(self.root).free < sum(f['size'] for f in planned)+1024*1024:blockers.append('Nedostatek volného místa.')
         except (ValueError,OSError) as exc:
             blockers.append(str(exc) if isinstance(exc,ValueError) else 'Zdroj nebo cíl není dostupný.')
-        plan=dict(action='materials' if materials else 'add',release_id=body.release_id if materials else '',parent_id=parent_id,decision=body.action,target=target,files=planned,candidates=candidates,
+        plan=dict(embedded_policy=data.get('embedded_policy','keep') if not materials else 'keep',action='materials' if materials else 'add',release_id=body.release_id if materials else '',parent_id=parent_id,decision=body.action,target=target,files=planned,candidates=candidates,
                   catalog_revision=revision,preferred_cover=bool(data.get('cover') and data.get('cover')!='embedded' and not materials and any(r['dest'] in ('cover.jpg','cover.png') for r in planned)),
                   links=[] if materials else data.get('links',[]),
                   warnings=list(dict.fromkeys(warnings)),blockers=list(dict.fromkeys(blockers)),
@@ -904,6 +922,7 @@ class Ingest:
         if set(published)!={f['dest'] for f in plan['files']}:raise ValueError('Incomplete published tree')
         tree=enumerate_files(self.root,plan['target'])
         if {f['path'] for f in tree}!={plan['target']+'/'+r['dest'] for r in plan['files']}:raise ValueError('Unexpected published files')
+        started=time.monotonic()
         entries=[]
         cover=next((plan['target']+'/'+r['dest'] for r in plan['files'] if r['dest'] in ('cover.jpg','cover.png')),None)
         for row in plan['files']:
@@ -918,6 +937,7 @@ class Ingest:
             value['import_origin']=row.get('provenance',{})
             value['recording_id']=row.get('recording_id')
             entries.append(value)
+        indexed=time.monotonic()
         with self.store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
             if c.execute('SELECT 1 FROM import_receipts WHERE job_id=?',(job['id'],)).fetchone():return
@@ -955,6 +975,7 @@ class Ingest:
             for material in plan['files']:
                 if material.get('source')=='@external-cover':
                     c.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',('cover:'+release+':credit',json.dumps(material['credit'])))
+            result=dict(result,verification_seconds=round(indexed-started,3),index_seconds=round(time.monotonic()-indexed,3))
             c.execute('INSERT INTO import_receipts VALUES(?,?,?,?)',(job['id'],job['plan_hash'],json.dumps(result),self.clock()))
             c.execute("UPDATE import_jobs SET state='completed',error=NULL,updated=? WHERE id=?",(self.clock(),job['id']))
             c.execute("UPDATE import_drafts SET state='completed',updated=? WHERE id=?",(self.clock(),job['draft_id']))
@@ -983,10 +1004,11 @@ class Ingest:
                     if row.get('generated'):continue
                     folder='/'.join(relparts(row['source'])[:2])
                     folders.setdefault(folder,{})[row['source']]={k:row[k] for k in ('sha256','dest','role')}
-                totals={}
+                totals={k:evidence[k] for k in ('verification_seconds','index_seconds','publish_seconds') if k in evidence}
                 for f in evidence['files']:
                     for k,v in f.get('timings',{}).items():totals[k]=round(totals.get(k,0)+v,3)
-                pending=dict(job,folders=folders,identities=evidence.get('folders',{}),target=plan['target'],
+                track=self.store.one('SELECT track_id FROM catalog WHERE release_id=? LIMIT 1',(detail.get('release_id'),))
+                pending=dict(job,track=track['track_id'] if track else None,folders=folders,identities=evidence.get('folders',{}),target=plan['target'],
                              release_id=detail.get('release_id'),timings=totals,elapsed=detail.get('elapsed'),
                              stage_seconds=detail.get('stage_seconds'),total=detail['total'],excluded=detail['excluded'])
                 with self.store.connect() as c:
@@ -1068,7 +1090,7 @@ class Ingest:
         if not job:
             item=next((x for x in self.pending_sources() if x['id']==id),None)
             if not item:return dict(id=id,state='closed')
-            return dict({k:item[k] for k in ('id','state','revision','target','release_id','elapsed','total','excluded','stage_seconds','timings')},
+            return dict({k:item[k] for k in ('id','track','state','revision','target','release_id','elapsed','total','excluded','stage_seconds','timings')},
                         folders=list(item['folders']),cleanup=item.get('cleanup',dict(state='retained')))
         events=self.store.all('SELECT phase,at FROM import_events WHERE job_id=? ORDER BY seq',(id,))
         saved=self.store.one('SELECT payload FROM import_plans WHERE draft_id=? AND revision=?',(job['draft_id'],job['revision']))
@@ -1284,6 +1306,8 @@ def router(ingest):
     def status():return ingest.diagnostics()
     @api.get('/drafts')
     def drafts():return ingest.list()
+    @api.get('/drafts/{id}/profiles')
+    def profiles(id:str):return guarded(ingest.profiles,id)
     @api.get('/drafts/{id}')
     def detail(id:str):return ingest.draft(id)
     @api.post('/discover')

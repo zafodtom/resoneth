@@ -514,6 +514,7 @@ class ImportFixture(unittest.TestCase):
         self.source.write_bytes(b'changed')
         self.decision(job,'standard')
         self.assertTrue(self.source.exists())
+        self.heartbeat()
         body=SourceAction(folder='_nove/fixture',mode='force')
         old=self.ingest.source_action(job['id'],body)
         self.source.write_bytes(b'replaced again')
@@ -599,6 +600,25 @@ class ImportFixture(unittest.TestCase):
         worker.run_once(self.music,self.requests,self.results)
         self.assertTrue(self.source.exists())
         self.assertEqual(self.ingest.job_detail(job['id'])['cleanup']['state'],'failed')
+
+    def test_png_policy_preserves_frames_and_original(self):
+        from PIL import Image
+        from mutagen.flac import FLAC
+        from core.identity import fingerprint
+        cover=self.incoming/'cover.png'
+        Image.new('RGB',(16,16),'blue').save(cover)
+        d,_=self.ready()
+        d=self.ingest.edit(d['id'],Edit(revision=d['revision'],embedded='replace',files={}))
+        p=self.ingest.preview(d['id'],Preview(revision=d['revision']))
+        self.assertFalse(p['blockers'])
+        self.confirm(d,p)
+        self.step_publish()
+        worker.run_once(self.music,self.requests,self.results)
+        with patch('core.ingest.read_tags',tags):self.ingest.tick()
+        destination=self.music/p['target']/p['files'][0]['dest']
+        self.assertEqual(FLAC(destination).pictures[0].data,cover.read_bytes())
+        self.assertFalse(FLAC(self.source).pictures)
+        self.assertEqual(fingerprint(destination,lambda:None),fingerprint(self.source,lambda:None))
 
     def test_explicit_cover_and_material_rename(self):
         from PIL import Image

@@ -23,8 +23,8 @@ def checked_source(root,row,verify_hash=True):
 TAG_FIELDS=frozenset(('albumartist','artist','album','title','date','originaldate','tracknumber',
     'tracktotal','discnumber','disctotal','genre','label','catalognumber','edition','composer','lyricist','conductor','orchestra','soloist','producer','isrc','DYNAMIC RANGE','ALBUM DYNAMIC RANGE'))
 
-def write_tags(path,changes):
-    if not changes:return
+def write_tags(path,changes,policy='keep',picture=None):
+    if not changes and policy=='keep':return
     if path.suffix.lower()!='.flac' or not set(changes)<=TAG_FIELDS:
         raise ValueError('Writer not validated')
     from mutagen.flac import FLAC
@@ -37,6 +37,16 @@ def write_tags(path,changes):
             if not value.isascii() or not value.isdecimal() or not 0<=int(value)<=999:raise ValueError('Invalid DR tag')
         if value:audio[field]=[value]
         elif field in audio:del audio[field]
+    if policy!='keep':
+        old=audio.pictures
+        if policy=='remove':audio.clear_pictures()
+        elif policy in ('replace','missing') and picture is not None:
+            if policy=='replace' or not any(p.type==3 for p in old):
+                audio.clear_pictures()
+                audio.add_picture(picture)
+                for p in old:
+                    if p.type!=3:audio.add_picture(p)
+        else:raise ValueError('Missing front cover')
     audio.save()
     with path.open('rb') as f:os.fsync(f.fileno())
 
@@ -116,6 +126,19 @@ def analyze_request(root,req):
                 if mode!='deep' and file.suffix.lower()=='.flac' and value.get('integrity')=='unsupported':
                     value=inspect_flac(file)
         else:value=dict(sha256=file_hash(file),integrity='not_audio')
+        if 'picture' not in value and (classify(row['source'])=='artwork' or file.suffix.lower()=='.flac'):
+            try:
+                from PIL import Image
+                import hashlib,io,mutagen
+                from core.library import embedded_covers
+                if file.suffix.lower()=='.flac':
+                    raw=next(embedded_covers(mutagen.File(file)))[0]
+                    handle=io.BytesIO(raw);digest=hashlib.sha256(raw).hexdigest();size=len(raw)
+                else:
+                    handle=file;digest=value['sha256'];size=row['size']
+                with Image.open(handle,formats=['JPEG','PNG','WEBP','TIFF','BMP']) as pic:
+                    value['picture']=dict(width=pic.width,height=pic.height,format=pic.format,size=size,digest=digest)
+            except (StopIteration,OSError,ValueError,TypeError,Image.DecompressionBombError):pass
         if file.name.casefold()=='foo_dr.txt':
             value['report']=read_dr_report(file)
             if file_hash(file)!=value['sha256']:raise ValueError('Report changed')
@@ -123,12 +146,31 @@ def analyze_request(root,req):
         result.append(dict(source=row['source'],**value))
     return dict(files=result)
 
+def front_picture(root,plan):
+    from PIL import Image
+    from mutagen.flac import Picture
+    import io,hashlib
+    cover=next(r for r in plan['files'] if r['dest'] in ('cover.jpg','cover.png'))
+    if cover['size']>16*1024*1024:raise ValueError('Cover too large')
+    data=generated_cover(cover) if cover.get('generated') else checked_source(root,cover,False).read_bytes()
+    if hashlib.sha256(data).hexdigest()!=cover['sha256']:raise ValueError('Cover changed')
+    pic=Picture()
+    with Image.open(io.BytesIO(data),formats=['JPEG','PNG']) as image:
+        if image.width*image.height>40_000_000:raise ValueError('Cover too large')
+        pic.mime=Image.MIME[image.format];pic.width=image.width;pic.height=image.height
+        image.verify()
+    pic.type=3;pic.data=data
+    return pic
+
 def stage(root,req,journal):
     plan=req['plan'];validate_plan(plan)
     job=uuid_text(req['id']);relative='_import/'+job
     target=safe_path(root,plan['target'],missing=True)
     if target.exists():raise ValueError('Target already exists')
+    policy=plan.get('embedded_policy','keep')
+    picture=front_picture(root,plan) if policy in ('replace','missing') else None
     needed=sum(r['size'] for r in plan['files'])
+    if picture:needed+=len(picture.data)*sum(r['role']=='audio' for r in plan['files'])
     if shutil.disk_usage(root).free < needed+max(1024*1024,needed//20):raise ValueError('Insufficient staging space')
     staging=safe_path(root,relative,missing=True)
     if staging.exists():raise ValueError('Existing staging requires inspection')
@@ -161,10 +203,11 @@ def stage(root,req,journal):
                 raise ValueError('Source audio verification failed')
             changes=row.get('changes',{})
             step=time.monotonic()
-            write_tags(dest,changes)
+            if policy=='keep':write_tags(dest,changes)
+            else:write_tags(dest,changes,policy,picture)
             timings['tag_seconds']=round(time.monotonic()-step,3)
             step=time.monotonic()
-            if changes:
+            if changes or policy!='keep':
                 meta=streaminfo(dest)
                 if (any(before.get(k)!=v for k,v in meta.items()) or
                         fingerprint(dest,lambda:None)!=before['payload']):
@@ -190,6 +233,7 @@ def stage(root,req,journal):
     return dict(files=result)
 
 def publish(root,req,journal):
+    started=time.monotonic()
     plan=req['plan'];validate_plan(plan)
     job=uuid_text(req['id']);relative='_import/'+job
     old=read_json(journal)
@@ -221,7 +265,7 @@ def publish(root,req,journal):
         rename_noreplace(source,target)
         if not matching_tree(root,plan['target'],files):raise ValueError('Published tree mismatch')
     atomic_json(journal,dict(old,phase='published'))
-    return dict(files=files,target=plan['target'],directory_id=old['directory_id'],stage_seconds=old.get('stage_seconds'),folders=old.get('folders',{}))
+    return dict(files=files,publish_seconds=round(time.monotonic()-started,3),target=plan['target'],directory_id=old['directory_id'],stage_seconds=old.get('stage_seconds'),folders=old.get('folders',{}))
 
 def rollback(root,req,journal):
     plan=req['plan'];validate_plan(plan)

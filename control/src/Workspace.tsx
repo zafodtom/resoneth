@@ -23,7 +23,7 @@ type Props={reviewAt:(review:NonNullable<Context["review"]>)=>void;backToChecks:
 const start=(root:Root,path:Item[]=[]):Place=>({root,path,q:"",letter:"",offset:0,sort:"",desc:false,focus:""});
 const limit=50;
 const count=(n:number)=>n.toLocaleString("cs-CZ");
-const title=(r:Row)=>[r.year,r.edition].filter(Boolean).join(" · ")||r.name;
+const title=(r:Row)=>[r.year?.slice(0,4),r.edition].filter(Boolean).join(" · ")||r.name;
 const names={artist:"Interpret",album:"Album",release:"Vydání",genre:"Žánr",year:"Rok vydání"};
 function useRead<T>(url:string,revision:number){
   const key=url+"|"+revision;
@@ -49,7 +49,7 @@ function Profile({id,dirty}:{id:string;dirty:(v:boolean)=>void}){
 function TrackForm({row,done,dirty,highlight}:{highlight?:string;row:Detail;done:()=>void;dirty:(v:boolean)=>void}){
   const [changes,change]=useState<Partial<Record<Field,string>>>({});
   const [busy,wait]=useState(false),[error,say]=useState("");
-  const original=(k:Field)=>(k==="track"||k==="disc")&&!row[k]?"":String(row[k]??"");
+  const original=(k:Field)=>k==="year"?String(row.year||"").slice(0,4):(k==="track"||k==="disc")&&!row[k]?"":String(row[k]??"");
   async function save(){
     wait(true);say("");
     try{
@@ -65,7 +65,7 @@ function TrackForm({row,done,dirty,highlight}:{highlight?:string;row:Detail;done
   }
   return <form onSubmit={e=>{e.preventDefault();void save();}}>
     <h3>Základní metadata</h3>
-    {(Object.keys(fields) as Field[]).map(k=><label className={highlight===k?"finding":""} key={k}>{fields[k]}<input list={k==="genre"?"studio-genres":undefined} maxLength={300} disabled={busy} value={changes[k]??original(k)}
+    {(Object.keys(fields) as Field[]).map(k=><label className={highlight===k?"finding":""} key={k}>{fields[k]}<input list={k==="genre"?"studio-genres":undefined} maxLength={k==="year"?4:300} disabled={busy} value={changes[k]??original(k)}
       onChange={e=>{const next={...changes,[k]:e.target.value};if(next[k]===original(k))delete next[k];change(next);dirty(!!Object.keys(next).length);}}/></label>)}
     {(Object.keys(changes) as Field[]).map(k=><p key={k}>{fields[k]} · {original(k)||"—"} → <b>{changes[k]||"—"}</b></p>)}
     {error&&<p role="alert">{error}</p>}
@@ -110,7 +110,7 @@ function AlbumForm({album,summary,close,dirty,saved}:{album:Row;summary:Row;clos
     <h2>Upravit album</h2><p>Celé album · {summary.n} skladeb</p>
     {(["album","album_artist","genre","year"] as const).map(field=><label key={field}>
       {{album:"Název",album_artist:"Interpret alba",genre:"Žánr",year:"Rok vydání"}[field]}
-      <input list={field==="genre"?"studio-genres":undefined} maxLength={300} disabled={busy||!!summary.compilation&&field!=="genre"} value={changes[field]??fields[field]}
+      <input list={field==="genre"?"studio-genres":undefined} maxLength={field==="year"?4:300} disabled={busy||!!summary.compilation&&field!=="genre"} value={changes[field]??fields[field]}
         placeholder={field==="genre"?"Různé nebo prázdné":""} onChange={e=>{
           const next={...changes,[field]:e.target.value};
           if(next[field]===fields[field])delete next[field];
@@ -383,7 +383,7 @@ export function Workspace({entry,overview,index,revision,update,leave,reviewAt,b
       {current&&<div className="ws-hero">
         <Art src={kind==="artist"&&track?"/api/v1/info/"+track+"/photo/local":artwork(header||current)}/>
         <div><small>{names[current.kind]}</small><h1>{current.name}</h1>
-          {kind==="artist"?<><p>{[bio.origin,bio.activity].filter(Boolean).join(" · ")}</p><p className="ws-bio">{bio.biography}</p></>:<p>{[current.artist,header?.year,header?.genre].filter(Boolean).join(" · ")}</p>}
+          {kind==="artist"?<><p>{[bio.origin,bio.activity].filter(Boolean).join(" · ")}</p><p className="ws-bio">{bio.biography}</p></>:<p>{[current.artist,header?.year?.slice(0,4),header?.genre].filter(Boolean).join(" · ")}</p>}
           <span>{[header?.n+" skladeb",header?.duration?clock(header.duration):"",header?.codec,header?.bits&&header.bits+" bit",header?.sample_rate&&header.sample_rate/1000+" kHz",header?.album_dr&&"DR "+header.album_dr].filter(Boolean).join(" · ")}</span>
           {header&&<p>{[header.medium,header.label,header.catalog_number,header.edition].filter(Boolean).join(" · ")}</p>}
           {kind!=="genre"&&<div className="ws-bar ws-actions">
@@ -432,7 +432,7 @@ export function Workspace({entry,overview,index,revision,update,leave,reviewAt,b
             }}/> {r.disc&&r.disc>1?r.disc+".":""}{r.track||"—"}</td>}
             <td><button className="ws-name">{!tableTracks&&view!=="genres"&&<Art src={artwork(r)}/>}{display(r)}</button></td>
             {view!=="genres"&&view!=="artists"&&<td>{r.artist}</td>}
-            {view==="albums"&&tab!=="editions"&&<td>{r.year||"—"}</td>}
+            {view==="albums"&&tab!=="editions"&&<td>{r.year?.slice(0,4)||"—"}</td>}
             {tableTracks&&<td>{r.album}</td>}
             <td>{tableTracks?clock(r.duration):r.n}</td>{view!=="genres"&&<td>{tableTracks?<input list="studio-genres" className="genre-edit" aria-label={"Žánr · "+r.name} key={r.id+r.genre} defaultValue={r.genre||""} placeholder="—" maxLength={300}
               onClick={e=>e.stopPropagation()} onKeyDown={e=>{
@@ -484,7 +484,7 @@ export function Workspace({entry,overview,index,revision,update,leave,reviewAt,b
         <Article track={focus} key={focus} direct initialKind="track" reload={articleVersion} edit
           onDirty={v=>articleDirty.current=v} onSaved={()=>{articleDirty.current=false;say("Uloženo v Core");}}/>
       </>:<>{!current&&<><h2>{roots[root]}</h2><p>{data?.total??"—"} položek</p></>}
-        {current&&<><h2>{current.name}</h2><p>{[header?.artist,header?.year,header?.label,header?.catalog_number,header?.genre].filter(Boolean).join(" · ")}</p>
+        {current&&<><h2>{current.name}</h2><p>{[header?.artist,header?.year?.slice(0,4),header?.label,header?.catalog_number,header?.genre].filter(Boolean).join(" · ")}</p>
           {kind==="artist"&&<p>{[bio.origin,bio.activity,bio.genres,bio.members].filter(Boolean).join(" · ")}</p>}
           <p>{kind==="artist"?"Alba":"Skladby"} · {data?.total??"—"} {current.editions?" · Vydání "+current.editions:""}</p>
           </>}
