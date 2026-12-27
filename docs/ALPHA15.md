@@ -19,3 +19,5 @@ Local checks: 11 Control unit tests passed; 2 focused Python tests passed (mock 
 CI follow-up: first isolated-lab run started both containers but failed on a stale alpha.14 literal in the health assertion; compare to the repository VERSION instead. The full Core unit suite and Control unit/build steps passed on that first candidate. Recheck the new commit's full CI.
 
 Browser smoke on the previous candidate reached the direct transfer case and timed out on the added modal. The accepted direct-handoff interaction is restored; its label explicitly explains that the receiving queue is replaced. Added assertion for header state despite stale list state.
+
+Deployment cleanup: the separate Lab distribution and its CI job are retired; standard Core and Import Worker checks remain. Thor is the sole distribution target.

@@ -172,7 +172,7 @@ ST-22–26 experimental scene isolation, hidden clock updates and forced repaint
 
 - Reuse previously verified PCM evidence for confirmed FLAC import; verify encoded payload and STREAMINFO after tag edits without decoding again.
 - Reuse unchanged verified draft analysis by source SHA256; include staging operation timings in durable receipts.
-- Remove CPU quota from the opt-in Worker and lab Compose for DSM compatibility. No production deployment.
+- Remove CPU quota from the opt-in Worker Compose for DSM compatibility. No production deployment.
 - Fast encoded FLAC preparation when DR tags are complete; optional deep validation.
 - Worker-only vectorized DR measurement, missing-tag writeback to new FLAC copies, read-only catalogue DR fallback and provenance.
 - Infer conservative draft metadata from existing tags, explicit folder/track conventions and assigned genre aliases.

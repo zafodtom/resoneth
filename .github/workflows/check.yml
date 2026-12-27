@@ -35,11 +35,3 @@ jobs:
           PYTHONPATH=. python tests/import_browser.py
       - name: Isolated Import Worker Compose and recovery smoke
         run: PYTHONPATH=. python tests/ingest_container.py
-
-  isolated-lab:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - name: Disposable two-container deployment and DR preview
-        run: python3 tests/lab_smoke.py
