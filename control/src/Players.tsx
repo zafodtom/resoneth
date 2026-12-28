@@ -20,11 +20,11 @@ export function Target({players,selected,change,error}:{players:Player[];selecte
     if(e.key==="Escape"){e.currentTarget.open=false;e.currentTarget.querySelector("summary")?.focus();}
   }} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false;}}>
     <summary aria-label={"Přehrávač · "+(selected?.name||"Vybrat")} data-slug={selected?.slug}>
-      <strong>{selected?.name||"Vybrat zařízení"}</strong>{selected&&<State player={error?{...selected,online:false}:selected}/>}<Icon name="down"/>
+      <strong>{selected?.name||"Vybrat zařízení"}</strong>{selected&&<State player={selected}/>}{error&&<small title="Poslední známý stav" aria-label="Stav může být zastaralý">?</small>}<Icon name="down"/>
     </summary>
     <div>{players.map(p=><button key={p.id} aria-pressed={p.id===selected?.id} onClick={()=>{
       change(p);menu.current!.open=false;menu.current!.querySelector("summary")?.focus();
-    }}>{p.name}<State player={error?{...p,online:false}:p}/></button>)}</div>
+    }}>{p.name}<State player={p}/>{error&&" · neaktuální"}</button>)}</div>
   </details>;
 }
 

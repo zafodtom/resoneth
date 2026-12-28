@@ -109,6 +109,29 @@ class Refinement(unittest.TestCase):
         self.assertTrue({'id','title','artist','album','codec','duration','bits','sample_rate'}<=now['track'].keys())
         self.assertEqual(self.client.get(api+'queue').json()['items'][0]['entry_id'],'e')
 
+    def test_alpha17_disc_queue_order_cover_and_conflicts(self):
+        from core.main import studio_selection
+        from types import SimpleNamespace
+        for disc,count in [(2,12),(1,13)]:
+            folder=self.music/'Band'/'Record'/f'CD{disc}'
+            folder.mkdir(parents=True)
+            for i in range(count,0,-1):
+                (folder/f'{i}.flac').write_bytes(bytes([disc,i]))
+        self.start()
+        self.index()
+        release,=self.store.all('SELECT id,album_id FROM releases')
+        selection=studio_selection(self.store,SimpleNamespace(scope='release',value=release['id'],
+            operation='append',mode='sequential',start=False,values=[],genre_main=''))
+        rows=self.store.all('SELECT id FROM tracks ORDER BY disc,track')
+        self.assertEqual(len(rows),25)
+        self.assertEqual(selection,[r['id'] for r in rows])
+        self.store.execute("INSERT INTO settings VALUES(?,?)",('info-image:album:'+release['album_id'],b'album image'))
+        self.assertEqual(self.client.get('/api/v1/tracks/'+selection[-1]+'/artwork').content,b'album image')
+        self.assertFalse(catalog.disc_agrees(dict(disc=2),1))
+        self.assertFalse(catalog.disc_agrees(dict(album='Band CD2'),1))
+        self.assertFalse(catalog.disc_agrees(dict(discs=1),2))
+        self.assertEqual(catalog.disc_folder(Path('CD1 CD2'))[1],0)
+
     def test_two_discs_and_editions(self):
         for year in (1999,2010):
             for disc,n in [(1,12),(2,6)]:

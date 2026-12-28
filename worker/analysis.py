@@ -1,5 +1,7 @@
 """Offline, streaming verification; DR compatibility is intentionally not claimed."""
 import hashlib
+import os
+import stat
 from core.dr import Meter
 import math
 import shutil
@@ -8,7 +10,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 from core.identity import fingerprint
-from core.ingest_shared import file_hash,stat_info
+from core.ingest_shared import file_hash,stat_info,file_identity
 try:
     import numpy as np
 except ImportError:
@@ -26,11 +28,14 @@ def pcm_block(buf,width,channels):
 
 def streaminfo(file):
     with file.open('rb') as f:
-        header=f.read(8)
-        if len(header)!=8 or header[:4]!=b'fLaC' or header[4]&127 or int.from_bytes(header[5:],'big')!=34:
-            raise ValueError('Invalid FLAC STREAMINFO')
-        data=f.read(34)
-        if len(data)!=34:raise ValueError('Truncated STREAMINFO')
+        return read_streaminfo(f)
+
+def read_streaminfo(f):
+    header=f.read(8)
+    if len(header)!=8 or header[:4]!=b'fLaC' or header[4]&127 or int.from_bytes(header[5:],'big')!=34:
+        raise ValueError('Invalid FLAC STREAMINFO')
+    data=f.read(34)
+    if len(data)!=34:raise ValueError('Truncated STREAMINFO')
     raw=int.from_bytes(data[10:18],'big')
     return dict(rate=raw>>44,channels=((raw>>41)&7)+1,bits=((raw>>36)&31)+1,
                 samples=raw&((1<<36)-1),md5=data[18:34].hex())
@@ -39,11 +44,15 @@ def inspect_flac(file):
     """Read-only encoded-frame identity and STREAMINFO, no decoder invocation.
     This is not a proof of decodability or decoded PCM integrity.
     """
-    before=stat_info(file)
-    meta=streaminfo(file)
-    if not meta['rate'] or not meta['samples']:raise ValueError('Invalid STREAMINFO')
+    before=file.lstat()
+    if not stat.S_ISREG(before.st_mode) or before.st_nlink!=1:raise ValueError('Invalid FLAC source')
     full=hashlib.sha256();payload=hashlib.sha256()
-    with file.open('rb') as f:
+    fd=os.open(file,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    with os.fdopen(fd,'rb') as f:
+        if file_identity(os.fstat(fd))!=file_identity(before):raise ValueError('FLAC replaced')
+        meta=read_streaminfo(f)
+        if not meta['rate'] or not meta['samples']:raise ValueError('Invalid STREAMINFO')
+        f.seek(0)
         header=f.read(4)
         if header!=b'fLaC':raise ValueError('Invalid FLAC marker')
         full.update(header)
@@ -65,7 +74,7 @@ def inspect_flac(file):
         full.update(first);payload.update(first)
         while chunk:=f.read(1024*1024):
             full.update(chunk);payload.update(chunk)
-    if stat_info(file)!=before:raise ValueError('File changed during inspection')
+    if file_identity(file.lstat())!=file_identity(before):raise ValueError('File changed during inspection')
     return dict(meta,sha256=full.hexdigest(),payload='.flac:'+payload.hexdigest(),
                 integrity='encoded_only',dr_state='not_measured',method='flac-encoded-v1')
 

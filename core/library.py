@@ -5,7 +5,7 @@ import re
 import time
 from pathlib import Path
 from .db import uid
-from .catalog import disc_folder, DISC_MARK
+from .catalog import disc_folder, disc_agrees, DISC_MARK
 import json
 from collections import Counter, defaultdict
 from .identity import fingerprint
@@ -266,7 +266,7 @@ def scan(store, root, job_id, read=read_tags, full=False):
                     existing=missing.get(digest)
                 data=read(file,rel)
                 _,disc=disc_folder(file.parent)
-                if disc:
+                if disc and disc_agrees(data,disc):
                     data['disc']=data.get('disc') or disc
                     data['album']=' '.join(DISC_MARK.sub(' ',data['album']).strip(' -_.').split()) or data['album']
                 data['scanning']=True

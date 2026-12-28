@@ -52,7 +52,14 @@ export function Playback({studio,player,players,run,busy,onTransferred,onStatus}
   const [viewport,setViewport]=useState(600);
   const rowsRef=useRef<HTMLDivElement>(null);
   useEffect(()=>{const el=rowsRef.current;if(!el)return;const observer=new ResizeObserver(()=>setViewport(el.clientHeight));observer.observe(el);setViewport(el.clientHeight);return()=>observer.disconnect();},[]);
-  useEffect(()=>{if(rowsRef.current)rowsRef.current.scrollTop=0;setScrollTop(0);},[base]);
+  const [panel,choosePanel]=useState("play");
+  const restored=useRef(false);
+  useLayoutEffect(()=>{
+    if(!queueKnown||!rowsRef.current?.clientHeight||restored.current)return;
+    restored.current=true;
+    const saved=Number(sessionStorage.getItem(base+".scroll."+queue.revision));
+    if(saved>0){rowsRef.current.scrollTop=saved;setScrollTop(rowsRef.current.scrollTop);}
+  },[base,queueKnown,queue.revision,panel]);
   const [dragTarget,setDragTarget]=useState<number|null>(null);
   const [dragId,setDragId]=useState<string|null>(null);
   const endDrag=()=>{const d=drag.current;if(d){cancelAnimationFrame(d.frame);d.ghost.remove();}drag.current=null;setDragTarget(null);setDragId(null);setDragFrom(null);};
@@ -115,9 +122,13 @@ export function Playback({studio,player,players,run,busy,onTransferred,onStatus}
   const duration=trackDuration(now);
   const playing=now.state==="play";
   const protectedCursor=now.queue_unlocked?-1:now.cursor;
-  const online=player.online&&now.online&&!error;
+  const online=!!receivedAt&&now.online&&!error;
+  useEffect(()=>{
+    if(!receivedAt)return;
+    document.title=[!now.online?"Nedostupný":now.state==="play"?"▶":now.state==="pause"?"Ⅱ":"■",now.track?.title,now.track?.artist,"Resoneth"].filter(Boolean).join(" · ");
+  },[receivedAt,now]);
   const degraded=online&&now.mpd!=="ok";
-  useLayoutEffect(()=>{onStatus(player.id,{online,state:now.state,mpd:now.mpd});},[player.id,online,now.state,now.mpd,onStatus]);
+  useLayoutEffect(()=>{if(receivedAt&&!error)onStatus(player.id,{online,state:now.state,mpd:now.mpd});},[player.id,online,now.state,now.mpd,onStatus,!!receivedAt,error]);
   const moveDisabled=busy||!online||degraded||queueLoading||settling;
   const disabled=busy||!online||degraded||moving;
   const queueDisabled=disabled||queueLoading;
@@ -260,7 +271,8 @@ export function Playback({studio,player,players,run,busy,onTransferred,onStatus}
     <button aria-label="Získat údaje" onClick={()=>openSources(true)}><Icon name="refresh"/></button>
     <button aria-label="Otevřít ve Studiu" onClick={()=>studio(track.id,tab==="album"||tab==="artist"?tab:"track")}><Icon name="edit"/></button>
   </div>;
-  return <div className="playback">
+  return <div className="playback" data-panel={panel}>
+    <div className="mobile-tabs">{Object.entries({play:"Přehrávání",queue:"Fronta",detail:"Informace"}).map(([k,label])=><button key={k} aria-pressed={k===panel} onClick={()=>choosePanel(k)}>{label}</button>)}</div>
     {acquire&&track&&tab!=="search"&&tab!=="lyrics"&&<React.Suspense fallback="Načítám…">
       <SourceDialog key={track.id+tab} track={track.id} kind={tab} request={1}
         name={tab==="artist"?artist:tab==="album"?album:track.title}
@@ -275,7 +287,7 @@ export function Playback({studio,player,players,run,busy,onTransferred,onStatus}
           {track.genre&&<> · <button className="text-button" disabled={disabled} title="Přehrát nebo přidat skladby žánru" onClick={()=>openQuick({scope:"genre",value:track.genre})}>{track.genre}</button></>}</p>}
         <div className="audio-info">{track&&<span>{sourceFormat(track)}</span>}
         <div className="statusline"><span className={"dot "+(degraded?"degraded":online?"online":"")}/>
-          {!online?"Offline":degraded?(now.audio==="RUNNING"?"Zvuk běží · ovládání MPD nedostupné (poslední známý stav)":"Ovládání MPD nedostupné"):playing?"Přehrává se":now.state==="pause"?"Pozastaveno":"Zastaveno"}
+          {error?"Stav se nepodařilo obnovit":!receivedAt?"Zjišťuji stav…":!online?"Offline":degraded?(now.audio==="RUNNING"?"Zvuk běží · ovládání MPD nedostupné (poslední známý stav)":"Ovládání MPD nedostupné"):playing?"Přehrává se":now.state==="pause"?"Pozastaveno":"Zastaveno"}
         </div>
         </div>
         <Timeline key={entry??"empty"} elapsed={now.state==="stop"||now.queue_unlocked?0:now.elapsed??0} duration={duration} receivedAt={receivedAt} playing={playing&&online&&!degraded} frozen={transition} disabled={disabled||!track||!duration||!(playing||now.state==="pause")} onSeek={position=>send("seek",{position})}/>
@@ -297,7 +309,7 @@ export function Playback({studio,player,players,run,busy,onTransferred,onStatus}
             <button title="Nelíbí" aria-label="Nelíbí" aria-pressed={track.preference===-1} className={track.preference===-1?"chosen":""} disabled={busy} onClick={()=>run("rating.dislike",()=>api("/tracks/"+track.id+"/preference","PUT",{value:track.preference===-1?0:-1}))}><Icon name="dislike"/></button>
           </>}
         </div>
-        {(error||now.storage==="not_mounted"||(now.error&&!degraded))&&<p className="warning">{error?"Core je nedostupný":now.storage==="not_mounted"?"Hudební úložiště není připojeno":now.error}</p>}
+        {(error||now.storage==="not_mounted"||(now.error&&!degraded))&&<p className="warning">{error?"Poslední stav může být zastaralý":now.storage==="not_mounted"?"Hudební úložiště není připojeno":now.error}</p>}
       </div>
     </section>
     <div className="panels">
@@ -315,7 +327,7 @@ export function Playback({studio,player,players,run,busy,onTransferred,onStatus}
         {queueError&&<p className="warning" role="alert">{queueError}</p>}
         {moveError&&<p className="warning" role="alert">{moveError} <button aria-label="Zavřít upozornění fronty" onClick={()=>setMoveError("")}><Icon name="close"/></button></p>}
 
-        <div className="rows queue-rows" ref={rowsRef} onWheel={()=>{pendingFollow.current=null;}} onTouchStart={()=>{pendingFollow.current=null;}} onPointerDown={()=>{pendingFollow.current=null;}} onScroll={e=>setScrollTop(e.currentTarget.scrollTop)}>{!queue.items.length&&<p className="muted placeholder">{queueLoading?"Načítám frontu…":!queueKnown?"Fronta není dostupná.":"Fronta je prázdná."}</p>}<div className="queue-virtual" style={{height:queue.items.length*48+(queue.items.length?Math.max(0,viewport-48):0)}}>{visible.map(t=><div key={t.entry_id} data-queue-position={t.position} className={"track-row "+(!now.queue_unlocked&&t.position===now.cursor?"current":"")+(dragId===t.entry_id?" dragging":"")+(dragTarget!==null&&dragTarget===t.position&&dragFrom!==dragTarget?(dragTarget> (dragFrom??0)?" drop-after":" drop-before"):"")} style={{top:((t.position??offset)-offset)*48,transform:dragFrom!==null&&dragTarget!==null&&t.entry_id!==dragId?`translateY(${dragFrom<dragTarget&&(t.position??0)>dragFrom&&(t.position??0)<=dragTarget?-48:dragFrom>dragTarget&&(t.position??0)>=dragTarget&&(t.position??0)<dragFrom?48:0}px)`:undefined}}>
+        <div className="rows queue-rows" ref={rowsRef} onWheel={()=>{pendingFollow.current=null;}} onTouchStart={()=>{pendingFollow.current=null;}} onPointerDown={()=>{pendingFollow.current=null;}} onScroll={e=>{setScrollTop(e.currentTarget.scrollTop);if(queueKnown&&e.currentTarget.clientHeight)sessionStorage.setItem(base+".scroll."+queue.revision,String(e.currentTarget.scrollTop));}}>{!queue.items.length&&<p className="muted placeholder">{queueLoading?"Načítám frontu…":!queueKnown?"Fronta není dostupná.":"Fronta je prázdná."}</p>}<div className="queue-virtual" style={{height:queue.items.length*48+(queue.items.length?Math.max(0,viewport-48):0)}}>{visible.map(t=><div key={t.entry_id} data-queue-position={t.position} className={"track-row "+(!now.queue_unlocked&&t.position===now.cursor?"current":"")+(dragId===t.entry_id?" dragging":"")+(dragTarget!==null&&dragTarget===t.position&&dragFrom!==dragTarget?(dragTarget> (dragFrom??0)?" drop-after":" drop-before"):"")} style={{top:((t.position??offset)-offset)*48,transform:dragFrom!==null&&dragTarget!==null&&t.entry_id!==dragId?`translateY(${dragFrom<dragTarget&&(t.position??0)>dragFrom&&(t.position??0)<=dragTarget?-48:dragFrom>dragTarget&&(t.position??0)>=dragTarget&&(t.position??0)<dragFrom?48:0}px)`:undefined}}>
           <button type="button" className="drag-handle" title="Přetáhnout skladbu" aria-label={"Přetáhnout skladbu: "+t.title} disabled={moveDisabled||(t.position??0)<=protectedCursor||!t.entry_id} onPointerDown={e=>{
             if(e.button!==0||!t.entry_id||moveState.current.settling||drag.current)return;
             const row=e.currentTarget.closest<HTMLElement>(".track-row"),rows=row?.closest<HTMLElement>(".rows");if(!row||!rows)return;
@@ -400,6 +412,6 @@ function Timeline({elapsed,duration,receivedAt,playing,frozen,disabled,onSeek}:{
   const commitSeek=()=>{if(seek!==null)void onSeek(seek).finally(()=>setSeek(null));};
   return <div className="timeline">
     <input aria-label="Pozice skladby" type="range" min="0" max={duration||1} step="0.1" value={progress} disabled={disabled} onChange={e=>setSeek(Number(e.target.value))} onPointerUp={commitSeek} onPointerCancel={()=>setSeek(null)} onKeyUp={commitSeek}/>
-    <div><span>{clock(progress)}</span><span>{clock(duration)}</span></div>
+    <div><span>{clock(progress)}</span><span>{duration>0?clock(duration):"—"}</span></div>
   </div>;
 }

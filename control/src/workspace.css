@@ -156,3 +156,19 @@
 .disc-join input[type=radio]{width:auto;margin:0}
 .disc-join input[type=number]{width:6em}
 .disc-join button{margin:6px 6px 0 0}
+
+.ws .ws-panes{display:none}
+@media(max-width:1279px){
+  .ws[data-pane]{display:flex;flex-direction:column;min-width:0;overflow:hidden}
+  .ws[data-pane] .ws-mainbar{flex:none;max-height:30dvh;overflow:auto}
+  .ws .ws-panes{display:flex;gap:5px}
+  .ws .ws-panes button[aria-pressed=true]{border-color:var(--gold);color:var(--gold)}
+  .ws[data-pane] :is(.ws-tree,.ws-center,.ws-inspector){flex:1;min-width:0;min-height:0;overflow:auto}
+  .ws:not([data-pane=tree])>.ws-tree,.ws:not([data-pane=center])>.ws-center,
+  .ws:not([data-pane=inspector])>.ws-inspector,.ws[data-pane] .ws-mobile{display:none}
+  .ws[data-pane] .ws-hero{flex-wrap:wrap;min-height:auto;overflow-wrap:anywhere}
+  .ws[data-pane] .ws-hero>div{min-width:0;max-width:100%}
+  .ws[data-pane] .ws-scroll{overflow:auto;min-height:180px;max-width:100%}
+  .ws[data-pane] .ws-status{max-height:12dvh;overflow:auto}
+  .ws .ws-body,.source-dialog .ws-body{overflow:auto;overflow-wrap:anywhere}
+}

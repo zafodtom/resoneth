@@ -26,7 +26,7 @@ export function ScanProgress({job:j}:{job:Job}){
     {!j.ended&&<progress max={100} value={j.total?percent:undefined}/>}
     <small>{j.total==null&&!j.ended?"Hledám soubory…":j.scanned+(j.total?" / "+j.total+" · "+percent+" %":"")+" zpracováno"}
       {" · "+j.changed+" načteno · "+j.errors+" chyb · "+duration(j.elapsed)}
-      {rate>0&&" · "+rate.toFixed(1)+" soub./s"}{eta>0&&" · zbývá asi "+duration(eta)}</small>
+      {rate>0&&" · "+rate.toLocaleString("cs-CZ",{maximumFractionDigits:1})+" soub./s"}{eta>0&&" · zbývá asi "+duration(eta)}</small>
     {j.message&&<p>{scanMessage(j.message)}</p>}
   </div>;
 }

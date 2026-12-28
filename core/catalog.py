@@ -95,7 +95,9 @@ def index_track(c, t):
     raw = t.get('raw_tags')
     tags = raw or {}
     folder = PurePosixPath(t['path']).parent
-    folder, _ = disc_folder(folder)
+    edition_folder, inferred = disc_folder(folder)
+    if not inferred or disc_agrees(t,inferred):
+        folder=edition_folder
     if t.get('scanning') or t.get('release_id'):
         # Never strand an annotated edition when folder inference changes.
         previous=c.execute("""SELECT r.folder,a.artist,a.title FROM catalog x JOIN releases r ON r.id=x.release_id
@@ -285,9 +287,16 @@ def roles(c,t,tags):
 DISC_MARK = re.compile(r'(?<!\w)[(\[]?\s*(?:cd|disc|disk)\s*[-_. ]?(\d{1,3})(?:\s*(?:of|/)\s*\d+)?\s*[)\]]?(?!\w)',re.I)
 
 
+def disc_agrees(track, inferred):
+    """Conflicting tags take precedence over a guess based on a directory name."""
+    return ((not track.get('disc') or track['disc']==inferred)
+            and (not track.get('discs') or inferred<=track['discs'])
+            and all(int(m[1])==inferred for m in DISC_MARK.finditer(track.get('album') or '')))
+
+
 def disc_folder(folder):
     match=DISC_MARK.search(folder.name)
-    if not match:
+    if not match or not int(match[1]) or DISC_MARK.search(folder.name,match.end()):
         return folder,0
     rest=' '.join(DISC_MARK.sub(' ',folder.name).strip(' -_.').split())
     # Keep year, mastering and format in the edition key.

@@ -74,6 +74,8 @@ def check(root):
             page.get_by_role('button',name='Aktivní importy').click()
             tabs.get_by_role('button',name='Obaly a soubory',exact=True).wait_for()
             assert not errors,errors
+            from alpha17_browser import verify
+            verify(browser,f'http://127.0.0.1:{sock.getsockname()[1]}',draft)
             browser.close()
         finally:
             server.should_exit=True;thread.join(5)

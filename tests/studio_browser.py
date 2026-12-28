@@ -80,9 +80,9 @@ def check(page):
     page.locator('.s-cover').first.click()
     page.get_by_role('heading',name='Skladby').wait_for()
     page.locator('.s-title').first.click()
-    assert page.locator('.s-stream-header th').count()==page.locator('.s-stream tbody tr').first.locator('td').count()
+    assert page.locator('.s-stream-header th').count()==page.locator('.s-stream tbody tr:not(.day-row)').first.locator('td').count()
     widths=page.locator('.s-stream-header th').evaluate_all('els => els.map(e=>e.getBoundingClientRect().width)')
-    body=page.locator('.s-stream tbody tr').first.locator('td').evaluate_all('els => els.map(e=>e.getBoundingClientRect().width)')
+    body=page.locator('.s-stream tbody tr:not(.day-row)').first.locator('td').evaluate_all('els => els.map(e=>e.getBoundingClientRect().width)')
     assert all(abs(a-b)<2 for a,b in zip(widths,body)), (widths,body)
     hit('Líbí')
     page.locator('.s-detail [aria-pressed=true]').wait_for()
@@ -119,6 +119,7 @@ def check(page):
     assert page.locator('.s-stream').evaluate('el => el.scrollTop > 0')
     page.set_viewport_size({'width':390,'height':844})
     assert page.evaluate('document.body.scrollWidth <= innerWidth')
+    nav.locator('.compact-menu').click()
     nav.get_by_role('link',name='Knihovna',exact=True).click()
     tab('Skladby')
     page.get_by_placeholder('Hledat v knihovně').fill('Track 999')
@@ -183,7 +184,9 @@ def check(page):
     assert page.locator('.zone summary').get_attribute('data-slug')=='fixture'
     assert page.get_by_label('Vybrat Track 999',exact=True).is_checked()
     assert requests[-1]['operation']=='append' and not requests[-1].get('start')
-    tab('Výběr hudby')
+    assert not page.get_by_text('Výběr hudby',exact=True).count()
+    page.set_viewport_size(original)
+    nav.get_by_role('link',name='Přehled',exact=True).click()
     for operation,label in [('append','Přidat do fronty'),('insert','Přehrát jako další'),('replace','Vyčistit a přidat')]:
         page.get_by_role('button',name='Fronta · Náhodný výběr',exact=True).click()
         with page.expect_response(lambda response: '/fixture/queue' in response.url and response.request.method=='POST'):
@@ -422,7 +425,7 @@ def main(root):
             workspace=page.locator('.ws')
             center=workspace.locator('.ws-center')
             tree=workspace.locator('.ws-tree')
-            tree.get_by_role('button',name='Procházet knihovnu',exact=True).click()
+            assert tree.is_visible()
             root=tree.get_by_role('button',name='Interpreti',exact=True)
             root.click()
             assert root.get_attribute('aria-expanded')=='false'
@@ -586,6 +589,7 @@ def main(root):
             assert items.nth(1).locator('td').nth(1).inner_text()==first
             with page.expect_response(lambda r:r.url.endswith('/batch') and r.status==200):
                 page.get_by_role('button',name='Uložit pořadí').click()
+            page.get_by_role('button',name='Vrátit pořadí',exact=True).wait_for(state='hidden')
             # Playlist menu action from the listening catalog, independent of player availability.
             page.get_by_role('link',name='Knihovna',exact=True).click()
             page.locator('aside').get_by_text('Skladby',exact=True).click()
@@ -609,6 +613,7 @@ def main(root):
                 route.fulfill(json={"total":1,"items":[{"id":"2","event_id":"history-fixture","name":"Long fixture track title","artist":"Fixture artist","album":"Fixture album","duration":180,"elapsed":28,"ended":1766620800,"player":"Osiris","reason":"change","codec":"FLAC","dr":"6","track":3}]})
             page.route("**/studio/catalog?**view=history**",history_fixture)
             page.get_by_role('link',name='Historie',exact=True).click()
+            page.locator('aside').get_by_text('Historie',exact=True).click()
             row=page.locator(".s-history-table tbody tr:not(.day-row)").first
             row.wait_for()
             assert row.locator("td").count()==8

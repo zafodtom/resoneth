@@ -6,9 +6,8 @@ import subprocess
 from pathlib import Path
 from core.ingest_shared import (safe_path,directory,relparts,reserved_path,stat_info,file_hash,
     classify,signature,uuid_text,read_json,atomic_json,rename_noreplace,fsync_dir,canonical,MAX_FILES,canon,generated_cover)
-from .analysis import analyze,read_dr_report,streaminfo,inspect_flac
+from .analysis import analyze,read_dr_report,inspect_flac
 from core.ingest_shared import source_snapshot,folder_identity,file_identity
-from core.identity import fingerprint
 from core.dr import METHOD
 
 def checked_source(root,row,verify_hash=True):
@@ -218,11 +217,13 @@ def stage(root,req,journal):
             timings['tag_seconds']=round(time.monotonic()-step,3)
             step=time.monotonic()
             if changes or policy!='keep':
-                meta=streaminfo(dest)
+                # Verify STREAMINFO, frame identity and final file digest in one pass.
+                verified=inspect_flac(dest)
+                meta={k:verified[k] for k in ('rate','channels','bits','samples','md5')}
                 if (any(before.get(k)!=v for k,v in meta.items()) or
-                        fingerprint(dest,lambda:None)!=before['payload']):
+                        verified['payload']!=before['payload']):
                     raise ValueError('Audio changed during tag editing')
-                final_hash=file_hash(dest)
+                final_hash=verified['sha256']
             else:final_hash=copied_hash
             after=dict(before,sha256=final_hash,verification='prior_pcm_identical_frames' if before['integrity']=='verified' else 'identical_encoded_frames')
             timings['audio_verify_seconds']=round(time.monotonic()-step,3)
@@ -416,8 +417,13 @@ def remove_sources(root,req,results):
         operation=uuid_text(plan['job'])
         if mode not in ('standard','force','folder'):raise ValueError('Invalid operation')
         published=read_json(results/(uuid_text(plan['job'])+'.journal.json'))
+        if 'recheck' in plan:
+            from core.ingest_shared import legacy_evidence
+            proof=legacy_evidence(root,published,plan['job'],req['epoch'],plan['hash'],plan['target'],plan['originals'],folder)
+            if plan['recheck']!=proof or proof['dirs'][folder]!=snap['dirs'][folder]:
+                raise ValueError('Legacy evidence changed')
         if (published.get('phase')!='published' or published['id']!=plan['job'] or published['hash']!=plan['hash']
-                or published['epoch']!=req['epoch'] or published.get('folders',{}).get(folder)!=snap['dirs'][folder]):
+                or published['epoch']!=req['epoch'] or ('recheck' not in plan and published.get('folders',{}).get(folder)!=snap['dirs'][folder])):
             raise ValueError('Missing source proof')
         target=plan['target']
         if reserved_path(target) or directory_id(safe_path(root,target))!=published['directory_id']:

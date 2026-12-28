@@ -17,7 +17,7 @@ export function DynamicRange(){
    try{
     const next=await api<List>("/import/dr?q="+encodeURIComponent(query)+"&offset="+offset);
     const detail=selected?await api<Result>("/import/dr/"+encodeURIComponent(selected)):null;
-    if(live){show(next);display(detail);}
+    if(live){warn("");show(next);display(detail);}
    }catch(e){if(live)warn(String(e));}
    finally{if(live)timer=window.setTimeout(load,4000);}
   }

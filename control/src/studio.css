@@ -248,3 +248,32 @@ progress{accent-color:var(--gold)}
 .s-stream .s-history-table .day-row td{white-space:normal}
 .s-stream .s-history-table progress{max-width:100%;width:100%}
 .random-sample-icon{border:2px dashed currentColor;border-radius:4px;font-size:11px;font-weight:bold;padding:2px;line-height:1}
+
+.s-shell .s-tiles article button small,.s-table td:has(.s-title),.s-table td:has(.s-title)+td+td{white-space:normal;overflow-wrap:anywhere}
+.s-shell .s-tiles article button small{display:block;max-height:none;overflow:visible}
+.s-table button.s-title{text-align:left;overflow-wrap:anywhere;white-space:normal}
+@media(max-width:1023px){
+  .studio.s-shell{display:flex;flex-direction:column;min-width:0;max-width:100%;overflow:auto}
+  .studio.s-shell>aside{display:flex;flex:none;flex-flow:row wrap;gap:4px;max-height:24dvh;overflow:auto;min-width:0;width:100%;padding:6px}
+  .studio.s-shell>aside button{width:auto;padding:7px 9px}
+  .studio.s-shell>aside small{display:none}
+  .studio.s-shell .s-content{flex:1;min-width:0;max-width:100%;overflow:auto;padding:8px}
+  .s-content :is(.s-tools,.s-head,.s-alpha){flex-wrap:wrap;max-width:100%}
+  .s-content :is(button,input,select,textarea){min-width:0;max-width:100%}
+  .s-content .s-stream{min-height:45dvh;overflow:auto}
+  .s-content .s-table table{min-width:0;width:100%;table-layout:fixed}
+  .s-content .s-table :is(td,th){padding:4px;white-space:normal;overflow-wrap:anywhere}
+  .s-content .s-table col{width:auto!important}
+  .s-content .s-table :is(td,th):last-child,.s-content .s-table col:last-child{width:75px!important}
+  .s-content .s-table :is(td,th):first-child,.s-content .s-table col:first-child{width:32px!important}
+  .s-content .s-table:has(.s-track-number) :is(td,th,col):nth-last-child(2),
+  .s-content .s-table:has(.s-track-number) :is(td,th,col):nth-last-child(3){display:none}
+}
+@media(max-width:600px){
+  .s-content .s-table:has(.s-track-number) :is(td,th,col):nth-last-child(4),
+  .s-content .s-table:has(.s-track-number) :is(td,th,col):nth-last-child(5),
+  .s-content .s-table:not(:has(.s-track-number)) :is(td,th,col):nth-last-child(2){display:none}
+  .s-content .s-table:not(.s-history-table):has(.s-track-number) :is(td,th,col):nth-child(2){width:27px!important}
+}
+.s-stream .s-table .day-row td:last-child{width:auto;text-align:left;position:static;color:var(--gold);background:var(--panel)}
+.area-library .s-stream .s-table tr:not(.day-row) td:has(.s-title)+td+td,.s-shell .s-tiles article button small{white-space:normal;overflow-wrap:anywhere}

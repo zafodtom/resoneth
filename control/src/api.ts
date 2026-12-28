@@ -10,8 +10,7 @@ export function api<T>(path:string,method="GET",body:unknown={}):Promise<T>{
     pending.clear();
     return request<T>(path,method,body).finally(()=>pending.clear());
   }
-  if(!/^\/(studio\/(catalog|tracks|genres|overview|jobs|playlists)|info\/(resolve|[^/]+\/(artist|track|album|release)$))/.test(path))
-    return request<T>(path,method,body);
+  if(path.startsWith("/studio/album-tip"))return request<T>(path,method,body);
   const old=pending.get(path);
   if(old)return old as Promise<T>;
   const read:Promise<T>=request<T>(path,method,body).finally(()=>{if(pending.get(path)===read)pending.delete(path);});
@@ -19,17 +18,26 @@ export function api<T>(path:string,method="GET",body:unknown={}):Promise<T>{
   return read;
 }
 async function request<T>(path:string,method="GET",body:unknown={}):Promise<T>{
-  const response=await fetch("/api/v1"+path,{method,headers:method==="GET"?{}:{"Content-Type":"application/json","X-Resoneth":"1"},...(method==="GET"?{}:{body:JSON.stringify(body)})});
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),method==="GET"?30000:90000);
+  try{
+  const response=await fetch("/api/v1"+path,{method,signal:controller.signal,headers:method==="GET"?{}:{"Content-Type":"application/json","X-Resoneth":"1"},...(method==="GET"?{}:{body:JSON.stringify(body)})});
   if(!response.ok){const data=await response.json().catch(()=>({})); throw new Error(typeof data.detail==="string"?data.detail:"HTTP "+response.status);}
-  return response.json();
+  return await response.json();
+  }catch(error){
+    if(controller.signal.aborted||error instanceof Error&&/HTTP (504|408)/.test(error.message))
+      throw Error("Časový limit vypršel. Výsledek není potvrzený. Obnovte stav nebo zopakujte náhled.");
+    if(error instanceof TypeError)throw Error("Spojení se službou selhalo. Zkuste to znovu.");
+    throw error;
+  }finally{clearTimeout(timer);}
 }
 export const endpoint=(id:string)=>"/players/"+encodeURIComponent(id);
-export function clock(seconds:number|null|undefined){const n=Math.max(0,Math.floor(seconds??0));return (n>=3600?Math.floor(n/3600)+":"+String(Math.floor(n/60)%60).padStart(2,"0"):Math.floor(n/60))+":"+String(n%60).padStart(2,"0");}
+export function clock(seconds:number|null|undefined){if(seconds==null)return "—";const n=Math.max(0,Math.floor(seconds));return (n>=3600?Math.floor(n/3600)+":"+String(Math.floor(n/60)%60).padStart(2,"0"):Math.floor(n/60))+":"+String(n%60).padStart(2,"0");}
 function id(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");}
 const session=id();
 export function record(action:string,screen:"playback"|"studio",playerId?:string){
   // No network or local identifier until opt-in. Events have fixed action names, no user text.
   if(localStorage.getItem("resoneth.analytics")!=="1")return;
   let client=localStorage.getItem("resoneth.client");if(!client){client=id();localStorage.setItem("resoneth.client",client);}
-  void api("/analytics/events","POST",[{id:id(),timestamp:Date.now()/1000,client_id:client,session_id:session,player_id:playerId??null,action,screen,ui_version:"0.9.0-alpha.15"}]).catch(()=>{});
+  void api("/analytics/events","POST",[{id:id(),timestamp:Date.now()/1000,client_id:client,session_id:session,player_id:playerId??null,action,screen,ui_version:"0.9.0-alpha.17"}]).catch(()=>{});
 }

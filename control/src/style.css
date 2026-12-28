@@ -334,3 +334,38 @@ button.rate-down[aria-pressed=true],button[aria-label="Nelíbí"][aria-pressed=t
 .queue-head-actions .queue-saving{position:absolute;transform:translateY(30px);pointer-events:none}
 
 .playback .queue-head-actions .sample,.playback .transport .sample{border:0;padding:4px}.playback .queue-head-actions .sample .icon,.playback .transport .sample .icon{width:26px;height:26px}.queue-head-actions .queue-saving{position:static;transform:none}.queue-head-actions>button{width:34px;height:34px;display:grid;place-items:center;padding:5px}
+
+/* Compact Control navigation. Keep the active player and search within reach. */
+.top nav .compact-menu,.mobile-tabs{display:none}
+@media (min-width:1024px) and (max-width:1279px){
+  header.top{gap:10px;padding-inline:12px}
+  header.top .brand span+span,header.top nav a svg{display:none}
+  header.top nav{gap:12px;justify-content:space-evenly}
+}
+@media (max-width:1023px){
+  header.top{position:relative;display:flex;flex-flow:row wrap;gap:6px;min-height:54px;padding:7px 10px;z-index:25}
+  header.top .brand,header.top nav a{display:none}
+  header.top nav{order:0;display:flex;flex:1 1 auto;min-width:0;width:auto;gap:4px;overflow:visible}
+  header.top nav .compact-menu{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:6px 9px;color:var(--gold)}
+  header.top nav .global-find{margin:0;min-width:40px;min-height:40px}
+  header.top nav.expanded{flex-basis:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;max-height:65dvh;overflow:auto}
+  header.top nav.expanded a{display:flex;padding:10px}
+  header.top nav.expanded .compact-menu,header.top nav.expanded .global-find{grid-row:1}
+  header.top .zone{max-width:46vw;min-width:0;margin:0}
+  header.top .zone summary{max-width:100%;overflow:hidden}
+  .playback .mobile-tabs{display:flex;justify-content:center;gap:5px;margin-bottom:8px}
+  .mobile-tabs button{font-size:14px;padding:9px}
+  .mobile-tabs [aria-pressed=true]{color:var(--gold);border-color:currentColor}
+  main.playback-main .playback{display:block;max-width:100%;min-width:0;overflow:auto}
+  .playback:not([data-panel=play]) .hero,.playback[data-panel=play] .panels,
+  .playback[data-panel=queue] .detail-panel,.playback[data-panel=detail] .queue-panel{display:none}
+  .playback .panels{grid-template-columns:minmax(0,1fr);height:calc(100dvh - 165px)}
+  .playback .panels>.panel{max-width:100%;min-width:0;height:100%}
+  .playback .hero{max-width:100%;min-width:0}
+  dialog[open]{max-width:96vw;max-height:92dvh;overflow:auto}
+  dialog :is(input,textarea,select,button){min-width:0;max-width:100%}
+}
+
+header.top:has(.active-tasks){flex-wrap:wrap;row-gap:4px}
+.active-tasks{display:flex;flex-wrap:wrap;gap:12px;max-width:100%;font-size:.85rem;color:var(--gold)}
+.active-tasks a{padding:4px;text-decoration:underline;text-underline-offset:3px}

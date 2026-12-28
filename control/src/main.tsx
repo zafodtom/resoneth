@@ -1,3 +1,4 @@
+import {pushView,canPop} from "./context";
 import type {Context,Row} from "./Studio";
 import {Target} from "./Players";
 import React,{useEffect,useState,useCallback,useRef} from "react";
@@ -8,6 +9,9 @@ import {Playback} from "./Playback";
 const Studio=React.lazy(()=>import("./Studio"));
 import {Icon} from "./Icon";
 import "./style.css";
+const saved=localStorage.getItem("resoneth.last");
+if(location.pathname==="/"&&!location.search&&!history.state&&saved&&/^\/(overview|library|studio|tools|playlists|history|system)$/.test(saved))
+  history.replaceState(null,"",saved);
 function App(){
   useEffect(()=>{
     function tooltip(event:Event){
@@ -27,24 +31,30 @@ function App(){
   ] as const;
   const route=()=>pages.find(([id])=>location.pathname==="/"+id)?.[0]??"player";
   const [view,setView]=useState(route);
+  const [visit,revisit]=useState(0);
+  const [menu,toggleMenu]=useState(false);
+  useEffect(()=>{localStorage.setItem("resoneth.last",location.pathname);toggleMenu(false);},[view,visit]);
   const studio=view==="studio", library=view==="library";
   const readSlug=()=>new URLSearchParams(location.search).get("player")||localStorage.getItem("resoneth.player.slug")||"";
   const [slug,setSlug]=useState(readSlug);
-  useEffect(()=>{const pop=()=>{setView(route());setSlug(readSlug());};window.addEventListener("popstate",pop);return ()=>window.removeEventListener("popstate",pop);},[]);
+  useEffect(()=>{const pop=()=>{
+    if(!canPop())return;
+    edit(undefined);revisit(n=>n+1);setView(route());setSlug(readSlug());
+  };window.addEventListener("popstate",pop);return ()=>window.removeEventListener("popstate",pop);},[]);
   useEffect(()=>{if(slug)localStorage.setItem("resoneth.player.slug",slug);},[slug]);
-  const {value:players,error:connectionError}=usePolling(useCallback(()=>api<Player[]>("/players"),[]),3000,[]);
+  const {value:players,error:connectionError,receivedAt:playersAt}=usePolling(useCallback(()=>api<Player[]>("/players"),[]),3000,[]);
   const selected=players.find(p=>p.slug===slug)||(!slug?players[0]:undefined);
   const [playbackStatus,setPlaybackStatus]=useState<{id:string;status:Pick<Player,"online"|"state"|"mpd">}>();
   const onStatus=useCallback((id:string,status:Pick<Player,"online"|"state"|"mpd">)=>setPlaybackStatus(old=>old?.id===id&&old.status.online===status.online&&old.status.state===status.state&&old.status.mpd===status.mpd?old:{id,status}),[]);
   const headerPlayers=view==="player"&&selected&&playbackStatus?.id===selected.id?players.map(p=>p.id===selected.id?{...p,...playbackStatus.status}:p):players;
   const headerSelected=headerPlayers.find(p=>p.id===selected?.id);
-  useEffect(()=>{if(selected&&!slug){setSlug(selected.slug);history.replaceState(null,"","?player="+encodeURIComponent(selected.slug));}},[selected?.slug,slug]);
+  useEffect(()=>{if(selected&&!slug){setSlug(selected.slug);const u=new URL(location.href);u.searchParams.set("player",selected.slug);history.replaceState(history.state,"",u);}},[selected?.slug,slug]);
   useEffect(()=>{api<{enabled:boolean}>("/analytics").then(s=>localStorage.setItem("resoneth.analytics",s.enabled?"1":"0")).catch(()=>localStorage.removeItem("resoneth.analytics"));},[]);
   const titlePlayer=selected?.id;
   useEffect(()=>{
     let cancelled=false;let timer:ReturnType<typeof setTimeout>;
     document.title="Resoneth – Open High Fidelity";
-    if(!titlePlayer)return;
+    if(!titlePlayer||view==="player")return;
     const load=async()=>{try{
       const now=await api<Now>(endpoint(titlePlayer)+"/now-playing");
       if(cancelled)return;
@@ -53,22 +63,27 @@ function App(){
     }catch{if(!cancelled)document.title="Resoneth – Nedostupný";}
     finally{if(!cancelled)timer=setTimeout(load,3000);}};
     void load();return()=>{cancelled=true;clearTimeout(timer);};
-  },[titlePlayer]);
+  },[titlePlayer,view]);
   const [notice,setNotice]=useState("");
   const [noticePlayer,setNoticePlayer]=useState<string|undefined>();
   const [busy,setBusy]=useState(false);
   const busyRef=useRef(false);
   const run:Action=async(name,fn)=>{if(busyRef.current)return;busyRef.current=true;setBusy(true);setNotice("");setNoticePlayer(studio?undefined:selected?.id);record(name,studio?"studio":"playback",selected?.id);try{await fn();}catch(e){setNotice(e instanceof Error?e.message:String(e));}finally{busyRef.current=false;setBusy(false);}};
   const suffix=slug?"?player="+encodeURIComponent(slug):"";
-  const move=(path:string)=>{history.pushState(null,"",path+suffix);setView(route());};
+  const move=(path:string)=>{
+    const u=new URL(path,location.origin);if(slug)u.searchParams.set("player",slug);
+    pushView(u);revisit(n=>n+1);setView(route());
+  };
   const navigate=(e:React.MouseEvent<HTMLAnchorElement>,path:string)=>{if(e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();if(location.pathname!==path)move(path);};
   const target=(p:Player,open=false)=>{
     setSlug(p.slug);
-    const url=(open?"/":location.pathname)+"?player="+encodeURIComponent(p.slug);
-    if(open){history.pushState(null,"",url);setView("player");}else history.replaceState(null,"",url);
+    const url=new URL(open?"/":location.href,location.origin);url.searchParams.set("player",p.slug);
+    if(open){pushView(url);setView("player");}else history.replaceState(history.state,"",url);
     record("player.select","playback",p.id);
   };
-  const {value:importJob}=usePolling<{state?:string;target?:string;progress?:{done:number;total:number;file:string}}>(useCallback(()=>api<{state?:string;target?:string;progress?:{done:number;total:number;file:string}}>("/import/progress"),[]),5000,{});
+  type Active={done:number;total?:number;state:string};
+  const {value:importJob,error:progressError}=usePolling<{scan?:Active;dr?:Active;job?:string;draft?:string;state?:string;target?:string;progress?:{done:number;total:number;file:string}}>(useCallback(()=>api<{state?:string;target?:string;progress?:{done:number;total:number;file:string}}>("/import/progress"),[]),5000,{});
+  const progressPath="/tools?section=ingest&"+new URLSearchParams(importJob.job?{job:importJob.job}:{draft:importJob.draft||""});
   const [editor,edit]=useState<Context>();
   const [find,requestFind]=useState(0);
   const lens=useRef<HTMLButtonElement>(null);
@@ -88,18 +103,24 @@ function App(){
 <span>resoneth<small>Open High Fidelity</small>
 </span>
 </a>
-<nav aria-label="Hlavní navigace">
+<nav aria-label="Hlavní navigace" className={menu?"expanded":""} onKeyDown={e=>{if(e.key==="Escape")toggleMenu(false);}}>
+<button className="compact-menu" aria-expanded={menu} onClick={()=>toggleMenu(v=>!v)}><Icon name="rows"/>{pages.find(([id])=>id===view)?.[1]}</button>
 {pages.map(([id,label,icon])=>{
   const path=id==="player"?"/":"/"+id;
-  return <a key={id} href={path+suffix} onClick={e=>{if(id==="studio")edit(undefined);navigate(e,path);}}
+  return <a key={id} href={path+suffix} onClick={e=>{toggleMenu(false);if(id==="studio")edit(undefined);navigate(e,path);}}
     className={view===id?"active":""} aria-current={view===id?"page":undefined}><Icon name={icon}/>{label}</a>;
 })}
-<button ref={lens} className="global-find" title="Hledat všude (Ctrl+K)" aria-label="Globální vyhledávání" onClick={()=>{requestFind(n=>n+1);if(!library)move("/library");}}><Icon name="search"/></button>
+<button ref={lens} className="global-find" title="Hledat všude (Ctrl+K)" aria-label="Globální vyhledávání" onClick={()=>{toggleMenu(false);requestFind(n=>n+1);if(!library){move("/library");history.replaceState({...history.state,origin:true},"");}}}><Icon name="search"/></button>
 </nav>
-{(library||view==="player"||view==="overview"||view==="playlists")&&<Target players={headerPlayers} selected={headerSelected} change={target} error={connectionError}/>}
-{importJob.state&&view!=="tools"&&<a href={"/tools"+suffix} title={importJob.progress?.file||importJob.target} onClick={e=>navigate(e,"/tools")} aria-live="polite">
- Import · {importJob.progress?importJob.progress.done+"/"+importJob.progress.total:({staging:"Kopírování",waiting_safe:"Čeká",publishing:"Publikace",recovery_required:"Vyžaduje obnovu",rolling_back:"Obnova"} as Record<string,string>)[importJob.state]||importJob.state}
- </a>}
+{<Target players={headerPlayers} selected={headerSelected} change={target} error={connectionError}/>}
+{(importJob.state||importJob.scan||importJob.dr)&&<div className="active-tasks" aria-live="polite">
+{progressError&&<span>Poslední známý stav</span>}
+{([["jobs","Indexace",importJob.scan],["dr","Měření DR",importJob.dr]] as const).map(([section,name,job])=>job&&
+ <a key={section} href={"/tools?section="+section} onClick={e=>navigate(e,"/tools?section="+section)}>
+ {job.state==="cancelling"?"Zastavuji indexaci":name} · {job.done}{job.total?" / "+job.total:""}</a>)}
+{importJob.state&&<a href={progressPath} title={importJob.progress?.file||importJob.target} onClick={e=>navigate(e,progressPath)} aria-live="polite">
+ Import · {importJob.progress?importJob.progress.done+"/"+importJob.progress.total:({analyzing:"Analýza",staging:"Kopírování",waiting_safe:"Čeká",publishing:"Publikace",recovery_required:"Vyžaduje obnovu",rolling_back:"Obnova"} as Record<string,string>)[importJob.state]||importJob.state}
+ </a>}</div>}
 </header>
   <main className={view!=="player"?"studio-main":"playback-main"}>{connectionError&&<div role="alert" className="alert">Core je nedostupný. {connectionError}
 </div>}{notice&&(!noticePlayer||noticePlayer===selected?.id)&&<div role="alert" className="alert">
@@ -107,8 +128,8 @@ function App(){
 </span>
 <button aria-label="Zavřít" onClick={()=>setNotice("")}><Icon name="close"/></button>
 </div>}
-  {view!=="player"&&<React.Suspense fallback="Načítám…"><Studio key={view} find={library?find:0} found={()=>requestFind(0)} area={view} visible library={library} selected={selected} run={run} busy={busy} players={players}
-    navigate={move} openPlayer={p=>target(p,true)} editor={studio?editor:undefined} onEdit={(track,kind,row,review)=>{edit({track,kind,row,review});move("/studio");}} onClose={()=>edit(undefined)}/></React.Suspense>}
+  {view!=="player"&&<React.Suspense fallback="Načítám…"><Studio key={view+visit} find={library?find:0} found={()=>requestFind(0)} area={view} visible library={library} selected={selected} run={run} busy={busy} players={players}
+    navigate={move} openPlayer={p=>target(p,true)} editor={studio?editor??(!history.state?.place&&new URLSearchParams(location.search).get("track")?{kind:"track",track:new URLSearchParams(location.search).get("track")!}:undefined):undefined} onEdit={(track,kind,row,review)=>{edit({track,kind,row,review});move("/studio");}} onClose={()=>edit(undefined)}/></React.Suspense>}
   {view==="player"&&(selected?<Playback studio={(track,kind)=>void run("studio.detail",async()=>{
     if(kind==="track")edit({track,kind});
     else{
@@ -120,7 +141,7 @@ function App(){
       edit({track,kind,row});
     }
     move("/studio");
-  })} key={selected.id} player={selected} players={players} onStatus={onStatus} run={run} busy={busy} onTransferred={(target,warning)=>{setSlug(target.slug);history.replaceState(null,"",location.pathname+"?player="+encodeURIComponent(target.slug));if(warning){setNoticePlayer(target.id);setNotice(warning);}}}/>:<section className="empty">
+  })} key={selected.id} player={selected} players={players} onStatus={onStatus} run={run} busy={busy} onTransferred={(target,warning)=>{setSlug(target.slug);history.replaceState(history.state,"",location.pathname+"?player="+encodeURIComponent(target.slug));if(warning){setNoticePlayer(target.id);setNotice(warning);}}}/>:!playersAt?<p role="status">Načítám přehrávače…</p>:<section className="empty">
 <h1>Žádný přehrávač</h1>
 <p>Nejprve připojte Player Agent pomocí párovacího kódu v části Systém → Zařízení.</p>
 <a className="primary" href="/system" onClick={e=>navigate(e,"/system")}>Otevřít Systém</a>

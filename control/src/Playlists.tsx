@@ -1,3 +1,5 @@
+import {updateRoute} from "./context";
+import {tracks} from "./format";
 import {confirmAction} from "./confirm";
 import {useEffect,useRef,useState,type ReactNode} from "react";
 import {api,clock} from "./api";
@@ -6,25 +8,38 @@ import type {Action} from "./ui";
 
 export type List={id:string;name:string;n:number;revision:number;description:string;custom_cover?:number;covers?:string};
 type Item={id:string;item_id:string;artist:string;album:string;name:string;duration:number;since?:number};
-type Props={lists:List[];run:Action;busy:boolean;refresh:()=>void;error:string;queue:(list:List)=>ReactNode;favorites:(status:string)=>void};
+type Props={loaded:boolean;lists:List[];run:Action;busy:boolean;refresh:()=>void;error:string;queue:(list:List)=>ReactNode;favorites:(status:string)=>void};
 const base="/studio/playlists";
 const fold=(s:string)=>s.toLocaleLowerCase().normalize("NFD").replace(/\p{M}/gu,"");
-let last="";
+let last=sessionStorage.getItem("resoneth.playlist")||"";
 export function selectPlaylist(id:string){last=id;}
-export function Playlists({lists,run,busy,refresh,error,queue,favorites}:Props){
-  const [id,select]=useState(last),[q,search]=useState("");
+export function Playlists({loaded,lists,run,busy,refresh,error,queue,favorites}:Props){
+  const [id,select]=useState(()=>new URLSearchParams(location.search).get("playlist")||last),[q,search]=useState("");
   const list=lists.find(l=>l.id===id)||(!id?lists[0]:undefined);
+  const [pending,saving]=useState("");
+  useEffect(()=>{
+    if(loaded&&!pending&&!error&&id&&!list){select("");last="";sessionStorage.removeItem("resoneth.playlist");updateRoute("playlist","",{playlist:""});}
+    if(pending&&list?.id===pending){saving("");form(undefined);}
+    if(pending&&error){saving("");form(undefined);}
+  },[pending,list,error,loaded,id]);
   const [edit,form]=useState<{action:string;name:string;description:string;cover?:string;source?:List}>();
   const dialog=useRef<HTMLDialogElement>(null);
   const [failure,warn]=useState("");
   useEffect(()=>{if(edit&&!dialog.current?.open)dialog.current?.showModal();},[!!edit]);
-  useEffect(()=>{if(list)last=list.id;},[list?.id]);
-  const write=(action:string,data:object,source?:List)=>run("playlist."+action,async()=>{
+  useEffect(()=>{if(list){last=list.id;updateRoute("playlist",last,{playlist:last});sessionStorage.setItem("resoneth.playlist",last);}},[list?.id]);
+  const write=(action:string,data:object,source?:List,committed?:()=>void)=>run("playlist."+action,async()=>{
     warn("");
     try{
       const result=await api<{id:string}>(source?base+"/"+source.id+(action==="delete"?"":"/batch"):base,source?"PUT":"POST",
         source?{...data,revision:source.revision,action}:data);
-      form(undefined);select(action==="delete"?"":result.id);refresh();
+      if(action==="create"||action==="copy"){
+        saving(result.id);select(result.id);search("");selectPlaylist(result.id);
+        sessionStorage.setItem("resoneth.playlist",result.id);
+      }else{
+        form(undefined);select(action==="delete"?"":result.id);
+        if(action==="delete")sessionStorage.removeItem("resoneth.playlist");
+      }
+      committed?.();refresh();
     }catch(e){warn(String(e));}
   });
   const start=(action:string,source?:List)=>{
@@ -36,9 +51,9 @@ export function Playlists({lists,run,busy,refresh,error,queue,favorites}:Props){
       <input type="search" placeholder="Hledat playlist" aria-label="Hledat playlist" value={q} onChange={e=>search(e.target.value)}/>
       <button onClick={()=>favorites("liked")}><Icon name="like"/> Oblíbené</button>
       <button onClick={()=>favorites("disliked")}><Icon name="dislike"/> Nelíbí se</button>
-      {lists.filter(l=>fold(l.name).includes(fold(q))).map(l=><button key={l.id} aria-current={list?.id===l.id?"page":undefined} onClick={()=>{warn("");select(l.id);}}>
+      {lists.filter(l=>fold(l.name).includes(fold(q))).map(l=><button key={l.id} aria-current={list?.id===l.id?"page":undefined} disabled={busy||!!pending} onClick={()=>{warn("");select(l.id);}}>
         <span className="list-cover">{l.custom_cover?<img src={"/api/v1"+base+"/"+l.id+"/cover?v="+l.revision} alt=""/>:l.covers?l.covers.split(",").map((t,i)=><img key={i} loading="lazy" src={"/api/v1/tracks/"+t+"/artwork"} alt="" onError={e=>e.currentTarget.hidden=true}/>):<Icon name="rows"/>}</span>
-        <span><span>{l.name}</span><small>{l.n} skladeb</small></span></button>)}
+        <span><span>{l.name}</span><small>{tracks(l.n)}</small></span></button>)}
     </aside>
     <div className="s-content">
       {(error||failure)&&!edit&&<p role="alert">{error||failure}</p>}
@@ -49,11 +64,11 @@ export function Playlists({lists,run,busy,refresh,error,queue,favorites}:Props){
           <button disabled={busy} onClick={()=>start("copy",list)}>Duplikovat</button>
           <button disabled={busy} onClick={async()=>{if(await confirmAction("Smazat playlist „"+list.name+"“?"))void write("delete",{},list);}}>Smazat</button>
         </div>
-        <Contents key={list.id+":"+list.revision} list={list} busy={busy} save={(action,ids)=>write(action,{ids},list)}/>
+        <Contents key={list.id+":"+list.revision} list={list} busy={busy} save={(action,ids,committed)=>write(action,{ids},list,committed)}/>
       </>:<p>Vytvořte nebo vyberte playlist.</p>}
     </div>
-    {edit&&<dialog ref={dialog} className="entity-dialog" aria-label="Playlist" onCancel={e=>{if(busy)e.preventDefault();else form(undefined);}}>
-      <form className="list-form" onSubmit={e=>{e.preventDefault();void write(edit.action,{name:edit.name,description:edit.description,cover:edit.cover},edit.source);}}>
+    {edit&&<dialog ref={dialog} className="entity-dialog" aria-label="Playlist" onCancel={e=>{if(busy||pending)e.preventDefault();else form(undefined);}}>
+      <form className="list-form" onSubmit={e=>{e.preventDefault();if(!pending)void write(edit.action,{name:edit.name,description:edit.description,cover:edit.cover},edit.source);}}>
         <h2>{edit.action==="copy"?"Kopie playlistu":edit.source?"Upravit playlist":"Nový playlist"}</h2>
         <label>Název<input required autoFocus maxLength={100} value={edit.name} onChange={e=>form({...edit,name:e.target.value})}/></label>
         <label>Popis<input maxLength={500} value={edit.description} onChange={e=>form({...edit,description:e.target.value})}/></label>
@@ -68,12 +83,12 @@ export function Playlists({lists,run,busy,refresh,error,queue,favorites}:Props){
           <img alt="Náhled obalu" style={{width:96,height:96,objectFit:"cover"}} src={edit.cover?"data:image/jpeg;base64,"+edit.cover:"/api/v1"+base+"/"+edit.source?.id+"/cover"}/>
           <button type="button" onClick={()=>form({...edit,cover:""})}>Použít mozaiku</button></>}
         {failure&&<p role="alert">{failure}</p>}
-        <div className="s-tools"><button disabled={busy||!edit.name.trim()}>Uložit</button><button type="button" disabled={busy} onClick={()=>form(undefined)}>Zrušit</button></div>
+        <div className="s-tools"><button disabled={busy||!!pending||!edit.name.trim()}>{pending||busy?"Ukládám playlist…":"Uložit"}</button><button type="button" disabled={busy||!!pending} onClick={()=>form(undefined)}>Zrušit</button></div>
       </form></dialog>}
   </div>;
 }
 
-function Contents({list,busy,save}:{list:List;busy:boolean;save:(action:string,ids:string[])=>void}){
+function Contents({list,busy,save}:{list:List;busy:boolean;save:(action:string,ids:string[],committed?:()=>void)=>void}){
   const [rows,set]=useState<Item[]>([]),[error,warn]=useState(""),[retry,reload]=useState(0);
   const [picked,pick]=useState<string[]>([]),[sorted,sort]=useState(false),[changed,dirty]=useState(false);
   const [limit,more]=useState(100);
@@ -91,6 +106,18 @@ function Contents({list,busy,save}:{list:List;busy:boolean;save:(action:string,i
     set([]);warn("");void read().catch(e=>{if(live)warn(String(e));});
     return ()=>{live=false;};
   },[retry,list.id,list.revision,list.n]);
+  useEffect(()=>{
+    if(!changed)return;
+    const block=(e:Event)=>{
+      if(!window.confirm("Zahodit neuložené pořadí skladeb?")){e.preventDefault();e.stopPropagation();}
+    };
+    const leave=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=true;};
+    const protect=(e:MouseEvent)=>{if((e.target as Element).closest(".top a,.global-find,.playlist-shell aside button"))block(e);};
+    window.addEventListener("resoneth-leave",block);
+    window.addEventListener("beforeunload",leave);
+    document.addEventListener("click",protect,true);
+    return()=>{window.removeEventListener("resoneth-leave",block);window.removeEventListener("beforeunload",leave);document.removeEventListener("click",protect,true);};
+  },[changed]);
   const locked=busy||rows.length!==list.n;
   function move(id:string,to:number){
     const from=rows.findIndex(r=>r.item_id===id);
@@ -101,7 +128,7 @@ function Contents({list,busy,save}:{list:List;busy:boolean;save:(action:string,i
   return <>
     <div className="s-tools">
       <button disabled={locked||changed} aria-pressed={sorted} onClick={()=>sort(!sorted)}>{sorted?"Původní pořadí":"Dočasně A–Z"}</button>
-      <button disabled={locked||!changed} onClick={()=>save("order",rows.map(r=>r.item_id))}>Uložit pořadí</button>
+      <button disabled={locked||!changed} onClick={()=>save("order",rows.map(r=>r.item_id),()=>dirty(false))}>Uložit pořadí</button>
       {changed&&<button disabled={busy} onClick={()=>{dirty(false);reload(n=>n+1);}}>Vrátit pořadí</button>}
       <button disabled={locked||changed||!picked.length} onClick={()=>save("remove",picked)}>Odebrat výběr ({picked.length})</button>
     </div>

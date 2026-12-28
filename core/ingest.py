@@ -2,6 +2,7 @@
 First write-capable path is additive only. Replacement is fail-closed.
 """
 import json
+from concurrent.futures import Future
 import os
 import shutil
 import sqlite3
@@ -41,6 +42,7 @@ def read_metadata(file,relative):
     # Do not use the incoming folder as the artist/album identity.
     effective={k:tags.get(k) or '' for k in FIELDS_EDIT}
     return dict(effective=effective,original=effective.copy(),
+                credits={k:tags.get('musicbrainz_'+k+'id','') for k in ('artist','albumartist','composer')},
                 technical=dict({k:value.get(k) for k in ('duration','sample_rate','bits','channels','codec','dr','album_dr','embedded')},compilation=tags.get('compilation')))
 
 def number(value):
@@ -121,6 +123,24 @@ class ProfileQuery(Revision):
     confirm:bool=False
     clear:bool=False
 
+def portrait_options(payload):
+    """Anchor a credit to the same file, role and position used by catalog.roles."""
+    options={}
+    for f in payload['files']:
+        if f['role']!='audio' or not f.get('selected'):continue
+        for role in ('artist','albumartist','composer'):
+            if role=='composer' and payload.get('kind')!='soundtrack':continue
+            ids=f.get('credits',{}).get(role,'').split(';')
+            for pos,name in enumerate((f.get('effective',{}).get(role) or '').split(';')):
+                name=name.strip()
+                if not name or name.casefold() in ('various artists','various','va'):continue
+                external=ids[pos].strip().lower() if pos<len(ids) else ''
+                key=('id',external) if external else ('name',name)
+                options.setdefault(key,dict(path=f['path'],role='album_artist' if role=='albumartist' else role,
+                    position=pos,name=name,external=external))
+    return list(options.values())
+
+
 def profile_subject(kind,tags):
     if kind=='artist':return [tags.get('artist','')]
     if kind=='album':return [tags.get('albumartist',''),tags.get('album','')]
@@ -164,7 +184,8 @@ class Discard(Revision):
 class SourceAction(BaseModel):
     model_config=ConfigDict(extra='forbid')
     folder:str=Field(max_length=1600)
-    mode:Literal['standard','force','folder','keep']
+    mode:Literal['standard','force','folder','keep','inspect']
+    recheck:bool=False
     digest:str=Field(default='',max_length=64)
     confirm:bool=False
 
@@ -173,6 +194,7 @@ class Ingest:
         self.store=store;self.root=Path(root);self.requests=Path(requests) if requests else None
         self.results=Path(results) if results else None;self.clock=clock
         self.scan_seconds=SCAN_SECONDS
+        self.planning={}
         self.lock=threading.RLock();self.manager=manager;self.provider_previews={};self.profile_previews={}
 
     @property
@@ -189,7 +211,9 @@ class Ingest:
     def draft(self,id):
         row=self.store.one('SELECT * FROM import_drafts WHERE id=?',(id,))
         if not row:raise HTTPException(404,'Návrh neexistuje.')
-        return decode(row)
+        draft=decode(row)
+        draft['portraits']=portrait_options(draft['payload'])
+        return draft
 
     def check(self,id,rev):
         row=self.draft(id)
@@ -278,9 +302,9 @@ class Ingest:
             json_array_length(payload,'$.files') AS files FROM import_drafts
             WHERE state NOT IN ('completed','cancelled') ORDER BY updated DESC LIMIT 200""")
 
-    def current(self,row):
+    def current(self,row,listing=None):
         for f in row['payload']['files']:
-            source=safe_path(self.root,f['path'],file=True)
+            source=safe_path(self.root,f['path'],file=True,listing=listing)
             if stat_info(source)!={k:f[k] for k in ('size','mtime_ns')}:
                 raise HTTPException(409,'Vstup se změnil. Obnovte detekci.')
 
@@ -292,7 +316,7 @@ class Ingest:
         if not set(body.files)<=set(files):raise HTTPException(422,'Neznámý soubor.')
         for path,fields in body.files.items():
             f=files[path]
-            if not set(fields)<= {'selected','tags','artwork_name','location','portrait'}:raise HTTPException(422,'Neznámá změna.')
+            if not set(fields)<= {'selected','tags','artwork_name','location','portrait','credit'}:raise HTTPException(422,'Neznámá změna.')
             if 'selected' in fields:
                 if type(fields['selected']) is not bool or f['role']=='unknown' and fields['selected']:
                     raise HTTPException(422,'Neplatný výběr.')
@@ -303,6 +327,11 @@ class Ingest:
                         or not isinstance(anchor,str) or anchor and files.get(anchor,{}).get('role')!='audio'):
                     raise HTTPException(422,'Neplatná vazba portrétu.')
                 f['portrait']=anchor
+                if fields.get('credit'):
+                    if fields['credit'] not in row['portraits'] or fields['credit']['path']!=anchor:
+                        raise HTTPException(409,'Vazba portrétu se změnila.')
+                    f['credit']=fields['credit']
+                else:f.pop('credit',None)
             if 'location' in fields:
                 if f['role'] not in ('material','artwork') or Path(path).suffix.lower() in ('.cue','.lrc') or fields['location'] not in ('','root','Artwork'):
                     raise HTTPException(422,'Neplatné umístění přílohy.')
@@ -514,6 +543,11 @@ class Ingest:
                 elif not key.isascii() or not key.isdigit():continue
                 hits.append(dict(external_id=key,**{k:str(hit.get(k) or '')[:300] for k in ('name','year','credit','detail')}))
         if body.year:hits=[h for h in hits if not h['year'] or year(h['year'])==body.year]
+        with self.lock:
+            self.check(id,body.revision)
+            return self.remember_hits(id,body,hits,result)
+
+    def remember_hits(self,id,body,hits,result):
         now=self.clock()
         self.provider_previews={k:v for k,v in self.provider_previews.items() if v[0]>now}
         while len(self.provider_previews)>=32:self.provider_previews.pop(next(iter(self.provider_previews)))
@@ -554,7 +588,11 @@ class Ingest:
                     **{k:ext.clean(r.get(k)) for k in ('composer','lyricist','conductor','orchestra','soloist','producer','isrc')}))
             record.update(count=number(raw.get('count')) or len(positions),url=ext.link(preview[3],body.external_id),
                           tracks=positions,local=ext.compare(row['payload']['files'],positions))
-            hit['comparison']=record
+            with self.lock:
+                self.check(id,body.revision)
+                if self.provider_previews.get(body.token) is not preview:
+                    raise HTTPException(409,'Obnovte externí náhled.')
+                hit['comparison']=record
         return dict(state='ready',retry=0,**hit['comparison'])
 
     def provider_select(self,id,body):
@@ -708,8 +746,9 @@ class Ingest:
     def candidates(self,album,artist,files,links=()):
         rows=self.store.all("""SELECT r.id,r.folder,a.title,a.artist,count(t.id) tracks,
            min(t.bits) bits,max(t.sample_rate) sample_rate,min(t.dr) dr
-           FROM releases r JOIN albums a ON r.album_id=a.id JOIN catalog x ON x.release_id=r.id
-           JOIN tracks t ON t.id=x.track_id GROUP BY r.id""")
+           FROM albums a CROSS JOIN releases r ON r.album_id=a.id JOIN catalog x ON x.release_id=r.id
+           JOIN tracks t ON t.id=x.track_id WHERE title_key(a.title)=title_key(?) GROUP BY r.id""",
+           (album,))
         def key(x):
             return ''.join(ch for ch in unicodedata.normalize('NFD',x.casefold()) if not unicodedata.combining(ch)).strip()
         names=lambda a:{key(a),key(' '.join(reversed(a.split())))}
@@ -727,13 +766,17 @@ class Ingest:
                 else:
                     r['reason']='Shoda ID vydání '+link['provider']
                     result.insert(0,r)
-        for f in files:
-            digest=f.get('analysis',{}).get('payload')
-            if not digest:continue
-            for r in self.store.all("""SELECT r.id,r.folder,a.title,a.artist,t.title track,t.disc,t.track position,t.dr
+        digests=list(dict.fromkeys(f['analysis']['payload'] for f in files if f.get('analysis',{}).get('payload')))
+        for start in range(0,len(digests),400):
+            part=digests[start:start+400]
+            marks=','.join('?'*len(part))
+            matches=self.store.all(f'''SELECT s.digest,r.id,r.folder,a.title,a.artist,t.title track,t.disc,t.track position,t.dr
                 FROM sources s JOIN tracks t ON s.track_id=t.id JOIN catalog x ON x.track_id=t.id
-                JOIN releases r ON x.release_id=r.id JOIN albums a ON r.album_id=a.id WHERE s.digest=?""",(digest,)):
+                JOIN releases r ON x.release_id=r.id JOIN albums a ON r.album_id=a.id WHERE s.digest IN ({marks})''',part)
+            order={v:i for i,v in enumerate(part)}
+            for r in sorted(matches,key=lambda r:order[r['digest']]):
                 if not any(x['id']==r['id'] for x in result):
+                    r.pop('digest')
                     r['reason']='Shodný audio payload';result.append(r)
         for candidate in result[:20]:
             previous=self.store.all("""SELECT t.id,t.title,t.artist,t.disc,t.track,t.duration,t.sample_rate,t.bits,t.channels,t.dr,t.size,
@@ -768,9 +811,32 @@ class Ingest:
         return result[:20]
 
     def preview(self,id,body):
+        # Concurrent retries share the same in-flight work. A different choice
+        # supersedes it, even when both requests refer to the same draft revision.
+        key=body.model_dump_json()
+        with self.lock:
+            self.check(id,body.revision)
+            active=self.planning.get(id)
+            owner=not active or active[0]!=key
+            if owner:
+                active=(key,Future())
+                self.planning[id]=active
+        if not owner:return active[1].result()
+        try:
+            result=self.build_preview(id,body,active)
+            active[1].set_result(result)
+            return result
+        except Exception as exc:
+            active[1].set_exception(exc)
+            raise
+        finally:
+            with self.lock:
+                if self.planning.get(id) is active:del self.planning[id]
+
+    def build_preview(self,id,body,active):
         row=self.check(id,body.revision)
         if row['state']!='draft':raise HTTPException(409,'Návrh není připraven.')
-        self.current(row)
+        self.current(row,listing={})
         data=row['payload'];files=[f for f in data['files'] if f['selected']];audio=[f for f in files if f['role']=='audio']
         blockers=[];warnings=[];planned=[];target='';candidates=[]
         revision=self.store.one("SELECT revision FROM overview_sections WHERE name='catalog'")['revision']
@@ -885,6 +951,8 @@ class Ingest:
                     if canon(dest) in ('cover.jpg','cover.png','cover.jpeg') and cover is not f:
                         blockers.append('Název hlavního obalu je vyhrazen.')
                     if f.get('portrait'):
+                        if f.get('credit') and f['credit'] not in row['portraits']:
+                            blockers.append('Znovu vyberte interpreta pro portrét '+name)
                         if f['portrait'] not in {x['path'] for x in audio} or f['size']>4*1024*1024:
                             blockers.append('Portrét vyžaduje vybranou skladbu a JPEG do 4 MiB.')
                         else:
@@ -896,7 +964,7 @@ class Ingest:
                     selected=f.get('analysis',{})
                     if not selected.get('sha256'):blockers.append('Doprovodný soubor nebyl ověřen: '+name)
                     planned.append(dict(source=f['path'],dest=dest,size=f['size'],mtime_ns=f['mtime_ns'],
-                        sha256=selected.get('sha256',''),changes={},role=f['role'],portrait=f.get('portrait'),rewrite_cue=ext=='.cue'))
+                        sha256=selected.get('sha256',''),changes={},role=f['role'],portrait=f.get('portrait'),credit=f.get('credit'),rewrite_cue=ext=='.cue'))
                 if data.get('cover')=='external' and data['kind']!='singles':
                     material=data.get('external_cover')
                     valid=material and any(x['provider']=='MusicBrainz' and x['external_id']==material.get('mbid') for x in data.get('links',[]))
@@ -971,7 +1039,14 @@ class Ingest:
                     and len(reported['tracks'])==len(audio) and reported['album']!=summary['value']):
                     plan['warnings'].append(f"DR report {reported['album']}, odhad výběru {summary['value']}. Ověřte shodu vydání.")
         digest=signature(plan)
-        self.store.execute('INSERT OR REPLACE INTO import_plans VALUES(?,?,?,?)',(id,body.revision,digest,json.dumps(plan,ensure_ascii=False)))
+        encoded=json.dumps(plan,ensure_ascii=False)
+        with self.lock,self.store.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            if self.planning.get(id) is not active or not c.execute(
+                '''SELECT 1 FROM import_drafts d,overview_sections s WHERE d.id=? AND d.state='draft'
+                   AND d.revision=? AND s.name='catalog' AND s.revision=?''',(id,body.revision,revision)).fetchone():
+                raise HTTPException(409,'Návrh nebo katalog se změnil. Obnovte náhled.')
+            c.execute('INSERT OR REPLACE INTO import_plans VALUES(?,?,?,?)',(id,body.revision,digest,encoded))
         return dict(plan,hash=digest,revision=body.revision)
 
     def confirm(self,id,body):
@@ -1049,7 +1124,7 @@ class Ingest:
         tree=enumerate_files(self.root,plan['target'])
         if {f['path'] for f in tree}!={plan['target']+'/'+r['dest'] for r in plan['files']}:raise ValueError('Unexpected published files')
         started=time.monotonic()
-        entries=[];portraits={}
+        entries=[];portraits=[]
         cover=next((plan['target']+'/'+r['dest'] for r in plan['files'] if r['dest'] in ('cover.jpg','cover.png')),None)
         for row in plan['files']:
             rel=plan['target']+'/'+row['dest'];file=safe_path(self.root,rel,file=True)
@@ -1060,7 +1135,7 @@ class Ingest:
                 with file.open('rb') as picture:raw=picture.read(4194305)
                 if len(raw)>4194304 or not raw.startswith(b'\xff\xd8\xff') or hashlib.sha256(raw).hexdigest()!=row['sha256']:
                     raise ValueError('Portrait changed')
-                portraits[row['portrait']]=raw
+                portraits.append((row['portrait'],row.get('credit'),raw))
             if row['role']!='audio':continue
             if any(evidence['analysis'].get(k)!=row['analysis'].get(k) for k in ('integrity','pcm_sha256','payload','rate','channels','bits','samples','md5')):
                 raise ValueError('Audio receipt mismatch')
@@ -1105,11 +1180,17 @@ class Ingest:
                               (release,link['provider'],link['external_id'],self.clock()))
             draft=json.loads(c.execute('SELECT payload FROM import_drafts WHERE id=?',(job['draft_id'],)).fetchone()[0])
             result=dict(result,skipped_profiles=publish_profiles(c,entries,draft.get('profiles',[])))
-            for entry in entries:
-                raw=portraits.get(entry['import_source'])
-                if raw:
+            for anchor,credit,raw in portraits:
+                entry=next((x for x in entries if x['import_source']==anchor),None)
+                if entry:
                     from .discovery import image_key
-                    person=c.execute('SELECT artist_id FROM identities WHERE track_id=?',(entry['id'],)).fetchone()[0]
+                    if credit:
+                        match=c.execute('''SELECT r.person FROM roles r JOIN aliases a ON a.person=r.person
+                            WHERE r.track_id=? AND r.role=? AND r.position=? AND a.name=?''',
+                            (entry['id'],credit['role'],credit['position'],credit['name'])).fetchone()
+                        person=match[0] if match else None
+                    else:
+                        person=c.execute('SELECT artist_id FROM identities WHERE track_id=?',(entry['id'],)).fetchone()[0]
                     if person and not c.execute('SELECT 1 FROM settings WHERE key IN (?,?)',('selected-media:'+person,image_key('artist',person))).fetchone():
                         c.execute('INSERT INTO settings VALUES(?,?)',(image_key('artist',person),raw))
                         c.execute('INSERT OR IGNORE INTO settings VALUES(?,?)',(f'provenance:artist:{person}:und:photo',json.dumps(dict(source='manual',origin='local',updated=self.clock()))))
@@ -1235,6 +1316,11 @@ class Ingest:
         if not item or folder not in item['folders'] or item.get('request'):
             raise HTTPException(409,'Rozhodnutí už není aktuální.')
         originals=item['folders'][folder]
+        if body.mode=='inspect':
+            if body.confirm:raise HTTPException(422,'Kontrola nic neodstraňuje.')
+            current=source_snapshot(self.root,folder)
+            return dict(extra=sorted(current['files'].keys()-originals.keys()),
+                        missing=sorted(originals.keys()-current['files'].keys()))
         if body.mode=='keep':
             if not body.confirm:raise HTTPException(409,'Potvrďte ponechání.')
             try:
@@ -1244,7 +1330,10 @@ class Ingest:
             self.close_source(item,folder)
             return dict(closed=True)
         if not self.online():raise HTTPException(409,'Worker není dostupný.')
-        if body.mode=='folder':
+        legacy=folder not in item.get('identities',{})
+        if legacy and not body.recheck:
+            raise HTTPException(409,'Nejprve znovu ověřte přesnou vstupní složku.')
+        if body.mode=='folder' or legacy:
             for draft in self.store.all("SELECT payload FROM import_drafts WHERE state NOT IN ('completed','cancelled')"):
                 if any(f['path'].startswith(folder+'/') for f in json.loads(draft['payload'])['files']):
                     raise HTTPException(409,'Složku používá jiný návrh.')
@@ -1255,9 +1344,24 @@ class Ingest:
                 if original['role']=='audio' and not self.store.one('SELECT 1 FROM tracks WHERE path=?',(item['target']+'/'+original['dest'],)):
                     raise HTTPException(409,'Cílová skladba není v katalogu.')
         snapshot=source_snapshot(self.root,folder,None if body.mode=='folder' else originals)
-        if item['identities'].get(folder)!=snapshot['dirs'][folder]:
-            raise HTTPException(409,'Složka byla nahrazena nebo chybí doklad její identity.')
         plan=dict(mode=body.mode,job=id,hash=item['plan_hash'],target=item['target'],originals=originals,snapshot=snapshot)
+        if legacy:
+            from .ingest_shared import legacy_evidence,uuid_text
+            try:
+                journal=read_json(self.results/(uuid_text(id)+'.journal.json'))
+                audio=[x for x in originals.values() if x['role']=='audio']
+                if not audio or not all(self.store.one('''SELECT 1 FROM tracks t JOIN catalog c ON t.id=c.track_id
+                    WHERE t.path=? AND c.release_id=? AND t.id NOT IN (SELECT track_id FROM unavailable)''',
+                    (item['target']+'/'+x['dest'],item['release_id'])) for x in audio):
+                    raise ValueError('Missing catalog proof')
+                proof=legacy_evidence(self.root,journal,id,item['epoch'],item['plan_hash'],item['target'],originals,folder)
+                if snapshot!=source_snapshot(self.root,folder,None if body.mode=='folder' else originals):
+                    raise ValueError('Changed snapshot')
+                plan['recheck']=proof
+            except (OSError,ValueError,TypeError,KeyError):
+                raise HTTPException(409,'Nepodařilo se doložit původ souborů a jejich vazbu na vydání. Originály zůstávají na místě.') from None
+        elif item['identities'][folder]!=snapshot['dirs'][folder]:
+            raise HTTPException(409,'Složka byla nahrazena.')
         digest=signature(plan)
         if not body.confirm:return dict(digest=digest,files=list(snapshot['files']),directories=len(snapshot['dirs'])-1)
         if body.digest!=digest:raise HTTPException(409,'Obsah se změnil. Zopakujte kontrolu.')
@@ -1273,7 +1377,9 @@ class Ingest:
             item=next((x for x in self.pending_sources() if x['id']==id),None)
             if not item:return dict(id=id,state='closed')
             return dict({k:item[k] for k in ('id','track','state','revision','target','release_id','elapsed','total','excluded','stage_seconds','timings')},
-                        folders=list(item['folders']),skipped_profiles=item.get('skipped_profiles',[]),legacy=not bool(item.get('identities')),cleanup=item.get('cleanup',dict(state='retained')))
+                        folders=list(item['folders']),originals={k:list(v) for k,v in item['folders'].items()},
+                        missing_identity=[f for f in item['folders'] if f not in item.get('identities',{})],
+                        skipped_profiles=item.get('skipped_profiles',[]),legacy=not bool(item.get('identities')),cleanup=item.get('cleanup',dict(state='retained')))
         events=self.store.all('SELECT phase,at FROM import_events WHERE job_id=? ORDER BY seq',(id,))
         saved=self.store.one('SELECT payload FROM import_plans WHERE draft_id=? AND revision=?',(job['draft_id'],job['revision']))
         if not saved:return dict(job,events=events)
@@ -1523,6 +1629,8 @@ def router(ingest):
     api=APIRouter(prefix='/api/v1/import')
     def guarded(fn,*args):
         try:
+            if fn in (ingest.preview,ingest.provider_search,ingest.provider_detail,ingest.lyrics):
+                return fn(*args)
             with ingest.lock:return fn(*args)
         except (OSError,ValueError):raise HTTPException(409,'Vstup, cíl nebo Worker nelze bezpečně ověřit.') from None
     @api.get('/dr')
@@ -1542,6 +1650,10 @@ def router(ingest):
     def artists(q:str=''):
         query='%'+q[:200]+'%'
         return [r['artist'] for r in ingest.store.all('SELECT DISTINCT artist FROM albums WHERE sort_text(artist) LIKE sort_text(?) ORDER BY sort_text(artist) LIMIT 30',(query,))]
+    @api.get('/workspace')
+    def workspace():
+        return dict(sources=sources(),drafts=drafts(),jobs=jobs(),worker=ingest.diagnostics())
+
     @api.get('/status')
     def status():return ingest.diagnostics()
     @api.get('/drafts')
@@ -1595,10 +1707,31 @@ def router(ingest):
     def genres():return ingest.store.all("SELECT DISTINCT main,sub FROM genre_map WHERE assigned=1 ORDER BY main,sub LIMIT 2000")
     @api.get('/progress')
     def progress():
-        job=ingest.store.one("SELECT id,state FROM import_jobs WHERE state NOT IN ('completed','cancelled','rolled_back','failed')")
-        if not job:return {}
-        detail=ingest.job_detail(job['id'])
-        return dict(state=job['state'],progress=detail.get('progress'),target=detail.get('target'))
+        # One snapshot for global indicators. Never transfer draft, DR or IPC payloads.
+        result={}
+        rows=ingest.store.all("""SELECT 'scan' kind,id,state,scanned done,total,NULL file FROM jobs
+            WHERE state IN ('running','cancelling')
+            UNION ALL SELECT 'dr',NULL,'running',json_extract(value,'$.index'),json_extract(value,'$.total'),NULL
+            FROM settings WHERE key=? AND json_extract(value,'$.state')='running'
+            UNION ALL SELECT 'job',id,state,NULL,NULL,NULL FROM import_jobs
+            WHERE state NOT IN ('completed','cancelled','rolled_back','failed')
+            UNION ALL SELECT 'draft',id,state,json_array_length(payload,'$.pending_audio'),
+            json_extract(payload,'$.analysis_total'),json_extract(payload,'$.analysis_request.files[#-1].source')
+            FROM import_drafts WHERE state='analyzing'""",(dr_catalog.KEY,))
+        for row in rows:
+            kind=row['kind']
+            if kind in ('scan','dr'):
+                result[kind]=dict(done=row['done'],total=row['total'],state=row['state'])
+            elif 'state' not in result:
+                if kind=='job':
+                    detail=ingest.job_detail(row['id'])
+                    result.update(state=row['state'],job=row['id'],progress=detail.get('progress'),target=detail.get('target'))
+                else:
+                    total=row['total'] or 0
+                    result.update(state='analyzing',draft=row['id'],progress=dict(
+                        done=max(0,total-(row['done'] or 0)-1),total=total,file=row['file']) if total else None)
+        return result
+
     @api.post('/drafts/{id}/cancel')
     def cancel(id:str,body:Revision):return guarded(ingest.cancel,id,body)
     @api.get('/jobs')

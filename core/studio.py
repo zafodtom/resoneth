@@ -104,8 +104,10 @@ def studio_router(store):
                     WHERE c.track_id=? AND r.album_id=? AND NOT EXISTS
                     (SELECT 1 FROM unavailable WHERE track_id=c.track_id)""",(item['cover'],item['id'])):
                 return item
-        row=store.one("""WITH chosen AS (SELECT r.album_id FROM catalog c JOIN releases r ON r.id=c.release_id
-            WHERE c.track_id NOT IN (SELECT track_id FROM unavailable) GROUP BY r.album_id ORDER BY r.album_id=?,random() LIMIT 1)
+        row=store.one("""WITH chosen AS (SELECT id album_id FROM albums
+            WHERE EXISTS(SELECT 1 FROM releases r JOIN catalog c ON c.release_id=r.id
+                WHERE r.album_id=albums.id AND c.track_id NOT IN (SELECT track_id FROM unavailable))
+            ORDER BY id=?,random() LIMIT 1)
             SELECT a.id,a.title name,a.artist,coalesce(min(r.id) FILTER (WHERE r.id=(SELECT release_id FROM choices WHERE album_id=a.id)),min(r.id)) default_release,
             coalesce(min(t.id) FILTER (WHERE t.artwork IS NOT NULL),min(t.id)) cover
             FROM chosen JOIN albums a ON a.id=chosen.album_id JOIN releases r ON r.album_id=a.id
@@ -281,7 +283,7 @@ def studio_router(store):
                          min(t.id) FILTER (WHERE u.since IS NULL),min(t.id)) cover,
                 coalesce(min(r.id) FILTER (WHERE u.since IS NULL AND r.id=(SELECT release_id FROM choices WHERE album_id=a.id)),min(r.id) FILTER (WHERE u.since IS NULL),min(r.id)) default_release,count(*) n,
                 sum(t.duration) duration,count(DISTINCT r.id) editions,max(c.compilation) compilation,
-                max(c.soundtrack) soundtrack,count(DISTINCT t.disc) discs{extra}"""+base+' GROUP BY '+group
+                max(c.soundtrack) soundtrack,count(DISTINCT nullif(t.disc,0)) discs,max(t.disc=0) unknown_disc{extra}"""+base+' GROUP BY '+group
         else:
             extra = ''
             if view=='history':
@@ -289,7 +291,7 @@ def studio_router(store):
                 base = ' FROM '+source+' JOIN history h ON h.track_id=t.id JOIN devices d ON d.id=h.device_id'+where
             sql = """SELECT t.id,t.title name,t.artist,t.album,t.album_artist,t.disc,t.track,t.duration,
                 t.codec,t.bits,t.sample_rate,t.dr,t.album_dr,t.genre,coalesce(p.value,0) preference,
-                c.issues,u.since,c.release_id,a.id album_id,"""+DISPLAY_DR_SQL+" dr_sort"+extra+base
+                c.issues,u.since,c.release_id,a.id album_id,"""+(DISPLAY_DR_SQL if sort=="dr" else "NULL")+" dr_sort"+extra+base
         if letter:
             sql = 'SELECT * FROM ('+sql+') WHERE initial(name)=?'
             args.append(letter)
@@ -307,9 +309,33 @@ def studio_router(store):
         tie = 'event_id' if view=='history' else 'id'
         with store.connect() as c:
             c.execute('BEGIN')
-            total = c.execute('SELECT count(*) FROM ('+sql+')',args).fetchone()[0]
-            rows = c.execute('SELECT * FROM ('+sql+') ORDER BY '+by+','+tie+' LIMIT ? OFFSET ?',(*args,limit,offset))
+            # Count grouped results once. For flat pages avoid materializing the
+            # entire catalogue (and computing DR for rows outside the page).
+            grouped=view in ('artists','albums','releases')
+            projection='*,count(*) OVER () AS page_total' if grouped else '*'
+            if view=='tracks' and sort in ('name','artist','duration') and not letter and (not conditions or conditions==['t.codec=?']):
+                # Limit before fetching album, preference, DR and availability data.
+                rank=by.replace('name','title')
+                page='SELECT t.id FROM tracks t WHERE EXISTS(SELECT 1 FROM catalog WHERE track_id=t.id)'
+                if codec is not None:page+=' AND t.codec=?'
+                page+=' ORDER BY '+rank+',t.id LIMIT ? OFFSET ?'
+                rows=c.execute('WITH page AS MATERIALIZED ('+page+') SELECT * FROM ('+
+                    sql.removesuffix(base)+' FROM '+source+
+                    ' JOIN page ON page.id=t.id) ORDER BY '+by+',id',(*args,limit,offset))
+            else:
+                rows=c.execute('SELECT '+projection+' FROM ('+sql+') ORDER BY '+by+','+tie+' LIMIT ? OFFSET ?',(*args,limit,offset))
             items=[dict(row) for row in rows]
+            if grouped and items:
+                total=items[0]['page_total']
+                for item in items:del item['page_total']
+            elif grouped and offset==0:
+                total=0
+            elif view=='tracks' and not letter and conditions==['t.codec=?']:
+                total=c.execute('SELECT count(*) FROM tracks t JOIN catalog c ON t.id=c.track_id WHERE t.codec=?',args).fetchone()[0]
+            elif view=='tracks' and not letter and not conditions:
+                total=c.execute('SELECT count(*) FROM catalog').fetchone()[0]
+            else:
+                total=c.execute('SELECT count(*) FROM ('+sql+')',args).fetchone()[0]
             if view in ('tracks','history'):
                 apply_catalog_display(c,items)
                 for item in items:item.pop('dr_sort',None)

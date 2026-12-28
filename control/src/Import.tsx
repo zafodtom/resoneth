@@ -1,3 +1,5 @@
+import {readView,saveView} from "./context";
+import {decimal,filesCount,tracks} from "./format";
 import React,{useEffect,useRef,useState} from "react";
 import {api,clock} from "./api";
 import "./import.css";
@@ -12,7 +14,7 @@ function NewProfiles({draft,disabled,save,run}:{draft:Draft;disabled:boolean;sav
  const [results,list]=useState<{id:string;name:string;description:string}[]|null>(null),[qid,choose]=useState(""),[preview,show]=useState<WikiPreview>(),[take,toggle]=useState<string[]>([]);
  const url="/import/drafts/"+draft.id+"/profiles",params={revision:draft.revision,path:source,kind};
  function reset(){list(null);show(undefined);choose("");toggle([]);}
- return <details><summary>Doplnit nové profily při importu · {draft.payload.profiles?.length||0}</summary>
+ return <details><summary>Získat údaje · nové profily při importu · {draft.payload.profiles?.length||0}</summary>
  <p>Potvrzené údaje se zapíší až spolu s albem. Existující profily upravte ve společné encyklopedii.</p>
  {draft.payload.profiles?.map(p=><p key={p.qid+p.subject.join("/")+p.kind}>{p.subject.join(" · ")} · {p.qid} · {Object.keys(p.values).map(k=>articleLabels[k]||k).join(", ")}</p>)}
  <fieldset disabled={disabled}>
@@ -68,9 +70,10 @@ function pictures(files:Item[]){
  return rows;
 }
 
-type Item={portrait?:string;location?:string;artwork_name?:string;recording_id?:string;path:string;role:string;selected:boolean;size:number;effective?:Record<string,string>;original?:Record<string,string>;technical?:Record<string,unknown>;provenance?:Record<string,{source:string;external_id?:string}>;analysis?:Record<string,unknown>&{picture?:Picture;dynamic_range?:{method:string;value:number|null;db:number|null;status:string};report?:{status:string;album?:number;tracks?:number[]}};error?:string};
+type Credit={name:string;external:string;role:string;position:number;path:string};
+type Item={credit?:Credit;portrait?:string;location?:string;artwork_name?:string;recording_id?:string;path:string;role:string;selected:boolean;size:number;effective?:Record<string,string>;original?:Record<string,string>;technical?:Record<string,unknown>;provenance?:Record<string,{source:string;external_id?:string}>;analysis?:Record<string,unknown>&{picture?:Picture;dynamic_range?:{method:string;value:number|null;db:number|null;status:string};report?:{status:string;album?:number;tracks?:number[]}};error?:string};
 type Brief={id:string;source:string;revision:number;state:string;files:number};
-type Draft={id:string;revision:number;state:string;source_key:string;payload:{profiles?:{kind:string;subject:string[];qid:string;values:Record<string,unknown>}[];discard_result?:{source:string;state:string;recovery?:string}[];kind:string;embedded_policy?:string;cover?:string;external_cover?:{mbid:string;credit:{source:string;license:string}};files:Item[];links?:{provider:string;external_id:string}[];analysis_error?:string;analysis_total?:number;pending_audio?:unknown[]}};
+type Draft={portraits:Credit[];id:string;revision:number;state:string;source_key:string;payload:{profiles?:{kind:string;subject:string[];qid:string;values:Record<string,unknown>}[];discard_result?:{source:string;state:string;recovery?:string}[];kind:string;embedded_policy?:string;cover?:string;external_cover?:{mbid:string;credit:{source:string;license:string}};files:Item[];links?:{provider:string;external_id:string}[];analysis_error?:string;analysis_total?:number;pending_audio?:unknown[]}};
 type Plan={dynamic_range?:{value:number|null;tracks:number;measured:number};hash:string;revision:number;target:string;files:{source:string;dest:string;changes:Record<string,string>}[];excluded:string[];blockers:string[];warnings:string[];candidates:{id:string;title:string;artist:string;folder:string;reason:string;advice?:string;comparison?:{old:Record<string,unknown>;new:Record<string,unknown>|null;match:string}[]}[]};
 type Job={id:string;draft_id:string;revision:number;plan_hash:string;state:string;error?:string};
 type ProviderResult={token:string;state:string;retry:number;hits:{external_id:string;name:string;year:string;credit:string;detail:string}[]};
@@ -80,21 +83,30 @@ type TrackChoice={index:number;fields:string[];confirm_id:boolean};
 const names:Record<string,string>={discarding:"Odstraňuje se vstup",discard_failed:"Odstranění vstupu nedokončeno",stabilizing:"Čeká na dokončení kopírování",draft:"Rozpracováno",analyzing:"Analýza",analysis_paused:"Pozastaveno po aktuální skladbě",confirmed:"Potvrzeno",paused:"Pozastaveno",staging:"Pracovní kopie",waiting_safe:"Čeká na indexaci",publishing:"Publikace",recovery_required:"Vyžaduje obnovu",rolling_back:"Vrací se do pracovní složky",completed:"Dokončeno",cancelled:"Zrušeno",failed:"Selhání",rolled_back:"Vráceno"};
 const fields:Record<string,string>={albumartist:"Interpret alba",artist:"Interpret skladby",album:"Album",title:"Název",date:"Rok vydání",originaldate:"Původní rok",tracknumber:"Číslo skladby",tracktotal:"Počet skladeb",discnumber:"Disk",disctotal:"Počet disků",genre:"Žánr",label:"Vydavatelství",catalognumber:"Katalogové číslo",edition:"Vydání",composer:"Skladatel",lyricist:"Autor textu",conductor:"Dirigent",orchestra:"Orchestr",soloist:"Sólista",producer:"Producent",isrc:"ISRC"};
 const state=(s:string)=>names[s]||s;
-const db=(n:unknown)=>typeof n==="number"&&Number.isFinite(n)?n.toFixed(2):"—";
+const db=(n:unknown)=>typeof n==="number"&&Number.isFinite(n)?decimal(n,2):"—";
 const integrity=(v:unknown)=>(({verified:"Ověřeno dekódováním",encoded_only:"Pouze zakódované rámce",not_audio:"Doprovodný soubor",corrupt:"Poškozený soubor"} as Record<string,string>)[String(v)]||String(v||"neověřeno"));
 type Tab="overview"|"metadata"|"tracks"|"editions"|"artwork";
 const tabs:Record<Tab,string>={overview:"Přehled",metadata:"Metadata",tracks:"Skladby",editions:"Externí zdroje",artwork:"Obaly a soubory"};
 const terminal=["completed","cancelled","failed","rolled_back"];
 const albumFields=["albumartist","album","date","originaldate","genre","label","catalognumber","edition"];
-type JobDetail=Job&{skipped_profiles?:string[];legacy?:boolean;track?:string;folders?:string[];timings?:Record<string,number>;cover_credit?:{source:string;license:string}|null;total?:number;target?:string;excluded?:number;elapsed?:number;stage_seconds?:number;release_id?:string;events?:{phase:string;at:number}[];progress?:{done:number;total:number;file:string};cleanup?:{state:string;error?:string;files?:{source:string;state:string;recovery?:string}[]}};
+type JobDetail=Job&{originals?:Record<string,string[]>;missing_identity?:string[];skipped_profiles?:string[];legacy?:boolean;track?:string;folders?:string[];timings?:Record<string,number>;cover_credit?:{source:string;license:string}|null;total?:number;target?:string;excluded?:number;elapsed?:number;stage_seconds?:number;release_id?:string;events?:{phase:string;at:number}[];progress?:{done:number;total:number;file:string};cleanup?:{state:string;error?:string;files?:{source:string;state:string;recovery?:string}[]}};
 type WorkerStatus={configured:boolean;online:boolean;incoming_readable?:boolean;requests_writable?:boolean;results_readable?:boolean;library_readable?:boolean;worker_permissions?:Record<string,boolean>};
-let lastDraft="";
+let lastDraft=readView("import.id","");
 const isYear=(k:string)=>k==="date"||k==="originaldate";
 const display=(k:string,v="")=>isYear(k)?v.slice(0,4):v;
 const ordered=(files:Item[])=>files.filter(f=>f.role==="audio").sort((a,b)=>parseInt(a.effective?.discnumber||"1")-parseInt(b.effective?.discnumber||"1")||parseInt(a.effective?.tracknumber||"0")-parseInt(b.effective?.tracknumber||"0"));
 const draftTabs=new Map<string,Tab>();
 const unsaved=new Map<string,Draft>();
 export function ImportWorkspace({openRelease}:{openRelease?:(id:string)=>void}={}){
+ type Area="drafts"|"sources"|"jobs";
+ const direct=new URLSearchParams(location.search);
+ const requestedDraft=useRef(direct.get("draft"));
+ const [area,selectArea]=useState<Area>(()=>direct.has("job")?"jobs":direct.has("draft")?"drafts":readView<Area>("import.area","drafts"));
+ useEffect(()=>saveView("import.area",area),[area]);
+ type Inventory={extra:string[];missing:string[]};
+ const [inventory,inspected]=useState<{job:string;folder:string;data:Inventory}>();
+ const [ready,loaded]=useState(false),[pollError,failed]=useState(""),[work,label]=useState("");
+ const refreshSeq=useRef(0);
  const [genres,setGenres]=useState<{main:string;sub:string}[]>([]);
  useEffect(()=>{void api<typeof genres>("/import/genres").then(setGenres).catch(()=>setGenres([]));},[]);
  const [marked,mark]=useState<string[]>([]),[query,setQuery]=useState({artist:"",album:"",year:""}),[diffOnly,setDiffOnly]=useState(false);
@@ -102,41 +114,91 @@ export function ImportWorkspace({openRelease}:{openRelease?:(id:string)=>void}={
  const [list,setList]=useState<Brief[]>([]),[jobs,setJobs]=useState<Job[]>([]),[worker,setWorker]=useState<WorkerStatus>({configured:false,online:false});
  const [draft,setDraft]=useState<Draft|null>(null),[dirty,setDirty]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(""),[plan,setPlan]=useState<Plan|null>(null);
  const pictureGroups=React.useMemo(()=>pictures(draft?.payload.files??[]),[draft?.payload.files]);
- const [tab,setTab]=useState<Tab>("overview"),[history,setHistory]=useState(false),[trackFocus,setTrackFocus]=useState(""),[lyrics,setLyrics]=useState<{path:string;source?:string;text?:string;instrumental?:boolean}|null>(null),[job,setJob]=useState<JobDetail|null>(null);
+ const [tab,setTab]=useState<Tab>("overview"),[trackFocus,setTrackFocus]=useState(""),[lyrics,setLyrics]=useState<{path:string;source?:string;text?:string;instrumental?:boolean}|null>(null),[job,setJob]=useState<JobDetail|null>(null);
  const [albumEdit,setAlbumEdit]=useState<{field:string,value:string,paths:Set<string>}|null>(null);
  const [artistQuery,setArtistQuery]=useState(""),[artists,setArtists]=useState<string[]>([]),[overwriteIndividual,setOverwriteIndividual]=useState(false);
  const [release,setRelease]=useState(""),[take,setTake]=useState<string[]>([]);
  const [detail,setDetail]=useState<ExternalDetail|null>(null),[candidate,setCandidate]=useState(""),[choices,setChoices]=useState<Record<string,TrackChoice>>({}),[missingOnly,setMissingOnly]=useState(true),[confirmIdentity,setConfirmIdentity]=useState(false);
  const [mergeId,setMergeId]=useState("");
  const [action,setAction]=useState("add"),[provider,setProvider]=useState("Discogs"),[hits,setHits]=useState<ProviderResult|null>(null),[bulk,setBulk]=useState({field:"albumartist",value:""}),[split,setSplit]=useState<string[]>([]);
- const live=useRef(true);const busyRef=useRef(false);const jobId=useRef("");const selected=useRef<{id:string;revision:number;state:string;dirty:boolean}|null>(null);
+ const live=useRef(true);const busyRef=useRef(false);const jobId=useRef(direct.get("job")||"");const selected=useRef<{id:string;revision:number;state:string;dirty:boolean}|null>(null);
  if(draft&&dirty)unsaved.set(draft.id,draft);
  selected.current=draft?{id:draft.id,revision:draft.revision,state:draft.state,dirty}:null;
  async function refresh(){
-  const [s,l,j,w]=await Promise.all([api<typeof sources>("/import/sources"),api<Brief[]>("/import/drafts"),api<Job[]>("/import/jobs"),api<typeof worker>("/import/status")]);
+  const seq=++refreshSeq.current;
+  const {sources:s,drafts:l,jobs:j,worker:w}=await api<{sources:typeof sources;drafts:Brief[];jobs:Job[];worker:WorkerStatus}>("/import/workspace");
+  if(seq!==refreshSeq.current||!live.current)return;
+  loaded(true);failed("");
   if(!live.current)return;setSources(s);setList(l);setJobs(j);setWorker(w);
-  if(jobId.current){const id=jobId.current;const current=await api<JobDetail>("/import/jobs/"+id);if(live.current&&jobId.current===id){if(current.state==="closed"){jobId.current="";setJob(null);}else setJob(current);}}
+  if(requestedDraft.current){if(l.some(x=>x.id===requestedDraft.current))lastDraft=requestedDraft.current;requestedDraft.current=null;}
+  if(jobId.current&&!j.some(x=>x.id===jobId.current)&&!s.some(x=>x.id===jobId.current)){jobId.current="";setJob(null);}
+  if(jobId.current){const id=jobId.current;const current=await api<JobDetail>("/import/jobs/"+id);if(live.current&&seq===refreshSeq.current&&jobId.current===id){if(current.state==="closed"){jobId.current="";setJob(null);}else setJob(current);}}
   const old=selected.current,next=l.find(x=>x.id===old?.id);
-  if(old&&!next&&!old.dirty&&!busyRef.current&&["confirmed","discarding"].includes(old.state)){setDraft(null);setPlan(null);lastDraft="";}
+  if(old&&!next&&!old.dirty&&!busyRef.current){setDraft(null);setPlan(null);lastDraft="";saveView("import.id","");}
   if(!old&&lastDraft&&l.some(x=>x.id===lastDraft)&&!busyRef.current){
-   const d=await api<Draft>("/import/drafts/"+lastDraft);if(live.current&&!selected.current&&!busyRef.current){const pending=unsaved.get(d.id);setDraft(pending?.revision===d.revision?pending:d);setDirty(pending?.revision===d.revision);setTab(draftTabs.get(d.id)||"overview");}
+   const d=await api<Draft>("/import/drafts/"+lastDraft);if(live.current&&seq===refreshSeq.current&&!selected.current&&!busyRef.current){const pending=unsaved.get(d.id);setDraft(pending?.revision===d.revision?pending:d);setDirty(pending?.revision===d.revision);setTab(draftTabs.get(d.id)||readView<Tab>("import.tab."+d.id,"overview"));}
   }
   if(old&&!old.dirty&&!busyRef.current&&next&&(next.revision!==old.revision||next.state!==old.state)){
-   const d=await api<Draft>("/import/drafts/"+old.id);if(live.current&&!busyRef.current&&selected.current?.id===old.id&&!selected.current?.dirty){setDraft(d);setPlan(null);}
+   const d=await api<Draft>("/import/drafts/"+old.id);if(live.current&&seq===refreshSeq.current&&selected.current?.revision===old.revision&&!busyRef.current&&selected.current?.id===old.id&&!selected.current?.dirty){setDraft(d);setPlan(null);}
   }
  }
- useEffect(()=>{live.current=true;const load=()=>void refresh().catch(e=>{if(live.current)setError(String(e));});load();const timer=setInterval(load,3000);return()=>{live.current=false;clearInterval(timer);};},[]);
- async function run(fn:()=>Promise<void>){if(busyRef.current)return;busyRef.current=true;setBusy(true);setError("");try{await fn();await refresh();}catch(e){setError(e instanceof Error?e.message:String(e));}finally{busyRef.current=false;setBusy(false);}}
+ useEffect(()=>{
+  live.current=true;
+  let timer:number;
+  async function load(){
+   try{if(!document.hidden&&!busyRef.current)await refresh();}
+   catch(e){if(live.current)failed(String(e));}
+   finally{if(live.current)timer=window.setTimeout(load,3000);}
+  }
+  void load();
+  return()=>{live.current=false;refreshSeq.current++;clearTimeout(timer);};
+ },[]);
+ useEffect(()=>{
+  const guard=(e:Event)=>{if(dirty){e.preventDefault();setError("Nejprve uložte rozpracovaný návrh.");}};
+  const leave=(e:BeforeUnloadEvent)=>{if(dirty){e.preventDefault();e.returnValue=true;}};
+  const protect=(e:MouseEvent)=>{if(dirty&&(e.target as Element).closest(".top a,.global-find")){e.preventDefault();e.stopPropagation();if(!busyRef.current&&draft)void run(()=>persist(draft));}};
+  window.addEventListener("beforeunload",leave);window.addEventListener("resoneth-leave",guard);
+  document.addEventListener("click",protect,true);
+  return()=>{window.removeEventListener("beforeunload",leave);window.removeEventListener("resoneth-leave",guard);document.removeEventListener("click",protect,true);};
+ },[dirty,draft]);
+ useEffect(()=>{if(ready&&draft)saveView("import.id",draft.id);},[ready,draft?.id]);
+ async function run(fn:()=>Promise<void>){
+  if(busyRef.current)return;
+  busyRef.current=true;setBusy(true);setError("");
+  const name=document.activeElement?.textContent?.trim();
+  label(dirty?"Ukládám návrh…":name&&name.length<70?name+"…":"Ověřuji stav importu…");
+  try{await fn();if(live.current)await refresh();}
+  catch(e){setError(e instanceof Error?e.message:String(e));}
+  finally{busyRef.current=false;setBusy(false);label("");}
+ }
  async function persist(d:Draft){
-  const files=Object.fromEntries(d.payload.files.filter(f=>f.role!=="unknown").map(f=>[f.path,{selected:f.selected,...(f.role==="audio"?{tags:f.effective||{}}:! /\.(cue|lrc)$/i.test(f.path)?{artwork_name:f.artwork_name||"",...(/\.jpe?g$/i.test(f.path)?{portrait:f.portrait||""}:{}),...(f.role==="video"?{}:{location:f.location||""})}:{})}]));
+  const files=Object.fromEntries(d.payload.files.filter(f=>f.role!=="unknown").map(f=>[f.path,{selected:f.selected,...(f.role==="audio"?{tags:f.effective||{}}:! /\.(cue|lrc)$/i.test(f.path)?{artwork_name:f.artwork_name||"",...(/\.jpe?g$/i.test(f.path)?{portrait:f.portrait||"",credit:f.credit}:{}),...(f.role==="video"?{}:{location:f.location||""})}:{})}]));
   const cover=d.payload.cover;const validCover=!cover||cover==="embedded"||cover==="external"||cover==="embedded_export"||d.payload.files.some(f=>f.path===cover&&f.selected);
   const result=await api<Draft>("/import/drafts/"+d.id,"PATCH",{revision:d.revision,kind:d.payload.kind,embedded:d.payload.embedded_policy||"keep",files,...(cover!==undefined?{cover:validCover?cover:""}:{})});
   unsaved.delete(d.id);setDraft(result);setDirty(false);setPlan(null);setHits(null);setDetail(null);
  }
  useEffect(()=>{if(!draft||!dirty||busy||error)return;const timer=window.setTimeout(()=>void run(()=>persist(draft)),700);return()=>clearTimeout(timer);},[draft,dirty,busy,error]);
- useEffect(()=>{if(!draft||draft.state!=="draft"||dirty||busy||tab!=="overview"||plan)return;
-  let active=true;const timer=window.setTimeout(()=>{api<Plan>("/import/drafts/"+draft.id+"/preview","POST",{revision:draft.revision,action,release_id:release,allow_duplicate:action==="keep_both"}).then(p=>{if(active)setPlan(p);}).catch(()=>{});},400);
-  return()=>{active=false;clearTimeout(timer);};},[draft?.id,draft?.revision,draft?.state,dirty,busy,tab,action,release,plan]);
+ const [previewError,previewFailed]=useState(""),[planning,planBusy]=useState(false);
+ const previewKey=JSON.stringify([draft?.id,draft?.revision,draft?.state,dirty,action,release]);
+ const currentKey=useRef(previewKey);currentKey.current=previewKey;
+ const inFlight=useRef<{key:string;promise:Promise<Plan>}|null>(null);
+ async function preview(){
+  if(!draft||dirty||draft.state!=="draft"||inFlight.current?.key===previewKey)return;
+  previewFailed("");setPlan(null);planBusy(true);
+  const request={key:previewKey,promise:api<Plan>("/import/drafts/"+draft.id+"/preview","POST",
+    {revision:draft.revision,action,release_id:release,allow_duplicate:action==="keep_both"})};
+  inFlight.current=request;
+  const valid=()=>live.current&&inFlight.current===request&&currentKey.current===request.key;
+  try{const p=await request.promise;if(valid()&&p.revision===draft.revision)setPlan(p);}
+  catch(e){if(valid())previewFailed(String(e));}
+  finally{if(valid())planBusy(false);if(inFlight.current===request)inFlight.current=null;}
+ }
+ useEffect(()=>{setPlan(null);previewFailed("");planBusy(false);inFlight.current=null;},[previewKey]);
+ useEffect(()=>{
+  if(!draft||draft.state!=="draft"||dirty||busy||tab!=="overview"||area!=="drafts"||plan||planning||previewError)return;
+  const timer=window.setTimeout(()=>void preview(),400);
+  return()=>clearTimeout(timer);
+ },[previewKey,busy,tab,area,plan,planning,previewError]);
  useEffect(()=>{if(!artistQuery.trim()){setArtists([]);return;}let live=true;const timer=window.setTimeout(()=>api<string[]>("/import/artists?q="+encodeURIComponent(artistQuery)).then(v=>{if(live)setArtists(v);}).catch(()=>{}),250);return()=>{live=false;clearTimeout(timer);};},[artistQuery]);
  async function decide(id:string,folder:string,mode:string){
   const url="/import/sources/"+id;
@@ -144,18 +206,28 @@ export function ImportWorkspace({openRelease}:{openRelease?:(id:string)=>void}={
    if(!window.confirm("Ponechat originály a uzavřít správu složky "+folder+"?"))return;
    await api(url,"POST",{mode,folder,confirm:true});
   }else{
-   const preview=await api<{digest:string;files:string[];directories:number}>(url,"POST",{folder,mode});
+   const recheck=job?.missing_identity?.includes(folder)??false;
+   if(recheck&&window.prompt("Znovu ověřit vazbu na dokončené vydání. Opište přesnou vstupní složku "+folder)!==folder)return;
+   const preview=await api<{digest:string;files:string[];directories:number}>(url,"POST",{folder,mode,recheck});
    const warning=mode==="folder"?"Odstranit CELOU složku včetně neimportovaných souborů a podsložek":mode==="force"?"VYNUCENĚ odstranit i změněné originály na importovaných cestách":"Odstranit pouze shodné ověřené originály";
    if(!window.confirm(warning+"?\n"+folder+" · "+preview.files.length+" souborů\n"+preview.files.slice(0,20).join("\n")+(preview.files.length>20?"\n…":"")))return;
    if(mode!=="standard"&&window.prompt("Pro trvalé odstranění opište cestu "+folder)!==folder)return;
-   await api(url,"POST",{folder,mode,confirm:true,digest:preview.digest});
+   await api(url,"POST",{folder,mode,recheck,confirm:true,digest:preview.digest});
   }
-  await refresh();
  }
- async function showJob(id:string){jobId.current=id;setJob(await api<JobDetail>("/import/jobs/"+id));}
- function chooseTab(t:Tab){setTab(t);if(draft)draftTabs.set(draft.id,t);}
+ async function showJob(id:string){
+  jobId.current=id;setJob(null);inspected(undefined);
+  const detail=await api<JobDetail>("/import/jobs/"+id);
+  if(live.current&&jobId.current===id&&detail.state!=="closed")setJob(detail);
+ }
+ async function inspectFolder(id:string,folder:string){
+  inspected(undefined);
+  const data=await api<Inventory>("/import/sources/"+id,"POST",{mode:"inspect",folder});
+  if(live.current&&jobId.current===id)inspected({job:id,folder,data});
+ }
+ function chooseTab(t:Tab){setTab(t);if(draft){draftTabs.set(draft.id,t);saveView("import.tab."+draft.id,t);}}
 
- async function open(id:string){if(dirty&&draft)await persist(draft);const d=await api<Draft>("/import/drafts/"+id);lastDraft=id;const pending=unsaved.get(id);if(pending&&pending.revision!==d.revision)throw Error("Návrh byl mezitím změněn. Obnovte stránku.");setAlbumEdit(null);setOverwriteIndividual(false);setDraft(pending||d);setDirty(!!pending);setTab(draftTabs.get(id)||"overview");mark([]);setQuery({artist:"",album:"",year:""});setTrackFocus("");setHistory(false);setPlan(null);setHits(null);setDetail(null);setCandidate("");setChoices({});setSplit([]);setRelease("");setTake([]);setAction("add");}
+ async function open(id:string){if(dirty&&draft)await persist(draft);const d=await api<Draft>("/import/drafts/"+id);lastDraft=id;const pending=unsaved.get(id);if(pending&&pending.revision!==d.revision)throw Error("Návrh byl mezitím změněn. Obnovte stránku.");setAlbumEdit(null);setOverwriteIndividual(false);setDraft(pending||d);setDirty(!!pending);setTab(draftTabs.get(id)||"overview");mark([]);setQuery({artist:"",album:"",year:""});setTrackFocus("");selectArea("drafts");setPlan(null);setHits(null);setDetail(null);setCandidate("");setChoices({});setSplit([]);setRelease("");setTake([]);setAction("add");}
  function change(path:string,patch:Partial<Item>){setError("");setDraft(d=>d&&({...d,payload:{...d.payload,files:d.payload.files.map(f=>f.path===path?{...f,...patch}:f)}}));setDirty(true);setPlan(null);}
  function applyBulk(){
   if(!draft||!marked.length)return;
@@ -167,20 +239,41 @@ export function ImportWorkspace({openRelease}:{openRelease?:(id:string)=>void}={
  }
  const editable=draft?.state==="draft"&&!busy;
  const path=draft?"/import/drafts/"+draft.id:"";
+ const audio=draft?.payload.files.filter(f=>f.role==="audio"&&f.selected)??[];
+ const first=audio[0]?.effective;
+ const history=area==="jobs";
+ const switchTo=(next:typeof area)=>{
+  const url=new URL(location.href);url.searchParams.delete("job");url.searchParams.delete("draft");
+  window.history.replaceState(window.history.state,"",url);
+  selectArea(next);jobId.current="";setJob(null);setError("");};
  return <section className="panel studio-panel import-workspace">
- <div className="s-tools"><button disabled={busy} onClick={()=>void run(async()=>{await api("/import/discover","POST",{});})}>Vyhledat nová alba</button><button aria-pressed={history} onClick={()=>setHistory(v=>!v)}>{history?"Aktivní importy":"Chybové úlohy"}</button>
- <small role="status">{worker.online?"Import Worker dostupný":worker.configured?"Čekám na Import Worker":"Import Worker není povolený"}</small></div>
+ <div className="s-tools import-areas">
+ <button aria-pressed={area==="drafts"} onClick={()=>switchTo("drafts")}>Aktivní importy</button>
+ <button aria-pressed={area==="sources"} onClick={()=>switchTo("sources")}>Originály po importu ({sources.length})</button>
+ <button aria-pressed={history} onClick={()=>switchTo("jobs")}>Chybové úlohy</button>
+ </div>
+ {busy&&<p role="status" className="action-progress">{work}</p>}
+ {pollError&&<p role="alert">Stav importu může být zastaralý. {pollError}</p>}
+ <div className="s-tools"><button disabled={busy} onClick={()=>void run(async()=>{await api("/import/discover","POST",{});})}>Vyhledat nová alba</button>
+ <small role="status">{!ready?"Zjišťuji dostupnost Workeru…":worker.online?"Import Worker dostupný":worker.configured?"Čekám na Import Worker":"Import Worker není povolený"}</small></div>
  {error&&<p role="alert">{error}</p>}
  <details><summary>Diagnostika importu</summary><dl className="import-diagnostics">{Object.entries({"Core: hudba RO":worker.library_readable,"Core: vstupy":worker.incoming_readable,"Core: requests RW":worker.requests_writable,"Core: results RO":worker.results_readable,"Worker: hudba RW":worker.worker_permissions?.library_writable,"Worker: vstupy RW":worker.worker_permissions?.incoming_writable,"Worker: requests RO":worker.worker_permissions?.requests_readable,"Worker: results RW":worker.worker_permissions?.results_writable}).map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v===undefined?"Neověřeno":v?"Dostupné":"Nedostupné"}</dd></div>)}</dl></details>
  <datalist id="import-genres">{genres.map(g=><option key={g.main+"/"+g.sub} value={g.sub||g.main}>{g.main}</option>)}</datalist>
- <div className="import-drafts">{list.filter(d=>history?terminal.includes(d.state):!terminal.includes(d.state)).map(d=><button key={d.id} aria-pressed={draft?.id===d.id} onClick={()=>{if(!terminal.includes(d.state))void run(()=>open(d.id));}} disabled={busy||terminal.includes(d.state)}>{d.source} · {d.files} · {state(d.state)}</button>)}</div>
- {!list.length&&<p className="muted">Vložte nové album do _nove. Návrh se připraví po stabilizaci souborů.</p>}
- {!history&&draft&&!terminal.includes(draft.state)&&<><h2>{draft.source_key}</h2><p>{state(draft.state)} · revize {draft.revision}{draft.payload.analysis_total?<> · skladba {draft.payload.analysis_total-(draft.payload.pending_audio?.length||0)} / {draft.payload.analysis_total}</>:null}</p>
+ {area==="drafts"&&<>
+ <div className="import-drafts">{list.filter(d=>history?terminal.includes(d.state):!terminal.includes(d.state)).map(d=><button key={d.id} aria-pressed={draft?.id===d.id} onClick={()=>{if(!terminal.includes(d.state))void run(()=>open(d.id));}} disabled={busy||terminal.includes(d.state)}>{d.source} · {filesCount(d.files)} · {state(d.state)}</button>)}</div>
+ {ready&&!list.some(d=>!terminal.includes(d.state))&&<p className="muted">Vložte nové album do _nove. Návrh se připraví po stabilizaci souborů.</p>}
+ {!history&&draft&&!terminal.includes(draft.state)&&<><h2>{draft.source_key}</h2><p>{state(draft.state)} · revize {draft.revision}{draft.payload.analysis_total?<> · skladba {Math.max(0,draft.payload.analysis_total-(draft.payload.pending_audio?.length||0)-(draft.state==="analyzing"?1:0))} / {draft.payload.analysis_total}</>:null}</p>
  <nav className="import-tabs" aria-label="Pracovní prostor importu">{(Object.keys(tabs) as Tab[]).map(t=><button key={t} aria-pressed={tab===t} onClick={()=>chooseTab(t)}>{tabs[t]}</button>)}</nav>
+ {tab==="overview"&&<section className="album-brief">
+   <h3>{first?.album||"Přehled alba"}</h3>
+   <p>{[first?.albumartist,first?.date?.slice(0,4),tracks(audio.length),filesCount(draft.payload.files.filter(f=>f.role!=="audio"&&f.selected).length)+" doprovodu"].filter(Boolean).join(" · ")}</p>
+   <p role="status">{dirty?"Čeká na uložení…":draft.state!=="draft"?state(draft.state):planning?"Sestavuji náhled…":plan?.blockers.length?"Vyřešte blokátory níže a obnovte náhled.":plan?"Plán připraven k potvrzení.":"Zkontrolujte výběr a náhled."}</p>
+ </section>}
  <div className="s-tools"><label>Typ <select disabled={!editable} value={draft.payload.kind} onChange={e=>{setDraft({...draft,payload:{...draft.payload,kind:e.target.value}});setDirty(true);setPlan(null);}}>
  {["album","compilation","soundtrack","singles"].map((k,i)=><option key={k} value={k}>{["Album","Kompilace","Soundtrack","Singles"][i]}</option>)}</select></label>
  <button disabled={!editable||!dirty} onClick={()=>void run(()=>persist(draft))}>{dirty?"Uložit návrh":"Uloženo"}</button>
  <button disabled={!editable||dirty||!worker.online} onClick={()=>void run(async()=>{setDraft(await api<Draft>(path+"/analyze","POST",{revision:draft.revision}));setPlan(null);})}>Připravit soubory</button>
+ </div><details><summary>Pokročilé kontroly a správa návrhu</summary><div className="s-tools">
  <button disabled={!editable||dirty||!worker.online} onClick={()=>void run(async()=>{setDraft(await api<Draft>(path+"/analyze","POST",{revision:draft.revision,deep:true}));setPlan(null);})}>Hloubková kontrola</button>
  {["paused","analysis_paused"].includes(draft.state)?<button disabled={busy} onClick={()=>void run(async()=>setDraft(await api<Draft>(path+"/resume","POST",{revision:draft.revision})))}>{draft.state==="analysis_paused"?"Pokračovat v analýze":"Obnovit návrh"}</button>:<button disabled={busy||(!editable&&draft.state!=="analyzing")||dirty} onClick={()=>void run(async()=>setDraft(await api<Draft>(path+"/pause","POST",{revision:draft.revision})))}>{draft.state==="analyzing"?"Pozastavit po skladbě":"Pozastavit návrh"}</button>}
  <button disabled={!editable||dirty||!split.length} onClick={()=>void run(async()=>{setDraft(await api<Draft>(path+"/group","POST",{revision:draft.revision,paths:split}));setSplit([]);setPlan(null);})}>Rozdělit vybrané soubory</button>
@@ -197,7 +290,7 @@ export function ImportWorkspace({openRelease}:{openRelease?:(id:string)=>void}={
  if(window.prompt("Opište cestu "+preview.folder)!==preview.folder)return;
  setDraft(await api<Draft>(url,"POST",{revision,confirm:true,hash:preview.digest}));setPlan(null);
  })}>Odstranit návrh včetně zdrojů</button></details>
- </div>
+ </div></details>
  {tab==="metadata"&&<section><h3>Společná metadata alba</h3><p>Změny se promítnou do vybraných skladeb. Různé hodnoty zůstávají beze změny, dokud je výslovně nesjednotíte.</p><label><input type="checkbox" checked={overwriteIndividual} onChange={e=>setOverwriteIndividual(e.target.checked)}/> Přepsat i dříve ručně upravené hodnoty</label><div className="import-fields">{albumFields.map(k=>{const selectedAudio=draft.payload.files.filter(f=>f.role==="audio"&&f.selected);
  const values=[...new Set(selectedAudio.map(f=>display(k,f.effective?.[k])))];
  const editing=albumEdit?.field===k?albumEdit:null;
@@ -215,7 +308,7 @@ export function ImportWorkspace({openRelease}:{openRelease?:(id:string)=>void}={
  {["discnumber","tracknumber","title","artist"].map((k,i)=><td key={k}><input style={{width:i<2?"4em":"100%",minWidth:i<2?"3em":i===2?"16em":"10em"}} aria-label={fields[k]+" "+f.path} value={f.effective?.[k]||""} disabled={!editable} onChange={e=>change(f.path,{effective:{...f.effective,[k]:e.target.value}})}/></td>)}
  <td>{Number(f.technical?.duration)>0?clock(Number(f.technical?.duration)):"—"}</td><td>{String(f.technical?.dr??f.analysis?.dynamic_range?.value??"—")}</td><td><button onClick={()=>{setTrackFocus(f.path);setLyrics(null);}}>Detail</button></td></tr>)}</tbody></table></div>
  {draft.payload.files.filter(f=>f.role==="audio"&&f.path===trackFocus).map(f=><details open key={f.path} className="panel studio-panel"><summary><label><input type="checkbox" checked={f.selected} disabled={!editable||f.role==="unknown"} onClick={e=>e.stopPropagation()} onChange={e=>change(f.path,{selected:e.target.checked})}/> {f.path.split("/").at(-1)}</label> · {f.role} · {integrity(f.analysis?.integrity)}</summary>
- <p className="muted">{f.path} · {String(f.technical?.codec||"—")} · {String(f.technical?.sample_rate||"—")} Hz · {String(f.technical?.bits||"—")} bit</p><label><input type="checkbox" checked={split.includes(f.path)} disabled={!editable} onChange={e=>setSplit(v=>e.target.checked?[...v,f.path]:v.filter(x=>x!==f.path))}/> Vybrat k rozdělení</label>
+ <p className="muted">{f.path} · {String(f.technical?.codec||"—")} · {f.technical?.sample_rate?decimal(Number(f.technical.sample_rate)/1000,3)+" kHz":"—"} · {String(f.technical?.bits||"—")} bit</p><label><input type="checkbox" checked={split.includes(f.path)} disabled={!editable} onChange={e=>setSplit(v=>e.target.checked?[...v,f.path]:v.filter(x=>x!==f.path))}/> Vybrat k rozdělení</label>
  {f.analysis?.report&&<p>DR report · {f.analysis.report.status==="reported_only"?"Album DR "+f.analysis.report.album+" · skladby "+f.analysis.report.tracks?.join(", ")+" (údaje z reportu)": "Formát se nepodařilo ověřit"}</p>}
  {f.analysis?.pcm_method!==undefined&&<p>Analytické PCM · {String(f.analysis.pcm_method)}</p>}
  {f.error&&<p role="alert">{f.error}</p>}{f.role==="audio"&&<><div className="s-tools">{Object.entries(fields).map(([k,name])=><label key={k}>{name}{f.provenance?.[k]&&<small> · {f.provenance[k].source==="manual"?"ručně":f.provenance[k].source==="inferred"?"automatický návrh":f.provenance[k].source}</small>}<input list={k==="genre"?"import-genres":undefined} maxLength={isYear(k)?4:1000} value={display(k,f.effective?.[k])} disabled={!editable} onChange={e=>change(f.path,{effective:{...f.effective,[k]:isYear(k)?e.target.value.replace(/\D/g,""):e.target.value}})}/>{f.original&&f.original[k]!==f.effective?.[k]&&<button disabled={!editable} onClick={()=>change(f.path,{effective:{...f.effective,[k]:f.original?.[k]||""}})}>Obnovit {display(k,f.original[k])||"prázdné"}</button>}</label>)}</div>
@@ -235,7 +328,7 @@ export function ImportWorkspace({openRelease}:{openRelease?:(id:string)=>void}={
  {(f.role==="artwork"&&!/\.pdf$/i.test(f.path)||f.role==="audio")&&<img loading="lazy" src={"/api/v1"+path+"/artwork?path="+encodeURIComponent(f.path)} alt="Náhled obalu" onError={e=>{e.currentTarget.hidden=true;}}/>}
  <strong>{f.path.split("/").at(-1)}</strong>{f.role==="audio"?<><small>Embedded · zůstává v audio souboru</small><button disabled={!editable||dirty||!f.selected} onClick={()=>void run(async()=>{setDraft(await api<Draft>(path+"/artwork/embedded","POST",{revision:draft.revision,path:f.path,confirm:true}));setPlan(null);})}>Použít vložený obal jako cover.jpg</button></>:<><label><input type="checkbox" checked={f.selected} disabled={!editable||f.role==="unknown"} onChange={e=>{if(!e.target.checked&&draft.payload.cover===f.path){setDraft({...draft,payload:{...draft.payload,cover:"",files:draft.payload.files.map(x=>x.path===f.path?{...x,selected:false}:x)}});setDirty(true);setPlan(null);}else change(f.path,{selected:e.target.checked});}}/> Importovat</label>
  {! /\.(cue|lrc)$/i.test(f.path)&&f.role!=="unknown"&&<>{f.role!=="video"&&<label>Umístění<select disabled={!editable||draft.payload.cover===f.path} value={f.location||""} onChange={e=>change(f.path,{location:e.target.value})}><option value="">Automaticky</option><option value="root">Kořen alba</option><option value="Artwork">Artwork</option></select></label>}<label>Výsledný název<input disabled={!editable} value={f.artwork_name??f.path.split("/").at(-1)} onChange={e=>change(f.path,{artwork_name:e.target.value})}/></label>
- {/\.jpe?g$/i.test(f.path)&&<label>Portrét interpreta<select disabled={!editable||!f.selected} value={f.portrait||""} onChange={e=>change(f.path,{portrait:e.target.value})}><option value="">Nepřiřadit</option>{draft.payload.files.filter(x=>x.role==="audio"&&x.selected).map(x=><option key={x.path} value={x.path}>{x.effective?.artist} · {x.effective?.title}</option>)}</select></label>}
+ {/\.jpe?g$/i.test(f.path)&&<label>Portrét interpreta<select disabled={!editable||!f.selected} value={JSON.stringify(f.credit||draft.portraits.find(c=>c.path===f.portrait))||""} onChange={e=>{const credit=draft.portraits.find(c=>JSON.stringify(c)===e.target.value);change(f.path,{portrait:credit?.path||"",credit});}}><option value="">Nepřiřadit</option>{draft.portraits.map(x=><option key={JSON.stringify(x)} value={JSON.stringify(x)}>{x.name}{x.external?" · "+x.external:""}</option>)}</select></label>}
  {/\.(jpe?g|png)$/i.test(f.path)&&<label><input type="radio" name="cover" checked={draft.payload.cover===f.path} disabled={!editable||!f.selected} onChange={()=>{setDraft({...draft,payload:{...draft.payload,cover:f.path}});setDirty(true);setPlan(null);}}/> Hlavní obal</label>}</>}</>}
  </article>)}</div><div className="s-tools"><button disabled={!editable||dirty||!draft.payload.links?.some(l=>l.provider==="MusicBrainz")} onClick={()=>{if(window.confirm("Vyžádat přední obal potvrzeného vydání z Cover Art Archive a zvolit jej jako hlavní? Lokální a vložené obrázky zůstanou zachovány."))void run(async()=>{setDraft(await api<Draft>(path+"/artwork/external","POST",{revision:draft.revision,confirm:true}));setPlan(null);});}}>Vybrat obal z Cover Art Archive</button></div>
  {draft.payload.external_cover&&<article className="import-external-cover"><img src={"/api/v1"+path+"/artwork?path=%40external-cover"} alt="Vybraný externí obal"/><p>{draft.payload.external_cover.credit.license} · <a href={draft.payload.external_cover.credit.source} target="_blank" rel="noreferrer">Zdroj</a></p>{draft.payload.cover==="external"?"Hlavní cover.jpg":"Externí obal uložený v návrhu"}</article>}
@@ -244,7 +337,7 @@ export function ImportWorkspace({openRelease}:{openRelease?:(id:string)=>void}={
  {tab==="editions"&&<><Profiles key={draft.id} path={path}/><NewProfiles key={draft.id+":"+draft.revision} draft={draft} disabled={!editable||dirty} save={d=>{setDraft(d);setPlan(null);setDetail(null);setHits(null);}} run={run}/><h3>Externí vydání</h3><div className="s-tools">{(["artist","album","year"] as const).map(k=><label key={k}>{k==="artist"?"Interpret":k==="album"?"Album":"Rok"}<input placeholder={k==="year"?"YYYY":"Podle návrhu"} maxLength={k==="year"?4:300} value={query[k]} onChange={e=>setQuery({...query,[k]:e.target.value})}/></label>)}</div><div className="s-tools"><select value={provider} onChange={e=>{setProvider(e.target.value);setHits(null);setDetail(null);setCandidate("");setTake([]);setChoices({});}} disabled={busy}>{["Discogs","MusicBrainz","iTunes","TheAudioDB"].map(p=><option key={p}>{p}</option>)}</select>
  <button disabled={!editable||dirty} onClick={()=>void run(async()=>{setHits(await api<ProviderResult>(path+"/external","POST",{revision:draft.revision,provider,...query}));setDetail(null);setCandidate("");setTake([]);setChoices({});})}>Vyhledat na vyžádání</button></div>
  {draft.payload.links?.map(l=><p key={l.provider}>Potvrzeno: {l.provider} · {l.external_id}</p>)}
- {hits&&<><p>{hits.state}</p>{hits.hits.map(h=><div key={h.external_id} className="s-tools"><span>{h.name} · {h.credit} · {display("date",h.year)} · {h.detail}</span>
+ {hits&&<><p>{({ready:"Hledání dokončeno",offline:"Zdroj nedostupný",timeout:"Vypršel časový limit",disabled:"Zdroj vypnutý"} as Record<string,string>)[hits.state]||"Zdroj nevrátil výsledek"}</p>{hits.hits.map(h=><div key={h.external_id} className="s-tools"><span>{h.name} · {h.credit} · {display("date",h.year)} · {h.detail}</span>
  <button disabled={!editable||dirty} onClick={()=>void run(async()=>{setCandidate(h.external_id);setTake([]);const result=await api<ExternalDetail>(path+"/external/detail","POST",{revision:draft.revision,token:hits.token,external_id:h.external_id});setDetail(result);setChoices(Object.fromEntries((result.local||[]).filter(r=>r.index!==null).map(r=>[r.path,{index:r.index!,fields:[],confirm_id:false}])));})}>Porovnat vydání</button>
  <button disabled={!editable||dirty} onClick={()=>void run(async()=>{setDraft(await api<Draft>(path+"/external/select","POST",{revision:draft.revision,token:hits.token,external_id:h.external_id,fields:[]}));setHits(null);setDetail(null);setPlan(null);})}>Potvrdit pouze ID</button></div>)}
  {detail&&<section className="panel studio-panel"><p>{detail.state}{detail.retry>0?" · opakujte za "+Math.ceil(detail.retry)+" s":""}</p>{detail.state==="ready"&&<>
@@ -257,25 +350,36 @@ export function ImportWorkspace({openRelease}:{openRelease?:(id:string)=>void}={
  {c&&t&&<div className="s-tools">{["title","artist","discnumber","tracknumber","composer","lyricist","producer","conductor","orchestra","soloist","isrc"].filter(k=>["title","artist","discnumber","tracknumber"].includes(k)||!!t[k as keyof ExternalTrack]).map((k)=><label key={k}><input type="checkbox" checked={c.fields.includes(k)} onChange={e=>setChoices(old=>({...old,[r.path]:{...c,fields:e.target.checked?[...c.fields,k]:c.fields.filter(x=>x!==k)}}))}/>{fields[k]}: {String(k==="discnumber"?t.disc:k==="tracknumber"?t.track:t[k as keyof ExternalTrack]||"—")}</label>)}{t.external_id&&<label><input type="checkbox" checked={c.confirm_id} onChange={e=>setChoices(old=>({...old,[r.path]:{...c,confirm_id:e.target.checked}}))}/> Potvrdit ID nahrávky</label>}</div>}</div>;})}</>}
  <div className="s-tools"><label><input type="checkbox" checked={confirmIdentity} onChange={e=>setConfirmIdentity(e.target.checked)}/> Potvrdit také ID vydání</label><button disabled={!editable||dirty||(!confirmIdentity&&!take.length&&!Object.values(choices).some(c=>c.fields.length||c.confirm_id))} onClick={()=>void run(async()=>{setDraft(await api<Draft>(path+"/external/select","POST",{revision:draft.revision,token:hits.token,external_id:candidate,fields:take,tracks:Object.fromEntries(Object.entries(choices).filter(([,c])=>c.fields.length||c.confirm_id)),missing_only:missingOnly,confirm_id:confirmIdentity}));setHits(null);setDetail(null);setTake([]);setChoices({});setPlan(null);})}>Použít vybrané údaje</button></div></>}</section>}</>}</>}
  {tab==="overview"&&<><h3>Plán importu</h3><div className="s-tools"><select value={action} onChange={e=>{setAction(e.target.value);setRelease("");setPlan(null);}}><option value="add">Nové album</option><option value="keep_both">Ponechat obě vydání</option><option value="replace">Nahradit (zatím blokováno)</option><option value="materials">Doplnit novou složku Artwork</option></select>
- <button disabled={!editable||dirty} onClick={()=>void run(async()=>setPlan(await api<Plan>(path+"/preview","POST",{revision:draft.revision,action,release_id:release,allow_duplicate:action==="keep_both"})))}>Zobrazit náhled</button></div>
- {plan&&<div>{plan.dynamic_range&&<p>Odhad DR výběru: {plan.dynamic_range.value??"—"} · změřeno {plan.dynamic_range.measured}/{plan.dynamic_range.tracks} · původní DR tagy zůstanou zachovány</p>}<p><strong>{plan.target||"Neurčený cíl"}</strong></p>{plan.blockers.map((x,i)=><p key={i} role="alert">Blokátor: {x}</p>)}{plan.warnings.map((x,i)=><p key={i}>Upozornění: {x}</p>)}{plan.candidates.map(c=><details key={c.id}><summary>{c.artist} – {c.title} · {c.folder} · {c.reason}</summary><p>{c.advice}</p>{action==="materials"&&<button disabled={busy||dirty} onClick={()=>{setRelease(c.id);void run(async()=>setPlan(await api<Plan>(path+"/preview","POST",{revision:draft.revision,action,release_id:c.id})));}}>Vybrat toto vydání pro Artwork</button>}<ul>{c.comparison?.map((t,i)=><li key={i}>{String(t.old.title)} → {String(t.new?.title||"bez shody")} · {t.match==="payload"?"shodný payload":t.match==="position_only"?"pouze shoda pozice":"nevyřešeno"} · DR {String(t.old.dr??"—")} → {String(t.new?.dr??"—")} · {String(t.old.bits??"—")} bit / {String(t.old.sample_rate??"—")} Hz → {String(t.new?.bits??"—")} bit / {String(t.new?.sample_rate??"—")} Hz · hodnocení {t.old.rated?"ano":"ne"} · fronty {String(t.old.queued)} / playlisty {String(t.old.playlists)} / historie {String(t.old.history)}</li>)}</ul></details>)}
- <details open><summary>Výsledné soubory ({plan.files.length})</summary><ul>{plan.files.map(f=><li key={f.source}>{f.dest}{Object.keys(f.changes).length>0&&<small> · Změny tagů: {Object.entries(f.changes).map(([k,v])=>k+"="+v).join(", ")}</small>}</li>)}</ul></details>{plan.excluded.length>0&&<details><summary>Neimportované soubory ({plan.excluded.length})</summary><ul>{plan.excluded.map(p=><li key={p}>{p}</li>)}</ul></details>}
+ <button disabled={!editable||dirty||planning} onClick={()=>void preview()}>{planning?"Sestavuji náhled…":previewError?"Zopakovat náhled":plan?"Obnovit náhled":"Zobrazit náhled"}</button></div>
+ {previewError&&<p role="alert">{previewError} Opakujte náhled.</p>}
+ {plan&&<div>{plan.dynamic_range&&<p>Odhad DR výběru: {plan.dynamic_range.value??"—"} · změřeno {plan.dynamic_range.measured}/{plan.dynamic_range.tracks} · původní DR tagy zůstanou zachovány</p>}<p><strong>{plan.target||"Neurčený cíl"}</strong></p>{Object.entries(plan.blockers.reduce<Record<string,string[]>>((groups,x)=>{(groups[x.split(": ")[0]]??=[]).push(x);return groups;},{})).map(([cause,rows])=>rows.length===1?<p key={cause} role="alert">Blokátor: {rows[0]}</p>:<details key={cause}><summary>Blokátor · {cause} ({rows.length})</summary>{rows.map(x=><p key={x}>{x}</p>)}</details>)}{plan.warnings.map((x,i)=><p key={i}>Upozornění: {x}</p>)}{plan.candidates.map(c=><details key={c.id}><summary>{c.artist} – {c.title} · {c.folder} · {c.reason}</summary><p>{c.advice}</p>{action==="materials"&&<button disabled={busy||dirty} onClick={()=>{setRelease(c.id);setPlan(null);}}>Vybrat toto vydání pro Artwork</button>}<ul>{c.comparison?.map((t,i)=><li key={i}>{String(t.old.title)} → {String(t.new?.title||"bez shody")} · {t.match==="payload"?"shodný payload":t.match==="position_only"?"pouze shoda pozice":"nevyřešeno"} · DR {String(t.old.dr??"—")} → {String(t.new?.dr??"—")} · {String(t.old.bits??"—")} bit / {String(t.old.sample_rate??"—")} Hz → {String(t.new?.bits??"—")} bit / {String(t.new?.sample_rate??"—")} Hz · hodnocení {t.old.rated?"ano":"ne"} · fronty {String(t.old.queued)} / playlisty {String(t.old.playlists)} / historie {String(t.old.history)}</li>)}</ul></details>)}
+ <details><summary>Výsledné soubory ({plan.files.length})</summary><ul>{plan.files.map(f=><li key={f.source}>{f.dest}{Object.keys(f.changes).length>0&&<small> · Změny tagů: {Object.entries(f.changes).map(([k,v])=>k+"="+v).join(", ")}</small>}</li>)}</ul></details>{plan.excluded.length>0&&<details><summary>Neimportované soubory ({plan.excluded.length})</summary><ul>{plan.excluded.map(p=><li key={p}>{p}</li>)}</ul></details>}
  <button disabled={!editable||dirty||!!plan.blockers.length||!worker.online} onClick={()=>{if(window.confirm(action==="materials"?"Přidat pouze vybrané obrázky a PDF do nové složky Artwork?":"Importovat ověřené kopie do nového adresáře? Vstupní soubory zůstanou zachovány."))void run(async()=>{const j=await api<Job>(path+"/confirm","POST",{revision:plan.revision,hash:plan.hash,confirm:true});await showJob(j.id);setDraft(await api<Draft>(path));setPlan(null);});}}>Potvrdit import</button></div>}
  </>}</>}
- {!!sources.length&&<section><h2>Originály po importu</h2>{sources.map(s=><button key={s.id} onClick={()=>void run(()=>showJob(s.id))}>{s.folders.join(", ")} · {s.state==="failed"?"Vyžaduje pozornost":s.state==="pending"?"Probíhá odstranění":"Rozhodnout"}</button>)}</section>}
- <h2>{history?"Chybové úlohy":"Nedokončené úlohy"}</h2>{jobs.filter(j=>!history||j.state==="failed"||!!j.error).map(j=><div className="s-tools" key={j.id}><span>{state(j.state)} {j.error||""}</span><button onClick={()=>void run(()=>showJob(j.id))}>{list.find(d=>d.id===j.draft_id)?.source||j.id.slice(0,8)} · detail</button>{["staging","waiting_safe"].includes(j.state)&&<button disabled={busy} onClick={()=>{if(window.confirm("Zrušit před publikací? Pracovní kopie zůstanou zachovány."))void run(async()=>{await api("/import/jobs/"+j.id+"/cancel","POST",{revision:j.revision,hash:j.plan_hash,confirm:true});});}}>Zrušit</button>}{j.state==="recovery_required"&&<button disabled={busy} onClick={()=>{if(window.confirm("Vrátit ověřený nový adresář do pracovní složky?"))void run(async()=>{await api("/import/jobs/"+j.id+"/recovery","POST",{revision:j.revision,hash:j.plan_hash,confirm:true});});}}>Obnova</button>}</div>)}
- {job&&<section className="panel studio-panel"><h3>Výsledek / průběh úlohy</h3><p role="status">{state(job.state)} · {job.target||"—"} · {job.total??0} souborů</p>{job.progress&&<><progress value={job.progress.done} max={job.progress.total}/><p>{job.progress.done}/{job.progress.total} · {job.progress.file}</p></>}{job.events?.map((e,i)=><small key={i}>{new Date(e.at*1000).toLocaleTimeString("cs-CZ")} · {state(e.phase)} </small>)}
- {job.state==="completed"&&<>{job.cover_credit&&<p>Obal: {job.cover_credit.license} {job.cover_credit.source.startsWith("https://")&&<a href={job.cover_credit.source} target="_blank" rel="noreferrer">Zdroj</a>}</p>}<p>Indexace dokončena · {job.excluded??0} neimportovaných souborů · {job.elapsed?.toFixed(1)||"—"} s celkem · {job.stage_seconds?.toFixed(1)||"—"} s příprava</p>{job.release_id&&openRelease&&<button onClick={()=>openRelease(job.release_id!)}>Otevřít vydání v knihovně</button>}
+ </>}
+ {area==="sources"&&<section><h2>Originály po importu</h2>{ready&&!sources.length&&<p>Žádné originály nečekají na rozhodnutí.</p>}{sources.map(s=><button key={s.id} onClick={()=>void run(()=>showJob(s.id))}>{s.folders.join(", ")} · {s.state==="failed"?"Vyžaduje pozornost":s.state==="pending"?"Probíhá odstranění":"Rozhodnout"}</button>)}</section>}
+ {history&&<><h2>Chybové úlohy</h2><p>Nedokončené a chybové procesy</p>{ready&&!jobs.length&&<p>Žádné nedokončené ani chybové úlohy.</p>}{jobs.map(j=><div className="s-tools" key={j.id}><span>{state(j.state)} {j.error||""}</span><button onClick={()=>void run(()=>showJob(j.id))}>{list.find(d=>d.id===j.draft_id)?.source||j.id.slice(0,8)} · detail</button>{["staging","waiting_safe"].includes(j.state)&&<button disabled={busy} onClick={()=>{if(window.confirm("Zrušit před publikací? Pracovní kopie zůstanou zachovány."))void run(async()=>{await api("/import/jobs/"+j.id+"/cancel","POST",{revision:j.revision,hash:j.plan_hash,confirm:true});});}}>Zrušit</button>}{j.state==="recovery_required"&&<button disabled={busy} onClick={()=>{if(window.confirm("Vrátit ověřený nový adresář do pracovní složky?"))void run(async()=>{await api("/import/jobs/"+j.id+"/recovery","POST",{revision:j.revision,hash:j.plan_hash,confirm:true});});}}>Obnova</button>}</div>)}
+ </>}
+ {job&&<section className="panel studio-panel"><h3>Výsledek / průběh úlohy</h3><p role="status">{state(job.state)} · {job.target||"—"} · {filesCount(job.total)}</p>{job.progress&&<><progress value={job.progress.done} max={job.progress.total}/><p>{job.progress.done}/{job.progress.total} · {job.progress.file}</p></>}{job.events?.map((e,i)=><small key={i}>{new Date(e.at*1000).toLocaleTimeString("cs-CZ")} · {state(e.phase)} </small>)}
+ {job.state==="completed"&&<>{job.cover_credit&&<p>Obal: {job.cover_credit.license} {job.cover_credit.source.startsWith("https://")&&<a href={job.cover_credit.source} target="_blank" rel="noreferrer">Zdroj</a>}</p>}<p>Indexace dokončena · {job.excluded??0} neimportovaných souborů · {decimal(job.elapsed)} s celkem · {decimal(job.stage_seconds)} s příprava</p>{job.release_id&&openRelease&&<button onClick={()=>openRelease(job.release_id!)}>Otevřít vydání v knihovně</button>}
  <p>Originály: {job.cleanup?.state==="pending"?"Probíhá kontrola a odstranění":job.cleanup?.state==="completed"?"Kontrola dokončena":job.cleanup?.state==="failed"?"Nelze bezpečně odstranit":"Ponechány"}</p>{job.cleanup?.error==="InterruptedCleanup"&&<p role="alert">Odstranění bylo přerušeno. Zkontrolujte soubory před dalším rozhodnutím.</p>}{job.cleanup?.files?.map(f=><small key={f.source}>{f.source} · {f.recovery==="conflict"?"zkontrolujte skrytý soubor .resoneth- ve zdrojové složce":f.recovery==="restored"?"obnoven původní název":f.state==="removed"?"odstraněno":f.state==="absent"?"již chybí":"ponecháno"} </small>)}
  {!!job.skipped_profiles?.length&&<p role="alert">Profily vyžadují ruční kontrolu · {job.skipped_profiles.join(", ")}</p>}
  {job.track&&<Profiles key={job.track} track={job.track}/>}
  {job.timings&&<p>{Object.entries(job.timings).map(([k,v])=>(phaseNames[k]??k)+" "+v.toLocaleString("cs-CZ",{maximumFractionDigits:3})+" s").join(" · ")}</p>}
- {job.legacy&&<p role="alert">Starší import bez ověřené identity složky. Předchozí pokus se nebude opakovat. Zkontrolujte originály na NAS.</p>}
+ {job.legacy&&<p role="alert">Starší import bez ověřené identity složky. Předchozí pokus se nebude opakovat. Zvolte složku a způsob odstranění. Před potvrzením se znovu ověří identita a vazba na vydání.</p>}
  {job.folders?.map(folder=><fieldset key={folder} disabled={busy||job.cleanup?.state==="pending"}><legend>{folder}</legend>
+ <details><summary>Importované originály</summary>{job.originals?.[folder]?.map(path=><p key={path}>{path}</p>)}</details>
+ <button onClick={()=>void run(()=>inspectFolder(job.id,folder))}>Porovnat obsah složky</button>
+ {inventory?.job===job.id&&inventory.folder===folder&&<div role="status">
+ <p>Neimportované soubory · {filesCount(inventory.data.extra.length)}</p>
+ {inventory.data.extra.map(path=><p key={path}>{path}</p>)}
+ {inventory.data.missing.map(path=><p key={path}>Chybí · {path}</p>)}
+ </div>}
+ {job.missing_identity?.includes(folder)&&<p>Každé odstranění vyžaduje nové ověření této složky.</p>}
  <button onClick={()=>void run(()=>decide(job.id,folder,"keep"))}>Ponechat originály</button>
- <button disabled={!worker.online||job.legacy} onClick={()=>void run(()=>decide(job.id,folder,"standard"))}>Odstranit ověřené originály</button>
- <details><summary>Další možnosti odstranění</summary><button disabled={!worker.online||job.legacy} onClick={()=>void run(()=>decide(job.id,folder,"force"))}>Vynutit odstranění importovaných originálů</button>
- <button disabled={!worker.online||job.legacy} onClick={()=>void run(()=>decide(job.id,folder,"folder"))}>Odstranit celou vstupní složku</button></details></fieldset>)}</>}
+ <button disabled={!worker.online||!!pollError} onClick={()=>void run(()=>decide(job.id,folder,"standard"))}>Odstranit ověřené originály</button>
+ <details><summary>Další možnosti odstranění</summary><button disabled={!worker.online||!!pollError} onClick={()=>void run(()=>decide(job.id,folder,"force"))}>Vynutit odstranění importovaných originálů</button>
+ <button disabled={!worker.online||!!pollError} onClick={()=>void run(()=>decide(job.id,folder,"folder"))}>Odstranit celou vstupní složku</button></details></fieldset>)}</>}
  <button onClick={()=>{jobId.current="";setJob(null);}}>Zavřít detail</button></section>}
  </section>;
 }

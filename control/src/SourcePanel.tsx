@@ -147,7 +147,7 @@ function Comparison({source,info,name,url,updated}:{source:Preview;info?:Info;na
       {source.tracks.map(t=><label key={t.id} style={{display:"block"}}>
         <input type="checkbox" checked={titles.includes(t.id)} disabled={busy||saved||t.before===t.after}
           onChange={e=>selectTitles(e.target.checked?[...titles,t.id]:titles.filter(id=>id!==t.id))}/>
-        {t.disc}.{t.track} · {t.before} → {t.after} · {t.similarity} % · {t.delta==null?"délka neznámá":"rozdíl "+t.delta.toFixed(1)+" s"}
+        {t.disc}.{t.track} · {t.before} → {t.after} · {t.similarity} % · {t.delta==null?"délka neznámá":"rozdíl "+t.delta.toLocaleString("cs-CZ",{maximumFractionDigits:1})+" s"}
         {t.edited?" · přepíše ruční název":""}{!t.strong?" · ověřit":""}</label>)}
     </details>}
     {source.token&&<button disabled={saved||busy||(!allowed.length&&!titles.length)} onClick={apply}>Uložit vybrané údaje ({allowed.length+titles.length})</button>}
@@ -248,6 +248,8 @@ export function SourceDialog({close,kind,...props}:DialogProps){
       <span>{draft?"Porovnání":"Dostupné zdroje"}</span>
     </header>
     <div className="ws-body" key={draft?"compare":"identify"}>
+      {!info&&!error&&<p role="status">Načítám dostupné zdroje a uložené údaje…</p>}
+      {busy&&<p role="status">{draft?"Ukládám vybrané údaje…":"Ověřuji shodu u poskytovatele…"}</p>}
       {!draft&&info&&<>
         <div className="ws-bar">
           <input aria-label="Vyhledávací dotaz" maxLength={200} value={query} onChange={e=>{change(e.target.value);list([]);}}/>

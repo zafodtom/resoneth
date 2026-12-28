@@ -21,7 +21,7 @@ from .transfer import handoff
 from .studio import studio_router, full_scan
 from protocol.messages import media_path, MAX_QUEUE, VERSION
 
-APP_VERSION="0.9.0-alpha.16"
+APP_VERSION="0.9.0-alpha.17"
 def studio_selection(store,body):
     """Expand a Studio shortcut using one read snapshot, retaining playlist duplicates."""
     play_list = body.scope=='playlist' and body.operation=='replace' and body.start
@@ -291,8 +291,9 @@ def create_app(db_path=None,music_root=None,web_root=None):
                         return FileResponse(path,headers={"Cache-Control":"private, no-cache"})
                 except (ValueError,OSError):
                     pass
-        fallback=store.one("""SELECT value FROM settings JOIN catalog ON key='info-image:release:'||release_id
-            WHERE track_id=?""",(original_id,))
+        fallback=store.one("""SELECT value FROM catalog c JOIN releases r ON r.id=c.release_id
+            JOIN settings ON key IN ('info-image:release:'||r.id,'info-image:album:'||r.album_id)
+            WHERE c.track_id=? ORDER BY key LIKE 'info-image:release:%' DESC LIMIT 1""",(original_id,))
         if fallback:
             return Response(fallback['value'],media_type='image/jpeg',headers={'Cache-Control':'private, no-cache'})
         raise HTTPException(404,"No artwork")
@@ -368,8 +369,8 @@ def create_app(db_path=None,music_root=None,web_root=None):
     @app.get("/api/v1/players/{key}/now-playing")
     def now_playing(key:str):
         d=device(key); s=players.status(d["id"])
-        q=store.queue(d["id"],0,0)
-        item=store.queue(d["id"],q["cursor"],1)["items"]
+        q=store.queue(d["id"],None,1)
+        item=q["items"]
         track=item[0] if item else None
         if track:
             p=store.one("SELECT value FROM preferences WHERE track_id=?",(track["id"],))

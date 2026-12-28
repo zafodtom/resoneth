@@ -15,3 +15,18 @@
 .import-diagnostics dd { margin:0; font-weight:600; }
 .import-external-cover img { max-width:180px; max-height:180px; object-fit:contain; }
 .import-lyrics { white-space:pre-wrap; overflow-wrap:anywhere; max-height:22rem; overflow:auto; font:inherit; }
+.import-areas [aria-pressed=true]{border-color:var(--gold);color:var(--gold)}
+.album-brief{border-left:3px solid var(--gold);padding-left:12px}
+.import-workspace{overflow-wrap:anywhere}
+.import-workspace details{margin-block:10px}
+.import-workspace :is(fieldset,article,label,select){min-width:0;max-width:100%}
+.import-table{max-height:62dvh}
+.import-table th{position:sticky;top:0;background:#191b1e;z-index:1}
+.action-progress{animation:work-delay .18s step-end;color:var(--gold)}
+@keyframes work-delay{from{opacity:0}to{opacity:1}}
+@media(max-width:1023px){
+.import-workspace .s-tools,.import-tabs,.import-areas{display:flex;flex-wrap:wrap}
+.import-workspace .import-table{max-width:100%;overflow:auto}
+.import-workspace .import-table table{min-width:850px}
+.import-workspace :is(.import-drafts,.import-fields,.import-artwork){grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr))}
+}

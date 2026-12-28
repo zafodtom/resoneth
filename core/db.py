@@ -71,6 +71,13 @@ CREATE TABLE IF NOT EXISTS analytics (
 );
 """
 
+def sort_text(value):
+    text=(value or "").casefold()
+    if text.isascii():
+        return text
+    return "".join(ch for ch in unicodedata.normalize("NFD",text) if not unicodedata.combining(ch))
+
+
 class Store:
     def __init__(self, path):
         self.path = Path(path)
@@ -83,6 +90,8 @@ class Store:
             migrate(c, self.path, SCHEMA, version)
             from .catalog import install_editions
             install_editions(c)
+            c.execute("CREATE INDEX IF NOT EXISTS playlist_track ON playlist_items(track_id)")
+            c.execute("CREATE INDEX IF NOT EXISTS queue_track ON queue_entries(track_id)")
             from .overview import install
             install(c)
             c.execute("""CREATE TABLE IF NOT EXISTS suppressed_fields(
@@ -99,7 +108,8 @@ class Store:
         uri = self.path.absolute().as_uri() + ('?mode=rwc' if create else '?mode=rw')
         c = sqlite3.connect(uri, uri=True, timeout=5)
         c.create_function("initial",1,initial,deterministic=True)
-        c.create_function("sort_text",1,lambda value: "".join(ch for ch in unicodedata.normalize("NFD", (value or "").casefold()) if not unicodedata.combining(ch)),deterministic=True)
+        c.create_function("sort_text",1,sort_text,deterministic=True)
+        c.create_function("title_key",1,lambda text: sort_text(text).strip(),deterministic=True)
         c.row_factory = sqlite3.Row
         c.execute("PRAGMA foreign_keys=ON")
         try:
@@ -128,6 +138,9 @@ class Store:
             c.execute("BEGIN")
             q = dict(c.execute("SELECT * FROM queues WHERE device_id=?", (device_id,)).fetchone())
             q["total"] = c.execute("SELECT count(*) FROM queue_entries WHERE device_id=?", (device_id,)).fetchone()[0]
+            # None selects the cursor within the same read transaction as the queue metadata.
+            if offset is None:
+                offset=q["cursor"]
             q["items"] = [dict(r) for r in c.execute("""
                 SELECT e.id AS entry_id,e.position,t.*,EXISTS(SELECT 1 FROM unavailable WHERE track_id=t.id) AS unavailable FROM queue_entries e
                 JOIN tracks t ON e.track_id=t.id WHERE e.device_id=? AND e.position>=?

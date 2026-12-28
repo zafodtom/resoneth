@@ -40,7 +40,12 @@ def register(router,store):
                 if section and section!=name:
                     continue
                 args=[needle,needle,needle]
-                if name=='tracks' and terms:
+                fast_tracks=name=='tracks' and bool(terms)
+                if fast_tracks:
+                    # Rank compact rows before looking up display metadata for the visible page.
+                    query="""SELECT t.id,t.title name,t.rowid rid FROM tracks t
+                        WHERE t.id NOT IN (SELECT track_id FROM unavailable)
+                        AND EXISTS(SELECT 1 FROM catalog WHERE track_id=t.id)"""
                     related='rid IN (SELECT rowid FROM tracks_fts WHERE tracks_fts MATCH ?)'
                     args.append(' AND '.join('"'+term+'"*' for term in terms))
                 else:
@@ -52,6 +57,10 @@ def register(router,store):
                       WHEN instr(folded,?)>0 THEN 2 WHEN {related} THEN {3 if name in ("artists","people","genres") else 4} END relevance FROM labels)
                     SELECT *,count(*) OVER () total FROM scored WHERE relevance IS NOT NULL
                     ORDER BY relevance,folded,id LIMIT ? OFFSET ?"""
+                if fast_tracks:
+                    sql=f'''SELECT page.*,t.artist||' · '||t.album detail,x.release_id release
+                        FROM ({sql}) page JOIN tracks t ON t.rowid=page.rid JOIN catalog x ON x.track_id=t.id
+                        ORDER BY page.relevance,page.folded,page.id'''
                 rows=[dict(r) for r in c.execute(sql,(*args,limit,offset))]
                 for row in rows:
                     for field in ('folded','related','rid'):

@@ -43,7 +43,7 @@ def relparts(value):
         raise ValueError('Neplatná cesta')
     return parts
 
-def safe_path(root, relative, *, missing=False, file=False):
+def safe_path(root, relative, *, missing=False, file=False, listing=None):
     """Reject symlinks, case ambiguity and hardlinked files; recheck every operation."""
     parts=relparts(relative)
     root=Path(root)
@@ -53,7 +53,21 @@ def safe_path(root, relative, *, missing=False, file=False):
     for i,part in enumerate(parts):
         if not current.is_dir() or current.is_symlink():
             raise ValueError('Neplatná nadřazená složka')
-        matches=[e.name for e in os.scandir(current) if canon(e.name)==canon(part)]
+        # Only a single read-only preview may share a directory listing.
+        # Bind it to the directory inode and change time. All file checks
+        # and every confirmation, write and deletion still run independently.
+        if listing is None:
+            folded=canon(part)
+            matches=[e.name for e in os.scandir(current) if canon(e.name)==folded]
+        else:
+            st=current.lstat()
+            key=(current,st.st_dev,st.st_ino,st.st_ctime_ns,st.st_mtime_ns)
+            if key not in listing:
+                names={}
+                with os.scandir(current) as entries:
+                    for e in entries:names.setdefault(canon(e.name),[]).append(e.name)
+                listing[key]=names
+            matches=listing[key].get(canon(part),[])
         if matches and matches!=[part]:
             raise ValueError('Kolize názvu')
         current=current/part
@@ -237,6 +251,30 @@ def source_snapshot(root,folder,names=None):
     if any(v[0]!=dirs[folder][0] for v in [*dirs.values(),*files.values()] if v):
         raise ValueError('Nested mount')
     return dict(folder=folder,dirs=dirs,files=files)
+
+def legacy_evidence(root, journal, job, epoch, digest, target, originals, folder):
+    """Prove continuity when a published journal lacks the parent inode.
+
+    Require the original file identities as well as a fresh, complete source
+    snapshot. Never infer ownership from a name, a digest or a legacy job alone.
+    """
+    snapshot=source_snapshot(root,folder)
+    if (journal.get('phase')!='published' or journal.get('id')!=job or
+            journal.get('hash')!=digest or journal.get('epoch')!=epoch or
+            reserved_path(target) or folder_identity(root,target)!=journal.get('directory_id') or
+            folder_identity(root,target)==snapshot['dirs'][folder] or not originals or
+            journal.get('folders',{}).get(folder,snapshot['dirs'][folder])!=snapshot['dirs'][folder]):
+        raise ValueError('Missing publication proof')
+    published={f['dest']:f['sha256'] for f in journal['files']}
+    for path,entry in originals.items():
+        current=snapshot['files'].get(path)
+        if (not current or current[:3]!=journal.get('source_ids',{}).get(path) or
+                file_hash(safe_path(root,path,file=True))!=entry['sha256'] or
+                file_hash(safe_path(root,target+'/'+entry['dest'],file=True))!=published.get(entry['dest'])):
+            raise ValueError('Unverified original or target')
+    if source_snapshot(root,folder)!=snapshot:raise ValueError('Source changed')
+    return snapshot
+
 
 def generated_cover(row):
     """The only synthetic plan entry. Bounded JPEG bytes, hash-bound to immutable plan."""
