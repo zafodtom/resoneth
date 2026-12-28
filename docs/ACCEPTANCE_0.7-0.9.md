@@ -415,3 +415,9 @@ Alpha.14 preflight / kontrola před nasazením — local focused suite 56 tests,
 ## Alpha.15 — independent Player GUI report
 
 Report 2026-12-27: 44 PASS, 2 FAIL, 9 PARTIAL, 4 BLOCKED, 7 N/A; version and physical audio not verified. See [RPL-01–05 and retest](ALPHA15.md). No prior unperformed physical check is closed by this report. Alpha.14 A01–A14 remain open.
+
+## Alpha.16 — current candidate and independent GUI audit (2026-12-28)
+Exact code base 9f2a96f8823359f156e0f0f7397018e1698f6c91: [Checks 52168909052](https://github.com/zafodtom/resoneth/actions/runs/52168909052) PASS, 288 Python + 11 frontend, build, browser smoke and isolated Compose recovery. Owner reported NAS deployment and one successful album import; deployment SHA not independently verified. Dot observed Core/Control alpha.16: 95/115 consolidated groups practically or partly checked (62 functional, 26 with reservations, 7 error, 20 unchecked), 20 findings, no P0 observed. No final import, destructive cleanup, real metadata save or physical audio check by Dot. See [sanitized audit inventory and RT-01–14](ALPHA17.md). This does not close remaining AC-01–20 or prior physical tests.
+
+## Alpha.17 — acceptance pending
+[Approved E01–E08](ALPHA17.md) not implemented at documentation handoff. Baseline/benchmark, exact-head CI and targeted Dot retest pending. Owner performs NAS deployment and practical acceptance.

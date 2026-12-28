@@ -1,6 +1,6 @@
 # Current approved roadmap
 
-**Aktuální rozsah / Current scope** · [0.9.0-alpha.16 · Import Workflow Refactoring](docs/ALPHA16_IMPORT_REFACTORING.md) · dev in progress, physical acceptance pending.
+**Aktuální rozsah / Current scope** · [0.9.0-alpha.17 · GUI Quality & Performance Refinement](docs/ALPHA17.md) · approved scope, implementation pending; current executable version alpha.16.
 
 
 **Historical alpha.11 baseline** · SQLite v6, identity a role, multidisk, encyklopedie, Studio, kontrola, historie, vyhledávání a Player. Po FIX-06/07/22/79 zbývají částečné FIX-14/18/20/42. Další krok je [praktická akceptace](docs/ACCEPTANCE_0.7-0.9.md) na kopii knihovny. / Development candidate, owner validation pending.
@@ -128,3 +128,6 @@ Second checkpoint: E01–E03 further implemented (quick/deep, DR, metadata infer
 
 ## Alpha.16 — Import Workflow Refactoring (dev)
 [Audit, progress and remaining gates](docs/ALPHA16_IMPORT_REFACTORING.md). Verify synthetic recovery and actual NAS performance before deployment. / Vývoj na dev, praktické ověření otevřené. Ověřit obnovu po přerušení a upozornění na podobné obaly. / Retest interrupted cleanup and artwork hints.
+
+## Alpha.17 — GUI Quality & Performance Refinement (approved; pending implementation)
+[Authoritative scope E01–E08](docs/ALPHA17.md): 72 requirements based on independent GUI audit, 20 findings and owner review. Measure baseline, optimize Core/API/import, fix state/navigation, improve catalogue/discs, source decisions and playlists, unify Czech UI and responsive Control, regressions and NAS handoff. Alpha.16 remains executable baseline. Owner deployed alpha.16 and reported one successful real album import. Full physical acceptance remains open. No deploy/main/tag/release by assistant. / Koncepce schválena, implementace nezahájena.

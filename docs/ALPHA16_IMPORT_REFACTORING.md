@@ -1,6 +1,6 @@
 # Resoneth 0.9.0-alpha.16 — Import Workflow Refactoring
 
-**Stav:** schválená koncepce a implementační zadání; probíhá implementace na dev, praktická akceptace otevřena.  
+**Stav:** historická specifikace a implementační evidence alpha.16; kandidát připraven, jeden import na NAS uživatelem úspěšně proveden, úplná akceptace otevřena. Aktivní další rozsah: [alpha.17](ALPHA17.md).  
 **Základ:** dev `5d05171841d1add411fd43f0e010f1f90e76e5e8` (alpha.15).  
 **Předchozí rozsah:** [alpha.14](ALPHA14.md) — importní implementace a její bezpečnostní hranice zůstávají výchozím technickým základem.  
 **Rozsah:** R01–R09, implementace pouze na `dev`; bez nasazení, merge do `main`, tagu nebo release bez samostatného schválení.
@@ -301,3 +301,6 @@ AC-01–20: fyzická akceptace neprovedena / physical acceptance pending.
 Run the preflight from a privileged SSH session. It discovers one matching live pair, checks effective access and creates a new SQLite backup with isolated restore. The idle check covers active and failed cleanup on both the live database and the restored snapshot. Zastaví se také při nedokončeném odstranění návrhu nebo originálů. Před aktualizací znovu ověřte nečinnost, online kontrola nezastavuje automatickou přípravu. A readable ACL does not prove scoped delete rights. Any STOP, unknown mount, missing ACL evidence, pending work, non-v7 schema, or mismatched identities blocks rollout.
 For isolated testing use a separate Compose project and unique unused loopback port, four fresh bind directories and no production environment or mounts. Verify docker compose config and inspect mounts before staging fixtures. Run AC-01–20 above and check the phase sums and player continuity. Never point destructive fixtures at production.
 After approval drain jobs and stop both services. Preserve old image IDs, Compose, .env, data including WAL, both IPC folders, ACLs and a verified snapshot of the music share. Validate the candidate config without changing local settings, update both containers together and verify /api/v1/health and /api/v1/import/status. Do not start new imports until verified. On failure stop both, reconcile any published files with the journal before restoring the matched images, configuration, database and IPC snapshot. Never remove published albums as rollback.
+
+### Handoff 2026-12-28
+9f2a96f: [Checks 52168909052](https://github.com/zafodtom/resoneth/actions/runs/52168909052) PASS (288 Python, 11 frontend, build, browser, isolated Compose recovery). Owner reported deployment and one successful album import; exact deployed SHA not independently confirmed. Independent GUI audit found performance and ergonomics issues; see [alpha.17](ALPHA17.md). All other unverified physical acceptance cases remain open. No new implementation in the documentation handoff.

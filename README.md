@@ -1,6 +1,6 @@
 # Resoneth — Open High Fidelity
 
-**Aktuální rozsah / Current scope** · [0.9.0-alpha.16 · Import Workflow Refactoring](docs/ALPHA16_IMPORT_REFACTORING.md) · dev in progress, physical acceptance pending.
+**Aktuální rozsah / Current scope** · [0.9.0-alpha.17 · GUI Quality & Performance Refinement](docs/ALPHA17.md) · approved scope, implementation pending; current executable version alpha.16.
 
 
 Personal-first, local-first high-fidelity music system. Architecture approved 2026-12-19; Audio Foundation manual baseline verified; installer re-run verified on reference player. No dependency on Volumio. Public source is a convenience, not a commitment to support third parties.
@@ -19,11 +19,11 @@ Previous version 0.5.0 · [Sokar Touch and optional Ambient](docs/SOKAR_TOUCH.md
 
 Stable baseline 0.6.0 · [Windows Player](docs/WINDOWS.md) — Windows x64. Functional acceptance completed; see [acceptance and deferred tests](docs/ACCEPTANCE_0.6.md).
 
-Vývoj / Development · [alpha.14 approved scope and current development](docs/ALPHA14.md) · alpha.14 development candidate; previous [alpha.12](docs/ALPHA12.md) Checks 52029672584 PASS · [Roadmap](ROADMAP.md)
+Vývoj / Development · [alpha.17 approved scope](docs/ALPHA17.md) · alpha.16 executable baseline, one owner-reported successful NAS album import; [Roadmap](ROADMAP.md)
 
 Před prvním otevřením v6 vytvořte úplnou zálohu dat Core a ověřte obnovu do nového adresáře. Po migraci proveďte úplnou indexaci. / Take and verify an independent snapshot before upgrading. Keep media read-only and rescan all tags once after migration.
 
 
 ### Import workflow
 
-The dev build prepares stable incoming folders, edits tracks and manages pending source decisions separately from active jobs. See [implementation status and limits](docs/ALPHA16_IMPORT_REFACTORING.md#14-audit-a-průběh--implementation-evidence). No production acceptance yet.
+The dev build prepares stable incoming folders, edits tracks and manages pending source decisions separately from active jobs. See [implementation status and limits](docs/ALPHA16_IMPORT_REFACTORING.md#14-audit-a-průběh--implementation-evidence). One owner-reported album import succeeded on NAS; full physical acceptance remains open. See [alpha.17 audit summary](docs/ALPHA17.md#2-výchozí-evidence--audit-evidence).

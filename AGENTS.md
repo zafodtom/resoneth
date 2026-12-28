@@ -1,6 +1,6 @@
 # Development instructions
 
-**Aktuální rozsah / Current scope** · [0.9.0-alpha.16 · Import Workflow Refactoring](docs/ALPHA16_IMPORT_REFACTORING.md) · dev in progress, physical acceptance pending.
+**Aktuální rozsah / Current scope** · [0.9.0-alpha.17 · GUI Quality & Performance Refinement](docs/ALPHA17.md) · approved scope, implementation pending; current executable version alpha.16.
 
 Read README, ARCHITECTURE, DECISIONS, ROADMAP and docs/HARDWARE before editing. Communicate in Czech; maintain CZ/EN documentation. Keep decisions and roadmap current; distinguish verified facts from proposals. No production deployment or destructive hardware/library changes without explicit approval. Preserve existing Volumio SD. No secrets, private IPs, real library paths, personal history or raw diagnostic dumps in public GitHub. Use sample config and local overrides. No fabricated test results. Prefer simple standard components, no speculative abstractions, no unnecessary dependencies or services. Tests for changed behavior; report actual results and blockers. Main stable, dev development, feature/fix when useful. No license grant until dependency audit and owner confirmation. No public support commitments. Proposed monorepo: core/, control/, player/linux/, player/windows/, worker/, protocol/, profiles/, branding/, deployment/docker/, deployment/raspberry-pi/, tests/, docs/, scripts/. Create implementation directories only when needed.
 
@@ -26,6 +26,9 @@ Aktuální plán / active scope [F00–F08](docs/ALPHA10.md) supersedes conflict
 Verify dev SHA and Actions. Read [implementation audit](docs/ALPHA11.md) and [practical checks](docs/ACCEPTANCE_0.7-0.9.md). Preserve SQLite v6 and compatibility with API v1. Test on a private copy only. Ověření na skutečných zařízeních zůstává otevřené. Vydání ani nasazení není součástí tohoto kroku.
 
 
-## 2026-12-27 — Alpha.16 import refactoring handoff
+## Historical handoff — 2026-12-27 — Alpha.16 import refactoring
 
 Before implementation, read [docs/ALPHA16_IMPORT_REFACTORING.md](docs/ALPHA16_IMPORT_REFACTORING.md), current [alpha.14 implementation history](docs/ALPHA14.md), ARCHITECTURE, DECISIONS and ROADMAP. Alpha.16 is approved as a specification, not yet as verified implementation. Audit current code and tests against every R01–R08 requirement, then implement the largest safe batches on dev. Preserve alpha.14 security boundaries and alpha.15 Player fixes. No deployment, merge to main, tag or release. Destructive cleanup tests only on synthetic data. Report actual tests and CI; never infer physical NAS acceptance from CI.
+
+## 2026-12-28 — Alpha.17 handoff (active)
+Read [ALPHA17](docs/ALPHA17.md), [alpha.16](docs/ALPHA16_IMPORT_REFACTORING.md), [alpha.15](docs/ALPHA15.md), README, ARCHITECTURE, DECISIONS, ROADMAP, docs/HARDWARE and the combined acceptance record. Verify current dev and CI first. Owner approved E01–E08 (72 requirements); implement in large continuous batches using synthetic data, with measurements before performance changes. Preserve audio, protocol v1, SQLite v7 and import security boundaries; no unsafe legacy deletion, no local owner machine/NAS operations. Owner will deploy and test; no merge to main, release or tag without distinct approval. The documentation commit does not change application version. Report actual results and provide a pinned NAS ZIP and targeted Dot retest after successful implementation.
