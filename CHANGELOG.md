@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0-alpha.17 · dev
+
+- Rychlejší katalog a náhled importu, samostatné originály, obnova pohledů, playlisty, vícedisková alba a mobilní Control.
+- Catalog and preview performance, independent cleanup, navigation, playlists, multidisc and responsive Control. [Evidence](docs/ALPHA17_RESULTS.md). Protocol 1, SQLite v7.
+
 ## 0.9.0-alpha.16 · dev
 - Obnova po přerušení úklidu bez automatického pokračování v mazání. / Interrupted cleanup requires a fresh decision.
 - Import v Nástrojích: příprava na pozadí, úpravy skladeb, rok, porovnání zdrojů, PNG, vložené obaly, CUE/LRC a samostatná správa originálů.

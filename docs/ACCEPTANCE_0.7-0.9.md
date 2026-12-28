@@ -421,3 +421,7 @@ Exact code base 9f2a96f8823359f156e0f0f7397018e1698f6c91: [Checks 52168909052](h
 
 ## Alpha.17 — acceptance pending
 [Approved E01–E08](ALPHA17.md) not implemented at documentation handoff. Baseline/benchmark, exact-head CI and targeted Dot retest pending. Owner performs NAS deployment and practical acceptance.
+
+## 2026-12-28 · Alpha.17
+
+[Evidence RT a omezení / test evidence](ALPHA17_RESULTS.md) · [Dot](ALPHA17_DOT.md) · [Thor](ALPHA17_THOR.md). Fyzická akceptace otevřena / owner acceptance pending.

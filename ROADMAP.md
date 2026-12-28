@@ -1,6 +1,6 @@
 # Current approved roadmap
 
-**Aktuální rozsah / Current scope** · [0.9.0-alpha.17 · GUI Quality & Performance Refinement](docs/ALPHA17.md) · approved scope, implementation pending; current executable version alpha.16.
+**Aktuální rozsah / Current scope** · [0.9.0-alpha.17 · GUI Quality & Performance Refinement](docs/ALPHA17.md) · dev candidate · [výsledky / results](docs/ALPHA17_RESULTS.md) · owner acceptance pending.
 
 
 **Historical alpha.11 baseline** · SQLite v6, identity a role, multidisk, encyklopedie, Studio, kontrola, historie, vyhledávání a Player. Po FIX-06/07/22/79 zbývají částečné FIX-14/18/20/42. Další krok je [praktická akceptace](docs/ACCEPTANCE_0.7-0.9.md) na kopii knihovny. / Development candidate, owner validation pending.

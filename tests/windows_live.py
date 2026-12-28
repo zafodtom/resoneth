@@ -48,7 +48,13 @@ async def check(root):
             assert (await send("like"))["track"]["preference"] == 1
             assert (await send("seek", position=42))["elapsed"] == 42
             assert (await send("pause"))["state"] == "pause"
-            assert (await send("next"))["entry_id"] != first["entry_id"]
+            following = await send("next")
+            assert following["entry_id"] != first["entry_id"]
+            # The compact Control read must reflect the same non-initial queue entry.
+            now = (await http.get(path.removesuffix("/touch")+"/now-playing")).raise_for_status().json()
+            assert now["cursor"] == following["cursor"] == now["track"]["position"]
+            assert now["track"]["entry_id"] == following["entry_id"]
+            assert now["total"] == following["total"]
             assert (await send("previous"))["entry_id"] == first["entry_id"]
             assert (await send("stop"))["state"] == "stop"
             print("PASS live Core, queue, transport and rating")

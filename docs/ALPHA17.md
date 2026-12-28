@@ -1,6 +1,6 @@
 # Resoneth 0.9.0-alpha.17 — GUI Quality & Performance Refinement
 
-**Stav / Status (2026-12-28):** schválená koncepce E01–E08 (72 požadavků), implementace dosud nezahájena / approved scope; implementation pending.
+**Stav / Status (2026-12-28):** schválená koncepce E01–E08 (72 požadavků), kandidát na dev / implementation candidate, owner acceptance pending.
 **Výchozí kód:** dev `9f2a96f8823359f156e0f0f7397018e1698f6c91`, Core/Control 0.9.0-alpha.16, protocol 1, SQLite v7. [Checks 52168909052](https://github.com/zafodtom/resoneth/actions/runs/52168909052) PASS: 288 Python tests, 11 frontend tests, frontend build, Studio/Import browser smoke, isolated Compose FLAC/restart recovery. Windows workflow was not run for this exact head.
 **Podklady:** nezávislý GUI audit Dot z 28.12.2026 (25 minut praktické práce, soukromá zpráva RESONETH_ALPHA16_GUI_AUDIT.md), následná uživatelská revize E01–E08. Relevantní reprodukce a kritéria jsou konsolidována níže; soukromý originál se do veřejného repozitáře nekopíruje.
 **Předchozí rozsah:** [alpha.16](ALPHA16_IMPORT_REFACTORING.md), [alpha.15](ALPHA15.md), [alpha.14](ALPHA14.md).
@@ -171,6 +171,6 @@ Cíle (orientační, měřit; nikoli garance): přepnutí obrazovky ≤1 s, kata
 4. E08 cross-module regression, build/actions, závěrečný audit, přesný ZIP a předání. Nezastavovat mezi schválenými celky, pokud lze pokračovat bezpečně.
 5. Uživatel nasadí, Dot/uživatel ověří 20 nálezů a vybrané neprovedené scénáře. Jakákoli praktická akceptace, main, tag a release jsou samostatné rozhodnutí.
 
-Všechny E01–E08: **SCHVÁLENO / APPROVED; implementace a testy pending**. Jedna úspěšná praktická importní operace alpha.16 od vlastníka nemění ostatní neověřené AC-01–20. Při vývoji doplňovat skutečné důkazy (SHA, test, výsledek a zbývající omezení) do této sekce a [akceptace](ACCEPTANCE_0.7-0.9.md).
+Všechny E01–E08: [evidence po jednotlivých ID / implementation audit](ALPHA17_RESULTS.md). Jedna úspěšná praktická importní operace alpha.16 od vlastníka nemění ostatní neověřené AC-01–20. Při vývoji doplňovat skutečné důkazy (SHA, test, výsledek a zbývající omezení) do této sekce a [akceptace](ACCEPTANCE_0.7-0.9.md).
 
 English summary: approved 72 requirements in eight implementation batches. Measure before optimizing; preserve SQLite and existing audio, catalog and Worker safety contracts. Fix state/navigation, release/disc display and identity diagnostics, independent source disposal, playlist selection and Czech formatting. Responsive Control only. Synthetic regression and benchmark, exact-head CI and NAS archive; no local machine/NAS operations or release by assistant. Owner controls deployment and physical acceptance.
