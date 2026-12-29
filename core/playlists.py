@@ -1,10 +1,10 @@
 """One ordered selection for playlist browsing, copying and playback."""
 from fastapi import HTTPException
-from .dr import DISPLAY_DR_SQL
+from .dr import DR_NUMBER_SQL
 
 RATINGS={'liked':(1,'Oblíbené'),'disliked':(-1,'Neoblíbené')}
 ORDER={'name':'sort_text(t.title)','artist':'sort_text(t.artist)','album':'sort_text(t.album)',
-       'duration':'t.duration','position':'i.position','codec':'sort_text(t.codec)','dr':'CAST('+DISPLAY_DR_SQL+' AS REAL)'}
+       'duration':'t.duration','position':'i.position','codec':'sort_text(t.codec)','dr':DR_NUMBER_SQL}
 
 
 def header(c,ident):
@@ -30,10 +30,14 @@ def selection(ident,sort='position',desc=False,q='',play=False,random=False,*,co
     if q.strip():
         sql+=" AND instr(sort_text(t.title||' '||t.artist||' '||t.album),sort_text(?))>0"
         args.append(q.strip())
-    for expr,value in [('t.codec',codec),('t.bits',bits),('t.sample_rate',rate),(DISPLAY_DR_SQL,dr)]:
+    for expr,value in [('t.codec',codec),('t.bits',bits),('t.sample_rate',rate)]:
         if value:
             sql+=' AND '+expr+'=?'
             args.append(value)
+    if dr:
+        if not dr.isdecimal() or len(dr)>3:raise HTTPException(422,'Neplatný DR filtr')
+        sql+=' AND '+DR_NUMBER_SQL+'=?'
+        args.append(int(dr))
     if genre:
         sql+=" AND t.id IN (SELECT track_id FROM track_genres JOIN genre_map USING(alias) WHERE main=? AND (?='' OR sub=?))"
         args.extend((genre,sub,sub))

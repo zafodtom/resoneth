@@ -31,6 +31,7 @@ class QueueChange(Model):
     playlist_genre:str=Field(default='',max_length=500)
     playlist_sub:str=Field(default='',max_length=500)
     playlist_revision: int | None=Field(default=None,ge=0)
+    artist_track: str=Field(default="",max_length=128)
     edition_track: str=Field(default="",max_length=128)
     album_artist: str=Field(default="",max_length=500)
 class Transport(Model):

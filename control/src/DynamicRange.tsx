@@ -6,11 +6,11 @@ import {duration} from "./ScanProgress";
 import {confirmAction} from "./confirm";
 import {Icon} from "./Icon";
 type Job={state:string;release?:string;action?:string;index?:number;total?:number;errors?:number;success?:number;elapsed?:number;current?:string;pending?:[string,string][];queued_error?:string;updated?:number;reused?:number};
-type List={coverage:{total:number;measured:number};job:Job;online:boolean};
+type List={coverage:{total:number;measured:number}|null;job:Job;online:boolean};
 const labels:Record<string,string>={idle:"Připraveno",running:"Měření",paused:"Pozastaveno",completed:"Dokončeno",cancelled:"Zastaveno",partial:"Část skladeb bez výsledku",stale:"Obsah se změnil"};
 export function DynamicRange({album,onMeasured}:{album?:string;onMeasured?:()=>void}={}){
  const [revision,refresh]=useState(0),[busy,wait]=useState(false),[error,warn]=useState("");
- const {value:list,error:readError}=usePolling(useCallback(()=>api<List>("/import/dr/status"),[]),3000,null as List|null,revision);
+ const {value:list,error:readError}=usePolling(useCallback(()=>api<List>("/import/dr/status"+(album?"?include_coverage=false":"")),[album]),3000,null as List|null,revision);
  const job=list?.job,active=!!job&&["running","paused"].includes(job.state),mine=!!job&&(album?job.release===album:job.release==="all"),queued=job?.pending?.some(([id])=>id===album);
  const previous=useRef("");
  useEffect(()=>{
@@ -36,7 +36,7 @@ export function DynamicRange({album,onMeasured}:{album?:string;onMeasured?:()=>v
   <button disabled={busy} onClick={()=>void run("cancel",job.release!)}><Icon name="stop"/> Zastavit</button></div>}
  </div>;
  return <section className={album?"dr-album":"panel studio-panel dr-tools"}>
- {!album&&<><h2>Měření dynamického rozsahu</h2>{list?<p role="status">Pokrytí · {decimal(list.coverage.measured,0)} / {decimal(list.coverage.total,0)} · {decimal(list.coverage.total?100*list.coverage.measured/list.coverage.total:0)} %</p>:<p>Načítám stav…</p>}</>}
+ {!album&&<><h2>Měření dynamického rozsahu</h2>{list?.coverage?<p role="status">Pokrytí · {decimal(list.coverage.measured,0)} / {decimal(list.coverage.total,0)} · {decimal(list.coverage.total?100*list.coverage.measured/list.coverage.total:0)} %</p>:<p>Načítám stav…</p>}</>}
  {(error||readError)&&<p role="alert">{error||readError}</p>}
  {list&&!list.online&&<small>Import Worker není dostupný. Uložené výsledky lze prohlížet.</small>}
  {album?<><button disabled={!list?.online||busy||queued||(active&&mine)||job?.state==="paused"} onClick={()=>void run("remeasure",album)}><Icon name="wave"/> Změřit DR</button>{queued&&<small role="status">Album čeká na měření.</small>}{mine&&status}</>:

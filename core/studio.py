@@ -9,7 +9,7 @@ from .management import normalize, CREDITS
 from pydantic import Field
 from .db import uid
 from .catalog import key
-from .dr import apply_catalog_display, apply_release_display, DISPLAY_DR_SQL
+from .dr import apply_catalog_display, apply_release_display, DISPLAY_DR_SQL, DR_NUMBER_SQL
 from .models import Model
 from . import playlists as lists
 
@@ -265,10 +265,14 @@ def studio_router(store):
             conditions.append("coalesce(nullif(substr(c.year,1,4),''),'?')=?")
             args.append(year)
         if compilation:album_type='compilation'
-        for expr,val in [('a.kind',album_type),('t.bits',bits),('t.sample_rate',rate),(DISPLAY_DR_SQL,dr)]:
+        for expr,val in [('a.kind',album_type),('t.bits',bits),('t.sample_rate',rate)]:
             if val:
                 conditions.append(expr+'=?')
                 args.append(val)
+        if dr:
+            if not dr.isdecimal() or len(dr)>3:raise HTTPException(422,'Neplatný DR filtr')
+            conditions.append(DR_NUMBER_SQL+'=?')
+            args.append(int(dr))
         if artist is not None:
             if artist.startswith('person:'):
                 conditions.append("t.id IN (SELECT track_id FROM roles WHERE person=? AND role IN ('artist','album_artist'))")
@@ -276,7 +280,17 @@ def studio_router(store):
             else:
                 conditions.append('(t.artist=? OR a.artist=?)')
                 args.extend([artist,artist])
-        for column,value in [('a.id',album),('a.id',release),('t.codec',codec)]:
+        # Old links may refer to a removed carrier or work. A specific carrier
+        # takes precedence over the old encompassing work; ambiguous work IDs
+        # are not silently redirected to a different physical album.
+        chosen=release if release is not None else album
+        if chosen is not None and not store.one('SELECT 1 FROM albums WHERE id=?',(chosen,)):
+            mapped=store.all("""SELECT DISTINCT m.album_id FROM album_migration m JOIN albums a ON a.id=m.album_id
+                WHERE m.old_album=? OR m.old_release=? LIMIT 2""",(chosen,chosen))
+            if len(mapped)>1:
+                raise HTTPException(409,'Původní odkaz zahrnuje více alb. Vyberte konkrétní album v knihovně.')
+            if mapped:chosen=mapped[0]['album_id']
+        for column,value in [('a.id',chosen),('t.codec',codec)]:
             if value is not None:
                 conditions.append(column+'=?')
                 args.append(value)
@@ -345,7 +359,7 @@ def studio_router(store):
                 base = ' FROM '+source+' JOIN history h ON h.track_id=t.id JOIN devices d ON d.id=h.device_id'+where
             sql = """SELECT t.id,t.title name,t.artist,t.album,t.album_artist,t.disc,t.track,t.duration,
                 t.codec,t.bits,t.sample_rate,t.dr,t.album_dr,t.genre,coalesce(p.value,0) preference,
-                c.issues,u.since,c.release_id,a.id album_id,"""+(DISPLAY_DR_SQL if sort=="dr" else "NULL")+" dr_sort"+extra+base
+                c.issues,u.since,c.release_id,a.id album_id,"""+(DR_NUMBER_SQL if sort=="dr" else "NULL")+" dr_sort"+extra+base
         if letter:
             sql = 'SELECT * FROM ('+sql+') WHERE initial(name)=?'
             args.append(letter)

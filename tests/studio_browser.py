@@ -719,6 +719,38 @@ def main(root):
             assert not questions,questions
             assert sent[-1]==dict(target_id="target",source_revision=7,target_revision=9,
                                   entry_id="save-a",state="stop"),sent
+            # R-01/R-02: delayed paused state on a new mount never presents
+            # "ready", then displays authoritative track DR and fits transport.
+            source_state[0]="pause"
+            held=[]
+            def delayed_now(route):
+                held.append(route)
+            page.route("**/players/save-fixture/now-playing",delayed_now)
+            page.goto(f'http://127.0.0.1:{sock.getsockname()[1]}/?player=save-fixture')
+            expect(page.locator(".now h1")).to_have_text("Načítám přehrávač…")
+            assert not page.get_by_text("Připraveno k přehrávání",exact=True).count()
+            assert len(held)==1
+            paused={"online":True,"mpd":"ok","state":"pause","revision":7,"cursor":0,
+                    "total":3,"mode":"sequential","track":app.state.store.queue("save-fixture")["items"][0]}
+            held[0].fulfill(json=paused)
+            page.unroute("**/players/save-fixture/now-playing",delayed_now)
+            expect(page.locator(".statusline")).to_contain_text("Pozastaveno")
+            expect(page.locator(".audio-info")).to_contain_text("DR 11")
+            original=page.viewport_size
+            for width in (360,390):
+                page.set_viewport_size(dict(width=width,height=844))
+                assert page.locator(".transport").evaluate("el=>el.scrollWidth<=el.clientWidth+1"),width
+            page.set_viewport_size(original)
+            # Player->Studio must follow the actual artist identity, not the
+            # shared displayed text. The fixture never contacts a real player.
+            with app.state.store.connect() as c:
+                c.execute("INSERT INTO contributors VALUES('precise-artist','Artist 0')")
+                c.execute("""INSERT INTO roles VALUES('2','artist','precise-artist',0)
+                    ON CONFLICT(track_id,role,position) DO UPDATE SET person=excluded.person""")
+            page.get_by_role("button",name="Interpret",exact=True).click()
+            page.get_by_role("button",name="Otevřít ve Studiu",exact=True).click()
+            expect(page.locator(".ws .ws-hero h1")).to_have_text("Artist 0")
+            page.wait_for_function("history.state?.place?.path?.[0]?.id==='person:precise-artist'")
             assert len(sent)==2,sent
             assert not errors,errors
             from touch_browser import check_touch

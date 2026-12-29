@@ -175,7 +175,7 @@ export function Playback({studio,player,players,run,busy,onTransferred,onStatus}
     if(tab!=="artist"&&tab!=="album")return;
     if(!artist||!track)return;
     let done=false;setInfoLoading(true);setInfoError("");
-    const params=new URLSearchParams({artist:tab==="artist"?artist:albumArtist,limit:String(size),offset:String(infoPage*size)});
+    const params=new URLSearchParams({artist:tab==="artist"?artist:albumArtist,artist_track:track.id,limit:String(size),offset:String(infoPage*size)});
     const request=tab==="artist"?api<Page<Edition>>("/library/albums?by_release=true&"+params).then(v=>{if(!done)setAlbums(v);}):
       api<Page<Track>>("/library?limit="+size+"&offset="+infoPage*size+"&edition_track="+encodeURIComponent(track.id)).then(v=>{if(!done)setAlbumTracks(v);});
     request.catch(e=>{if(!done)setInfoError(String(e));}).finally(()=>{if(!done)setInfoLoading(false);});
@@ -284,7 +284,7 @@ export function Playback({studio,player,players,run,busy,onTransferred,onStatus}
       <Artwork track={track}/>
       <div className="now">
         <h1 title={track?.title}>{track?.title??(error?"Stav přehrávače není dostupný":!receivedAt?"Načítám přehrávač…":!now.online?"Přehrávač offline":"Připraveno k přehrávání")}</h1>
-        <h2>{track?<button className="text-button" disabled={disabled||!artist} title="Přehrát nebo přidat skladby interpreta" onClick={()=>openQuick({scope:"artist",value:artist})}>{track.artist||artist}</button>:receivedAt&&now.online&&!error?"Vyberte hudbu z knihovny":""}</h2>
+        <h2>{track?<button className="text-button" disabled={disabled||!artist} title="Přehrát nebo přidat skladby interpreta" onClick={()=>openQuick({scope:"artist",value:artist,anchor:track.id})}>{track.artist||artist}</button>:receivedAt&&now.online&&!error?"Vyberte hudbu z knihovny":""}</h2>
         {track&&<p className="album"><button className="text-button" disabled={disabled||!album||!albumArtist} title="Přehrát nebo přidat album" onClick={()=>openQuick({scope:"album",value:album,artist:albumArtist,anchor:track.id})}>{album}</button>
           {track.genre&&<> · <button className="text-button" disabled={disabled} title="Přehrát nebo přidat skladby žánru" onClick={()=>openQuick({scope:"genre",value:track.genre})}>{track.genre}</button></>}</p>}
         <div className="audio-info">{track&&<span>{sourceFormat(track)} · DR {track.dr?.replace(/^DR\s*/i,"")||"—"}</span>}
@@ -377,7 +377,7 @@ export function Playback({studio,player,players,run,busy,onTransferred,onStatus}
     {quick&&<div className="overlay" onClick={()=>{if(!busy)setQuick(null);}}>
       <form className="dialog" role="dialog" aria-modal="true" aria-label="Přidat do fronty" onClick={e=>e.stopPropagation()} onSubmit={e=>{e.preventDefault();void run("queue.quick_play",async()=>{
         const t=quick.track;
-        const body=quick.scope==="selection"&&t?{track_ids:[t.id]}:{scope:quick.scope,value:quick.value,album_artist:quick.artist??"",edition_track:quick.scope==="album"?quick.anchor||t?.id:undefined};
+        const body=quick.scope==="selection"&&t?{track_ids:[t.id]}:{scope:quick.scope,value:quick.value,album_artist:quick.artist??"",artist_track:quick.scope==="artist"?quick.anchor||t?.id:undefined,edition_track:quick.scope==="album"?quick.anchor||t?.id:undefined};
         if(!players.some(p=>p.id===target&&p.online))throw Error("Cílový přehrávač je nedostupný.");
         if(target!==player.id){
           const dest=endpoint(target)+"/queue";

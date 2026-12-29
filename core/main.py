@@ -206,18 +206,30 @@ def create_app(db_path=None,music_root=None,web_root=None):
                 artist:str|None=None,album:str|None=None,genre:str|None=None,edition_track:str|None=None):
         return search(store,q,offset,limit,artist,album,genre,edition_track)
 
+    def artist_filter(artist,anchor=''):
+        if anchor:
+            role=store.one("""SELECT role FROM roles WHERE track_id=? AND role IN ('artist','album_artist')
+                ORDER BY role='artist' DESC,position LIMIT 1""",(anchor,))
+            if role:
+                return """t.id IN (SELECT track_id FROM roles WHERE role IN ('artist','album_artist')
+                    AND person IN (SELECT person FROM roles WHERE track_id=? AND role=?))""",(anchor,role['role'])
+        return '(t.artist=? OR t.album_artist=?)',(artist,artist)
+
     @app.get("/api/v1/library/albums")
-    def artist_albums(artist:str,offset:int=Query(0,ge=0),limit:int=Query(30,ge=1,le=200),by_release:bool=False):
+    def artist_albums(artist:str,offset:int=Query(0,ge=0),limit:int=Query(30,ge=1,le=200),
+                      by_release:bool=False,artist_track:str=''):
+        clause,args=artist_filter(artist,artist_track)
         if by_release:
             items=store.all("""SELECT album,album_artist,min(t.id) anchor,min(c.year) year,min(c.edition) edition,
                 count(*) tracks,count(*) OVER () total FROM tracks t JOIN catalog c ON t.id=c.track_id
-                WHERE (artist=? OR album_artist=?) AND t.id NOT IN (SELECT track_id FROM unavailable)
-                GROUP BY c.release_id ORDER BY album COLLATE NOCASE,album_artist COLLATE NOCASE,year,c.release_id LIMIT ? OFFSET ?""",
-                (artist,artist,limit,offset))
+                WHERE """+clause+""" AND t.id NOT IN (SELECT track_id FROM unavailable)
+                GROUP BY c.album_id ORDER BY album COLLATE NOCASE,album_artist COLLATE NOCASE,year,c.album_id LIMIT ? OFFSET ?""",
+                (*args,limit,offset))
             return {"total":items[0]["total"] if items else 0,"items":items}
-        total=store.one("SELECT count(*) n FROM (SELECT album,album_artist FROM tracks WHERE (artist=? OR album_artist=?) AND id NOT IN (SELECT track_id FROM unavailable) GROUP BY album,album_artist)",(artist,artist))["n"]
-        items=store.all("SELECT album,album_artist,count(*) tracks FROM tracks WHERE (artist=? OR album_artist=?) AND id NOT IN (SELECT track_id FROM unavailable) "
-                        "GROUP BY album,album_artist ORDER BY album COLLATE NOCASE,album_artist COLLATE NOCASE LIMIT ? OFFSET ?",(artist,artist,limit,offset))
+        total=store.one("SELECT count(*) n FROM (SELECT album,album_artist FROM tracks t WHERE "+clause+
+                        " AND t.id NOT IN (SELECT track_id FROM unavailable) GROUP BY album,album_artist)",args)["n"]
+        items=store.all("SELECT album,album_artist,count(*) tracks FROM tracks t WHERE "+clause+
+                        " AND t.id NOT IN (SELECT track_id FROM unavailable) GROUP BY album,album_artist ORDER BY album COLLATE NOCASE,album_artist COLLATE NOCASE LIMIT ? OFFSET ?",(*args,limit,offset))
         return {"total":total,"items":items}
 
     @app.get("/api/v1/library/summary")
@@ -467,7 +479,8 @@ def create_app(db_path=None,music_root=None,web_root=None):
                 elif body.scope!="selection":
                     where=["t.id NOT IN (SELECT track_id FROM unavailable)"]; args=[]
                     if body.scope=="artist":
-                        where.append("(artist=? OR album_artist=?)");args.extend([body.value,body.value])
+                        clause,credit_args=artist_filter(body.value,body.artist_track)
+                        where.append(clause);args.extend(credit_args)
                     elif body.scope=="album":
                         if body.edition_track:
                             where.append("t.id IN (SELECT track_id FROM catalog WHERE release_id=(SELECT release_id FROM catalog WHERE track_id=?))")

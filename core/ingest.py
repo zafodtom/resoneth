@@ -1681,8 +1681,8 @@ def router(ingest):
             ORDER BY sort_text(r.artist),sort_text(r.title),r.id LIMIT 31 OFFSET ?''',(pattern,pattern,max(0,offset)))
         return dict(items=rows[:30],more=len(rows)>30,job=dr_catalog.status(ingest),online=ingest.online())
     @api.get('/dr/status')
-    def dr_status():
-        coverage=ingest.store.one('''SELECT count(*) total,count(*) FILTER (WHERE coalesce(t.dr,'')<>'' OR EXISTS
+    def dr_status(include_coverage:bool=True):
+        coverage=None if not include_coverage else ingest.store.one('''SELECT count(*) total,count(*) FILTER (WHERE coalesce(t.dr,'')<>'' OR EXISTS
             (SELECT 1 FROM import_analysis a WHERE a.audio_identity=s.digest AND a.method='resoneth-dr-v2'
             AND json_extract(a.result,'$.value') IS NOT NULL)) measured FROM tracks t LEFT JOIN sources s ON s.track_id=t.id''')
         return dict(coverage=coverage,job=dr_catalog.status(ingest),online=ingest.online())

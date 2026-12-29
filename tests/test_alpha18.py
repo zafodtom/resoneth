@@ -140,6 +140,15 @@ class Alpha18(unittest.TestCase):
             self.assertTrue(s.one('SELECT 1 FROM settings WHERE key=?',('provenance:album:'+ident+':cs:history',)))
         self.assertEqual(s.one('PRAGMA integrity_check')['integrity_check'],'ok')
 
+    def test_legacy_specific_link_resolves_without_work_guess(self):
+        self.legacy(False)
+        app=create_app(self.db,self.root)
+        client=TestClient(app)
+        url='/api/v1/studio/catalog'
+        page=client.get(url,params=dict(view='tracks',release='r1',album='work')).json()
+        self.assertEqual(page['total'],2)
+        self.assertEqual(client.get(url,params=dict(view='tracks',album='work')).status_code,409)
+
     def test_rating_playlist_and_queue_snapshot(self):
         self.legacy(False)
         app=create_app(self.db,self.root)
@@ -172,6 +181,8 @@ class Alpha18(unittest.TestCase):
         request=QueueChange(scope='playlist',value='liked',playlist_revision=page['revision'],
                             playlist_bits=24,playlist_sort='codec',revision=0)
         self.assertEqual(studio_selection(store,request),['0'])
+        self.assertEqual(client.get(url,params=dict(dr='7')).json()['total'],2)
+        self.assertEqual(client.get('/api/v1/studio/catalog',params=dict(dr='7')).json()['total'],3)
         copy=client.put(url+'/batch',json=dict(action='copy',sort='codec',bits=24,ids=['0'],
                                               name='Filtered',revision=page['revision']))
         self.assertEqual(copy.status_code,200,copy.text)
@@ -198,6 +209,9 @@ class Alpha18(unittest.TestCase):
         self.assertEqual(studio_selection(store,request),['2'])
         self.assertEqual(client.get('/api/v1/info/resolve?kind=artist&value=person:p2').json()['track'],'person-p2')
         self.assertEqual(client.get('/api/v1/studio/tracks/2').json()['artist_key'],'person:p2')
+        result=client.get('/api/v1/library/albums',params=dict(artist='Band',artist_track='2',by_release=True)).json()
+        self.assertEqual(result['total'],1)
+        self.assertEqual(result['items'][0]['anchor'],'2')
 
     def test_tips_use_available_credits_and_skip_disliked_tracks(self):
         self.legacy(False)

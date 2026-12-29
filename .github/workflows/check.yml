@@ -34,6 +34,8 @@ jobs:
           PYTHONPATH=. python tests/studio_browser.py
           PYTHONPATH=. python tests/import_browser.py
       - name: Alpha.18 synthetic 25k benchmark
-        run: PYTHONPATH=. python tests/bench_alpha17.py
+        run: |
+          PYTHONPATH=. python tests/bench_alpha17.py
+          PYTHONPATH=. python tests/bench_alpha18_browser.py
       - name: Isolated Import Worker Compose and recovery smoke
         run: PYTHONPATH=. python tests/ingest_container.py

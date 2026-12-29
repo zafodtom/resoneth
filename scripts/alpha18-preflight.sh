@@ -54,7 +54,7 @@ def get(path):
     with urllib.request.urlopen('http://127.0.0.1:8080/api/v1/'+path,timeout=8) as r:return json.load(r)
 h=get('health')
 print(h)
-assert h['status']=='ok' and h['protocol']==1 and h['schema']==7
+assert h['status']=='ok' and h['protocol']==1 and h['schema']==7 and h['version']=='0.9.0-alpha.17'
 s=get('import/status')
 print('Worker online:',s['online'])
 assert s['online'] and s['configured']

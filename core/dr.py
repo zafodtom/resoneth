@@ -95,6 +95,10 @@ TRACK_RESULT_SQL = """(SELECT ia.result FROM sources ds JOIN import_analysis ia 
     WHERE ds.track_id=t.id AND ia.method='resoneth-dr-v2' AND json_extract(ia.result,'$.value') IS NOT NULL
     ORDER BY ia.measured DESC,ia.version DESC,ia.parameters DESC LIMIT 1)"""
 DISPLAY_DR_SQL = "coalesce(CAST(json_extract("+TRACK_RESULT_SQL+",'$.value') AS TEXT),nullif(t.dr,''))"
+# Numeric filters match historic padded tags (07, DR 07) as well as measurements.
+_DR_TEXT_SQL = "trim(replace(upper("+DISPLAY_DR_SQL+"),'DR',''))"
+DR_NUMBER_SQL = "CASE WHEN "+_DR_TEXT_SQL+" GLOB '[0-9]*' AND "+_DR_TEXT_SQL+" NOT GLOB '*[^0-9.]*' THEN CAST("+_DR_TEXT_SQL+" AS REAL) END"
+
 
 def apply_catalog_display(c,rows):
     """Enrich a bounded result page in one batch; original values remain in SQLite."""

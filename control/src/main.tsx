@@ -133,10 +133,12 @@ function App(){
   {view==="player"&&(selected?<Playback studio={(track,kind)=>void run("studio.detail",async()=>{
     if(kind==="track")edit({track,kind});
     else{
-      const data=await api<{album_id:string;artist:string}>("/studio/tracks/"+track);
-      const query:Record<string,string>=kind==="album"?{view:"albums",album:data.album_id}:{view:"artists",artist:data.artist};
+      const data=await api<{album_id:string;artist:string;artist_key?:string;roles?:{role:string;person:string}[]}>("/studio/tracks/"+track);
+      const credit=data.roles?.find(r=>r.role==="artist");
+      const artistKey=credit?"person:"+credit.person:data.artist||data.artist_key||"";
+      const query:Record<string,string>=kind==="album"?{view:"albums",album:data.album_id}:{view:"artists",artist:artistKey};
       const {items}=await api<{items:Row[]}>("/studio/catalog?"+new URLSearchParams(query));
-      const row=kind==="artist"?items.find(r=>r.id===data.artist):items[0];
+      const row=kind==="artist"?items.find(r=>r.id===artistKey):items[0];
       if(!row)throw Error("Záznam už v knihovně není.");
       edit({track,kind,row});
     }
