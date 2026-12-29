@@ -1,3 +1,4 @@
+import {CatalogSort} from "./CatalogSort";
 import {readView,saveView,pushView,updateRoute} from "./context";
 import {tracks,disks,decimal,reason,albumTime} from "./format";
 import {SourceDialog} from "./SourcePanel";
@@ -186,7 +187,8 @@ export default function Studio(props:Props){
   const bulkTracks=grouped||(!playlist&&!history&&section==="tracks");
   const rowKey=(r:Row)=>section==="albums"?r.default_release!:r.id;
   const columns=history?<colgroup>{[ "48px","29%","22%","22%","80px","80px","64px","96px"].map((width,i)=><col key={i} style={{width}}/>)}</colgroup>:<colgroup>{bulkTracks&&<col style={{width:36}}/>}{!grouped&&!playlist&&<col style={{width:48}}/>}<col/>{section!=="artists"&&<col/>}<col/><col style={{width:104}}/>{!grouped&&<col/>}{!grouped&&!playlist&&<col/>}<col style={{width:118}}/></colgroup>;
-  const sortHead=(field:string,label:string)=>playlist?label:<button className="s-sort-head" onClick={()=>setLoc({...loc,params:{...params,sort:field,desc:sort===field&&desc!=="true"?"true":"false"},mark:bookmark()})}>{label}{sort===field?(desc==="true"?" ↓":" ↑"):""}</button>;
+  const sortHead=(field:string,label:string)=>playlist?label:<CatalogSort field={field} label={label} sort={sort} desc={desc==="true"}
+    change={(sort,descending)=>setLoc({...loc,params:{...params,sort,desc:String(descending)},mark:bookmark()})}/>;
   const url=playlist?(list?"/studio/playlists/"+list.id+"?view=items":""):
     grouped||history||section==="tracks"?"/studio/catalog?"+new URLSearchParams({...params,view:section,sort,desc}):"";
   const selectionEpoch=useRef(0);
@@ -263,7 +265,7 @@ export default function Studio(props:Props){
   };
   if(props.area==="playlists"&&playlist)return <Playlists loaded={!!listsAt} lists={lists} busy={busy} run={run} refresh={update} error={listError}
     open={id=>props.onEdit(id,"track")}
-    queue={(l,order)=><>{(["sequential","random"] as const).map(mode=><button key={mode} disabled={busy||!selected?.online||!l.n}
+    queue={(l,order)=><>{(["sequential","random"] as const).map(mode=><button key={mode} disabled={busy||!selected?.online||!l.n||(l.id==="disliked"&&mode==="random")}
       onClick={async()=>{if(selected&&await confirmAction("Nahradit frontu a spustit na "+selected.name+"?"))enqueue("playlist",l.id,{...order,playlist_revision:l.revision,start:true,mode},"replace",selected);}}>
       <Icon name={mode==="random"?"shuffle":"play"}/>{mode==="random"?"Náhodně":"Přehrát"}</button>)}
       {add(l.name,(op,target)=>enqueue("playlist",l.id,{...order,playlist_revision:l.revision},op,target),!l.n,undefined,true)}</>}/>;

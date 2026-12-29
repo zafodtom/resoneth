@@ -23,21 +23,26 @@ RULES={
     'cover':(3,'Chybí obal alba. Vyberte obrázek.',"has_art=0 AND pos=0")
 }
 SOURCE="""WITH sets AS (
- SELECT x.release_id,count(DISTINCT t.disc) FILTER(WHERE t.disc>0) distinct_discs,
+ SELECT x.album_id release_id,count(DISTINCT t.disc) FILTER(WHERE t.disc>0) distinct_discs,
  max(t.disc) last_disc,max(m.discs) expected,
  (max(t.artwork IS NOT NULL OR coalesce(m.embedded,0)) OR EXISTS
  (SELECT 1 FROM settings WHERE key IN ('cover:'||x.release_id,'info-image:release:'||x.release_id,'info-image:album:'||x.album_id))
  OR EXISTS (SELECT 1 FROM illustrations WHERE release_id=x.release_id)) has_art
  FROM catalog x JOIN tracks t ON t.id=x.track_id
  LEFT JOIN media_info m ON m.track_id=t.id
- WHERE t.id NOT IN (SELECT track_id FROM unavailable) GROUP BY x.release_id
-), items AS MATERIALIZED (
+ WHERE t.id NOT IN (SELECT track_id FROM unavailable) GROUP BY x.album_id
+), ordered AS (
  SELECT t.id,t.title,t.artist,t.album,t.path,t.duration,t.disc,t.track,t.genre,x.issues,sets.*,
- row_number() OVER (PARTITION BY x.release_id ORDER BY t.disc,t.track,t.id)-1 pos,
- lag(t.track,1,0) OVER (PARTITION BY x.release_id,t.disc ORDER BY t.track,t.id) previous,
- count(*) OVER (PARTITION BY x.release_id,t.disc,t.track) copies
- FROM catalog x JOIN tracks t ON t.id=x.track_id JOIN sets ON sets.release_id=x.release_id
+ row_number() OVER w - 1 pos,lag(t.disc) OVER w prev_disc,lag(t.track) OVER w prev_track,
+ count(*) OVER (PARTITION BY x.album_id,t.disc,t.track) copies
+ FROM catalog x JOIN tracks t ON t.id=x.track_id JOIN sets ON sets.release_id=x.album_id
  WHERE t.id NOT IN (SELECT track_id FROM unavailable)
+ WINDOW w AS (PARTITION BY x.album_id ORDER BY t.disc,t.track,t.id)
+), items AS MATERIALIZED (
+ SELECT id,title,artist,album,path,duration,disc,track,genre,issues,release_id,distinct_discs,last_disc,expected,has_art,pos,
+ CASE WHEN prev_disc=disc THEN prev_track ELSE 0 END previous,
+ copies
+ FROM ordered
 ), findings AS ("""+" UNION ALL ".join(
     f"SELECT *,{level} severity,'{key}' field FROM items WHERE {expr}"
     for key,(level,_,expr) in RULES.items())+")"

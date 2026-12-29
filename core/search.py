@@ -41,7 +41,7 @@ def register(router,store):
                 fast_tracks=name=='tracks' and bool(terms)
                 if fast_tracks:
                     # Rank compact rows before looking up display metadata for the visible page.
-                    query="""SELECT t.id,t.title name,t.rowid rid FROM tracks t
+                    query="""SELECT t.id,t.title name,t.rowid rid,o.title label FROM tracks t JOIN track_order o ON o.id=t.id
                         WHERE t.id NOT IN (SELECT track_id FROM unavailable)
                         AND EXISTS(SELECT 1 FROM catalog WHERE track_id=t.id)"""
                     related='rid IN (SELECT rowid FROM tracks_fts WHERE tracks_fts MATCH ?)'
@@ -49,8 +49,9 @@ def register(router,store):
                 else:
                     related='instr(sort_text(related),?)'
                     args.append(needle)
+                folded='label' if fast_tracks else 'sort_text(name)'
                 sql=f"""WITH candidates AS ({query}),
-                    labels AS MATERIALIZED (SELECT *,sort_text(name) folded FROM candidates),
+                    labels AS MATERIALIZED (SELECT *,{folded} folded FROM candidates),
                     scored AS (SELECT *,CASE WHEN folded=? THEN 0 WHEN instr(folded,?)=1 THEN 1
                       WHEN instr(folded,?)>0 THEN 2 WHEN {related} THEN {3 if name in ("artists","people","genres") else 4} END relevance FROM labels)
                     SELECT *,count(*) OVER () total FROM scored WHERE relevance IS NOT NULL
@@ -61,7 +62,7 @@ def register(router,store):
                         ORDER BY page.relevance,page.folded,page.id'''
                 rows=[dict(r) for r in c.execute(sql,(*args,limit,offset))]
                 for row in rows:
-                    for field in ('folded','related','rid'):
+                    for field in ('folded','related','rid','label'):
                         row.pop(field,None)
                 result[name]=dict(total=rows[0]['total'] if rows else 0,items=rows)
         return result

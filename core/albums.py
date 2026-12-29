@@ -50,6 +50,9 @@ def resolve(c,t,tags):
         found=prior
     else:
         matches=c.execute("SELECT * FROM albums WHERE folder=? AND series=? ORDER BY id LIMIT 2",(root,group)).fetchall()
+        # A previous scan may still consider the old paths available until
+        # reconciliation. New files alone cannot prove this is the same album.
+        matches=[a for a in matches if a['id'] not in t.get('detached_albums',())]
         found=matches[0] if len(matches)==1 else None
         if matches and (not found or t.get('moved') and found['id'] in t.get('original_releases',())):
             conflict=True
@@ -165,6 +168,12 @@ def upgrade(c):
     def counts():
         return {name:c.execute('SELECT count(*) FROM '+name).fetchone()[0] for name in tables}
     before=counts()
+    # v7 has overview triggers on tracks. Normalizing the derived disc number
+    # must not strand an already confirmed Worker reservation on an artificial
+    # revision change. Old unconfirmed plans are rejected separately at confirm.
+    previous=None
+    if c.execute("SELECT 1 FROM sqlite_master WHERE name='overview_sections'").fetchone():
+        previous=c.execute("SELECT revision FROM overview_sections WHERE name='catalog'").fetchone()
     for name in ('albums','catalog','identities'):
         c.execute(f'ALTER TABLE {name} RENAME TO old_{name}')
     for sql in _SCHEMA:
@@ -239,7 +248,7 @@ def upgrade(c):
             raise RuntimeError('Incomplete album migration')
     for table in ('old_catalog','old_identities','edition_keys','choices','releases','old_albums'):
         c.execute('DROP TABLE '+table)
-    if c.execute("SELECT 1 FROM sqlite_master WHERE name='overview_sections'").fetchone():
-        c.execute("UPDATE overview_sections SET built=-1,payload=NULL WHERE name='catalog'")
+    if previous:
+        c.execute("UPDATE overview_sections SET revision=?,built=-1,payload=NULL WHERE name='catalog'",(previous[0],))
     validate(c)
     c.execute('PRAGMA user_version=8')

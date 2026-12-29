@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0-alpha.18 · dev · block A
+
+- SQLite v8 a fyzická alba, typy, více disků, vazby interpretů a obnova ze starších verzí.
+- Osmikrokový import s jedním zdrojem, potvrzením publikace a samostatným rozhodnutím o originálech.
+- Strom Studia, systémové playlisty podle hodnocení, API tří tipů, DR pro album i knihovnu a index prvního zobrazení skladeb.
+- Physical album migration, resumable import, shared playlist selection and DR lifecycle. [Verification and pending B work](docs/ALPHA18_A.md). No deployment or release.
+
 ## 0.9.0-alpha.17 · dev
 
 - Rychlejší katalog a náhled importu, samostatné originály, obnova pohledů, playlisty, vícedisková alba a mobilní Control.

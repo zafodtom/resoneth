@@ -88,6 +88,74 @@ def check(root):
         finally:
             server.should_exit=True;thread.join(5)
 
+def publication():
+    """Submit a real isolated preview through the wizard and retain the original."""
+    from test_ingest import ImportFixture
+    from worker.ingest import run_once
+    from core.ingest_shared import file_hash
+    from playwright.sync_api import expect
+    case=ImportFixture()
+    case.setUp()
+    stop=threading.Event()
+    try:
+        draft,_=case.ready()
+        original=file_hash(case.source)
+        app=create_app(case.root/'db',case.music,Path.cwd()/'control/dist')
+        engine=app.state.ingest
+        engine.requests,engine.results=case.requests,case.results
+        def worker():
+            while not stop.wait(.15):run_once(case.music,case.requests,case.results)
+        run_once(case.music,case.requests,case.results)
+        server=uvicorn.Server(uvicorn.Config(app,log_level='warning'))
+        with socket.socket() as sock,sync_playwright() as pw,patch('core.ingest.read_tags',tags):
+            sock.bind(('127.0.0.1',0))
+            thread=threading.Thread(target=server.run,kwargs={'sockets':[sock]},daemon=True)
+            side=threading.Thread(target=worker,daemon=True)
+            thread.start()
+            side.start()
+            try:
+                for _ in range(100):
+                    if server.started:break
+                    time.sleep(.05)
+                assert server.started
+                browser=pw.chromium.launch(executable_path=shutil.which('google-chrome') or shutil.which('chromium'))
+                page=browser.new_page(viewport={'width':1280,'height':800})
+                errors=[]
+                page.on('pageerror',lambda error:errors.append(str(error)))
+                page.goto(f'http://127.0.0.1:{sock.getsockname()[1]}/tools?section=ingest')
+                page.locator('.import-drafts button').first.click()
+                dialog=page.get_by_role('dialog',name='Import alba')
+                step=dialog.get_by_role('button',name='Pokračovat',exact=True)
+                for _ in range(4):step.click()
+                dialog.get_by_text('5 / 8 · Obaly a soubory').wait_for()
+                page.reload()
+                dialog.get_by_text('5 / 8 · Obaly a soubory').wait_for()
+                step.click()
+                step.click()
+                publish=dialog.get_by_role('button',name='Importovat',exact=True)
+                expect(publish).to_be_enabled(timeout=15000)
+                assert not engine.store.one('SELECT 1 FROM import_jobs')
+                page.once('dialog',lambda d:d.accept())
+                publish.click()
+                dialog.get_by_text('8 / 8 · Dokončení').wait_for(timeout=45000)
+                assert engine.store.one('SELECT count(*) n FROM tracks')['n']==1
+                assert file_hash(case.source)==original and len(engine.pending_sources())==1
+                page.once('dialog',lambda d:d.accept())
+                dialog.get_by_role('button',name='Ponechat originály').click()
+                dialog.wait_for(state='hidden')
+                assert not engine.pending_sources() and file_hash(case.source)==original
+                assert not errors,errors
+                browser.close()
+            finally:
+                stop.set()
+                server.should_exit=True
+                thread.join(5)
+                side.join(5)
+    finally:
+        case.doCleanups()
+
+
 if __name__=='__main__':
     with tempfile.TemporaryDirectory() as tmp:check(Path(tmp))
-    print('Import workspace smoke passed')
+    publication()
+    print('Import workspace, F5, publication and keep originals passed')

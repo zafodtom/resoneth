@@ -100,6 +100,18 @@ def control(engine,release,action):
     save(engine,job)
     return job
 
+def reuse(engine,job,row):
+    cached=engine.store.one("""SELECT result,measured FROM import_analysis WHERE audio_identity=? AND method=?
+        ORDER BY measured DESC,version DESC,parameters DESC LIMIT 1""",(row['digest'],METHOD))
+    if not cached or json.loads(cached['result']).get('value') is None:return False
+    if job.get('action')=='remeasure' and cached['measured']<=job.get('cycle',job['started']):return False
+    file=safe_path(engine.root,row['source'],file=True)
+    if (stat_info(file)!={k:row[k] for k in ('size','mtime_ns')} or
+        fingerprint(file,lambda:None)!=row['digest']):raise ValueError('Stale source')
+    job['reused']=job.get('reused',0)+1
+    return True
+
+
 def tick(engine):
     job=status(engine)
     if job.get('pending') and job['state'] in ('completed','partial','stale') and engine.online():
@@ -111,6 +123,9 @@ def tick(engine):
             job['queued_error']=scope
             save(engine,job)
             return
+        # Overlapping scopes belong to one measurement cycle. Reuse only
+        # successes produced during that cycle, even for an explicit remeasure.
+        following['cycle']=job.get('cycle',job['started'])
         following['pending']=job['pending'][1:]
         save(engine,following)
         return
@@ -126,12 +141,7 @@ def tick(engine):
     row=rows[job['index']]
     try:
         if 'request' not in job:
-            cached=engine.store.one("SELECT result FROM import_analysis WHERE audio_identity=? AND method=? ORDER BY measured DESC,version DESC,parameters DESC LIMIT 1",(row['digest'],METHOD))
-            if job.get('action')!='remeasure' and cached and json.loads(cached['result']).get('value') is not None:
-                file=safe_path(engine.root,row['source'],file=True)
-                if (stat_info(file)!={k:row[k] for k in ('size','mtime_ns')} or
-                    fingerprint(file,lambda:None)!=row['digest']):raise ValueError('Stale source')
-                job['reused']=job.get('reused',0)+1
+            if reuse(engine,job,row):
                 advance(engine,job,rows)
                 return
             files=[{k:row[k] for k in ('source','size','mtime_ns','digest')}]
@@ -179,6 +189,11 @@ def tick_global(engine,job):
     try:
         current=engine.store.one('SELECT t.path source,t.size,t.mtime_ns,s.digest FROM tracks t JOIN sources s ON s.track_id=t.id WHERE t.id=?',(row['id'],))
         if current!={k:row[k] for k in ('source','size','mtime_ns','digest')} or reserved_path(row['source']):raise ValueError('Stale track')
+        if 'request' not in job and job.get('action')=='remeasure' and reuse(engine,job,row):
+            job['last_id']=row['id']
+            job['index']+=1
+            save(engine,job)
+            return
         if 'request' not in job:
             files=[{k:row[k] for k in ('source','size','mtime_ns','digest')}]
             job['row']=row

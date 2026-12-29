@@ -441,3 +441,7 @@ Nové R-01 (lokální overflow Player), R-02 (přechodný placeholder při pozas
 
 ## Alpha.18 — approved scope, acceptance pending (2026-12-29)
 [46 requirements and acceptance matrix AT-01–14](ALPHA18.md), [two-block handoff](ALPHA18_HANDOFF.md). Base alpha.17 e8c2b65b, current documentation-only approval. A and B not started. At A gate record exact SHA, CI, v7→v8 migration and key fixture evidence, pending IDs before owner model switch. At B gate record all IDs and AT, benchmark and exact-head CI, pinned Thor ZIP and separate owner/Dot practical acceptance. No physical deployment, main merge, tag or release.
+
+## 2026-12-29 · Alpha.18 A · izolované ověření / isolated verification
+
+[Stav všech 46 ID, měření, omezení a přechod A → B](ALPHA18_A.md). [c9b477a31008886a2567313dba46d780df6b3e9d](https://github.com/zafodtom/resoneth/commit/c9b477a31008886a2567313dba46d780df6b3e9d) prošel [Checks](https://github.com/zafodtom/resoneth/actions/runs/52576100125) i [Windows Player](https://github.com/zafodtom/resoneth/actions/runs/52576100194). Po tomto mezikroku prošlo lokální cílené ověření včetně migrace s vynucenou chybou a importu syntetického FLAC přes osm kroků, F5, potvrzení publikace a ponechání originálů. Na předávacím SHA zkontrolovat znovu oba běhy. AT-01–14 jako celek, praktická akceptace NAS a zařízení a retest Dot zůstávají otevřené. No production migration or release.

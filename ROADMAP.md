@@ -1,6 +1,6 @@
 # Current approved roadmap
 
-**Aktuální rozsah / Current scope** · [0.9.0-alpha.18 · Library & Workflow Simplification](docs/ALPHA18.md) · E01–E07 approved, implementation pending. [Astra High → Sol High handoff](docs/ALPHA18_HANDOFF.md). Executable baseline alpha.17 e8c2b65b, deployed by owner, partial practical acceptance.
+**Aktuální rozsah / Current scope** · [0.9.0-alpha.18 · Library & Workflow Simplification](docs/ALPHA18.md) · SQLite v8 · protokol 1 · [blok A a otevřená práce B / status](docs/ALPHA18_A.md). [Astra High → Sol High handoff](docs/ALPHA18_HANDOFF.md). Previous baseline alpha.17 e8c2b65b, deployed by owner, partial practical acceptance.
 
 
 **Historical alpha.11 baseline** · SQLite v6, identity a role, multidisk, encyklopedie, Studio, kontrola, historie, vyhledávání a Player. Po FIX-06/07/22/79 zbývají částečné FIX-14/18/20/42. Další krok je [praktická akceptace](docs/ACCEPTANCE_0.7-0.9.md) na kopii knihovny. / Development candidate, owner validation pending.
@@ -134,4 +134,4 @@ Second checkpoint: E01–E03 further implemented (quick/deep, DR, metadata infer
 
 
 ## Alpha.18 — Library & Workflow Simplification (approved 2026-12-29)
-[Authoritative E01–E07](docs/ALPHA18.md) · 46 requirements, all approved, implementation pending. E01 physical album identity/multidisc and SQLite v8 migration; E02 resumable single-album wizard and disambiguation against the existing artist DB; E03 shared catalog UI/playlist/history and hierarchy; E04 Player and overview; E05 DR; E06 performance/consistency; E07 migration/regression/CI/Thor ZIP and owner acceptance. A GPT-6.3 Astra High: architecture/functional implementation and tested dev checkpoint, explicit stop. B GPT-6.2 Sol High after owner's manual switch in the same chat: remaining work and verified candidate. [Handoff](docs/ALPHA18_HANDOFF.md). No production deployment by assistant, no main merge or release.
+[Authoritative E01–E07](docs/ALPHA18.md) · 46 approved requirements. [A evidence and remaining B scope](docs/ALPHA18_A.md). E01 physical album identity/multidisc and SQLite v8 migration; E02 resumable single-album wizard and disambiguation against the existing artist DB; E03 shared catalog UI/playlist/history and hierarchy; E04 Player and overview; E05 DR; E06 performance/consistency; E07 migration/regression/CI/Thor ZIP and owner acceptance. A GPT-6.3 Astra High: architecture/functional implementation and tested dev checkpoint, explicit stop. B GPT-6.2 Sol High after owner's manual switch in the same chat: remaining work and verified candidate. [Handoff](docs/ALPHA18_HANDOFF.md). No production deployment by assistant, no main merge or release.

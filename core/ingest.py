@@ -304,14 +304,20 @@ class Ingest:
                 return
 
     def list(self):
-        return self.store.all("""SELECT id,source_key AS source,revision,state,updated,
-            json_array_length(payload,'$.files') AS files, json_extract(payload,'$.started') started,
-            (SELECT json_extract(value,'$.effective.album') FROM json_each(payload,'$.files') WHERE json_extract(value,'$.role')='audio' LIMIT 1) album,
-            (SELECT json_extract(value,'$.effective.albumartist') FROM json_each(payload,'$.files') WHERE json_extract(value,'$.role')='audio' LIMIT 1) artist,
-            (SELECT count(*) FROM json_each(payload,'$.files') WHERE json_extract(value,'$.role')='audio') tracks,
-            (SELECT count(DISTINCT json_extract(value,'$.effective.discnumber')) FROM json_each(payload,'$.files')) discs
-            FROM import_drafts
-            WHERE state NOT IN ('completed','cancelled') ORDER BY updated DESC LIMIT 200""")
+        return self.store.all("""WITH recent AS MATERIALIZED (
+            SELECT * FROM import_drafts WHERE state NOT IN ('completed','cancelled')
+            ORDER BY updated DESC LIMIT 200)
+            SELECT d.id,d.source_key AS source,d.revision,d.state,d.updated,
+                json_array_length(d.payload,'$.files') AS files,json_extract(d.payload,'$.started') started,
+                min(nullif(json_extract(f.value,'$.effective.album'),'')) album,
+                min(nullif(json_extract(f.value,'$.effective.albumartist'),'')) artist,
+                min(substr(json_extract(f.value,'$.effective.date'),1,4)) year,
+                group_concat(DISTINCT json_extract(f.value,'$.technical.codec')) codec,
+                max(coalesce(json_extract(f.value,'$.technical.embedded'),0) OR
+                    (json_extract(f.value,'$.role')='artwork' AND lower(json_extract(f.value,'$.path')) NOT LIKE '%.pdf')) cover,
+                count(*) FILTER(WHERE json_extract(f.value,'$.role')='audio') tracks,
+                count(DISTINCT json_extract(f.value,'$.effective.discnumber')) discs
+            FROM recent d LEFT JOIN json_each(d.payload,'$.files') f GROUP BY d.id ORDER BY d.updated DESC""")
 
     def current(self,row,listing=None):
         for f in row['payload']['files']:
@@ -588,7 +594,7 @@ class Ingest:
             if result.state!='ready' or not isinstance(result.value,dict):
                 return dict(state=result.state,retry=result.retry)
             raw=result.value
-            record={k:ext.clean(raw.get(k)) for k in ('name','credit','year','label','country','catalog_number','release_type')}
+            record={k:ext.clean(raw.get(k)) for k in ('name','credit','year','label','country','catalog_number','release_type','locale')}
             genres=raw.get('genres') or raw.get('genre') or ''
             record['genre']=ext.clean('; '.join(map(str,genres)) if isinstance(genres,list) else genres)
             positions=[]
@@ -638,7 +644,7 @@ class Ingest:
             if body.missing_only and item.get('effective',{}).get(k) and item.get('provenance',{}).get(k,{}).get('source')!='inferred':return
             if k=='date' and year(item.get('effective',{}).get(k,''))==value:return
             item.setdefault('effective',{})[k]=value
-            item.setdefault('provenance',{})[k]=dict(source=provider,external_id=external_id,at=self.clock())
+            item.setdefault('provenance',{})[k]=dict(source=provider,external_id=external_id,locale=detail.get('locale') or 'und',at=self.clock())
         values=dict(album=detail.get('name') or hit['name'],albumartist=detail.get('credit') or hit['credit'],
                     date=year(detail.get('year') or hit['year']),label=detail.get('label'),catalognumber=detail.get('catalog_number'),genre=detail.get('genre'))
         audio={f['path']:f for f in data['files'] if f['role']=='audio' and f['selected']}
@@ -898,7 +904,7 @@ class Ingest:
                     planned.append(dict(source=f['path'],dest=component(PurePosixPath(f['path']).name),
                         size=f['size'],mtime_ns=f['mtime_ns'],sha256=digest,role='artwork',changes={}))
                 if not planned:blockers.append('Vyberte obrázky nebo PDF.')
-                warnings.append('Pouze nová složka Artwork. Audio, hlavní obal a metadata vydání zůstanou beze změny.')
+                warnings.append('Pouze nová složka Artwork. Audio, hlavní obal a metadata alba zůstanou beze změny.')
             else:
                 if any(not t.get('albumartist') or t.get('albumartist')!=artist or t.get('album')!=album or not t.get('title') or not t.get('artist') for t in fields):
                     raise ValueError('Doplňte povinná metadata a sjednoťte album / interpreta alba.')

@@ -666,6 +666,27 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(old.execute('PRAGMA user_version').fetchone()[0],3)
             self.assertEqual(old.execute('SELECT track_id FROM history').fetchone()[0],'t')
 
+    def test_disjoint_album_does_not_inherit_path_and_full_retag_keeps_id(self):
+        self.app()
+        (self.music/'anchor.flac').write_bytes(b'anchor')
+        folder=self.music/'Reuse'
+        folder.mkdir()
+        (folder/'old.flac').write_bytes(b'old')
+        self.assertEqual(self.index(),'completed')
+        previous=self.store.one("SELECT id FROM albums WHERE folder='Reuse'")['id']
+        (folder/'old.flac').unlink()
+        for name in ('new1','new2'):(folder/(name+'.flac')).write_bytes(name.encode())
+        self.assertEqual(self.index(),'completed')
+        sql="""SELECT DISTINCT a.id,a.title FROM albums a JOIN catalog x ON a.id=x.album_id
+            JOIN tracks t ON t.id=x.track_id WHERE t.path LIKE 'Reuse/new%'"""
+        new,=self.store.all(sql)
+        self.assertNotEqual(new['id'],previous)
+        def retag(file,path):
+            return dict(title='Track',artist='Artist',album='Renamed',album_artist='Artist',genre='Pop',
+                track=1,disc=1,duration=120,codec='FLAC',raw_tags=dict(artist='Artist',album='Renamed',albumartist='Artist'))
+        self.assertEqual(self.index(retag,full=True),'completed')
+        self.assertEqual(self.store.all(sql),[dict(id=new['id'],title='Renamed')])
+
     def test_move_edition_and_replaced_payload(self):
         client=self.app()
         directory=self.music/'old'

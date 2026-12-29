@@ -1,3 +1,4 @@
+import {CatalogSort} from "./CatalogSort";
 import {updateRoute} from "./context";
 import {tracks} from "./format";
 import {confirmAction} from "./confirm";
@@ -9,7 +10,7 @@ import type {Action} from "./ui";
 export type List={system?:boolean;id:string;name:string;n:number;revision:number;description:string;custom_cover?:number;covers?:string};
 type Item={id:string;item_id:string;artist:string;album:string;name:string;duration:number;since?:number};
 type Props={loaded:boolean;lists:List[];run:Action;busy:boolean;refresh:()=>void;error:string;queue:(list:List,order:Order)=>ReactNode;open:(id:string)=>void};
-type Order={playlist_sort:string;playlist_desc:boolean;playlist_query:string};
+type Order={values?:string[];playlist_sort:string;playlist_desc:boolean;playlist_query:string};
 const initial:Order={playlist_sort:"name",playlist_desc:false,playlist_query:""};
 const base="/studio/playlists";
 const fold=(s:string)=>s.toLocaleLowerCase().normalize("NFD").replace(/\p{M}/gu,"");
@@ -68,7 +69,7 @@ export function Playlists({loaded,lists,run,busy,refresh,error,queue,open}:Props
           <button disabled={busy} onClick={()=>start("copy",list)}>Duplikovat</button>
           {!list.system&&<button disabled={busy} onClick={async()=>{if(await confirmAction("Smazat playlist „"+list.name+"“?"))void write("delete",{},list);}}>Smazat</button>}
         </div>
-        <Contents open={open} order={order} sort={sort} key={list.id+":"+list.revision} list={list} busy={busy} save={(action,ids)=>void write(action,{ids},list)}/>
+        <Contents queue={queue} open={open} order={order} sort={sort} key={list.id+":"+list.revision} list={list} busy={busy} save={(action,ids)=>void write(action,{ids},list)}/>
       </>:<p>Vytvořte nebo vyberte playlist.</p>}
     </div>
     {edit&&<dialog ref={dialog} className="entity-dialog" aria-label="Playlist" onCancel={e=>{if(busy||pending)e.preventDefault();else form(undefined);}}>
@@ -92,7 +93,7 @@ export function Playlists({loaded,lists,run,busy,refresh,error,queue,open}:Props
   </div>;
 }
 
-function Contents({list,busy,save,open,order,sort}:{list:List;busy:boolean;save:(action:string,ids:string[])=>void;open:Props["open"];order:Order;sort:(v:Order)=>void}){
+function Contents({list,busy,save,open,order,sort,queue}:{queue:Props["queue"];list:List;busy:boolean;save:(action:string,ids:string[])=>void;open:Props["open"];order:Order;sort:(v:Order)=>void}){
  const [rows,set]=useState<Item[]>([]),[error,warn]=useState(""),[total,count]=useState(0);
  const [picked,pick]=useState<string[]>([]),[offset,page]=useState(0),[loading,load]=useState(true);
  useEffect(()=>{page(0);set([]);pick([]);},[order]);
@@ -111,11 +112,13 @@ function Contents({list,busy,save,open,order,sort}:{list:List;busy:boolean;save:
  },[order,offset,list.id,list.revision]);
  return <>
   <div className="s-tools"><input type="search" maxLength={200} aria-label="Hledat skladby" placeholder="Hledat skladby" value={order.playlist_query} onChange={e=>sort({...order,playlist_query:e.target.value})}/>
+  {!!rows.length&&<button onClick={()=>pick(picked.length===rows.length?[]:rows.map(r=>r.item_id))}>{picked.length===rows.length?"Zrušit výběr":"Vybrat načtené"}</button>}
+  {!!picked.length&&<div role="group" aria-label="Vybrané skladby">Výběr ({picked.length}) {queue({...list,n:picked.length,name:"Výběr"},{...order,values:picked})}</div>}
   {!list.system&&<button disabled={busy||!picked.length} onClick={()=>save("remove",picked)}>Odebrat výběr ({picked.length})</button>}</div>
   {error?<p role="alert">{error}</p>:loading?<p role="status">Načítám skladby…</p>:!total&&<p>Žádné položky.</p>}
   <div className="data-wrap playlist-rows"><table className="data-grid"><thead><tr><th>#</th>
-  {Object.entries({name:"Skladba",artist:"Interpret",album:"Album",duration:"Délka"}).map(([field,label])=><th key={field}><button onClick={()=>sort({...order,playlist_sort:field,playlist_desc:field===order.playlist_sort&&!order.playlist_desc})}>{label} {field===order.playlist_sort?(order.playlist_desc?"↓":"↑"):""}</button></th>)}</tr></thead>
-  <tbody>{rows.map((r,i)=><tr key={r.item_id}><td>{!list.system&&<input type="checkbox" aria-label={"Vybrat "+r.name} checked={picked.includes(r.item_id)} onChange={e=>pick(e.target.checked?[...picked,r.item_id]:picked.filter(k=>k!==r.item_id))}/>} {i+1}</td>
+  {Object.entries({name:"Skladba",artist:"Interpret",album:"Album",duration:"Délka"}).map(([field,label])=><th key={field}><CatalogSort field={field} label={label} sort={order.playlist_sort} desc={order.playlist_desc} change={(playlist_sort,playlist_desc)=>sort({...order,playlist_sort,playlist_desc})}/></th>)}</tr></thead>
+  <tbody>{rows.map((r,i)=><tr key={r.item_id}><td><input type="checkbox" aria-label={"Vybrat "+r.name} checked={picked.includes(r.item_id)} onChange={e=>pick(e.target.checked?[...picked,r.item_id]:picked.filter(k=>k!==r.item_id))}/> {i+1}</td>
   <td><button onClick={()=>open(r.id)}>{r.name}{r.since&&" · Nedostupné"}</button></td><td>{r.artist}</td><td>{r.album}</td><td>{clock(r.duration)}</td></tr>)}</tbody></table>
   {rows.length<total&&<button disabled={loading} onClick={()=>page(rows.length)}>Další skladby</button>}</div>
  </>;

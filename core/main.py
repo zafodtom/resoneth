@@ -39,6 +39,10 @@ def studio_selection(store,body):
                 raise HTTPException(409,'Playlist se změnil. Obnovte seznam.')
             sql,args,order=selection(body.value,getattr(body,'playlist_sort','position'),getattr(body,'playlist_desc',False),
                                      getattr(body,'playlist_query',''),True,body.mode=='random')
+            if body.values:
+                c.execute('CREATE TEMP TABLE picked_items(id TEXT PRIMARY KEY)')
+                c.executemany('INSERT OR IGNORE INTO picked_items VALUES(?)',((i,) for i in body.values))
+                sql+=' AND i.id IN (SELECT id FROM picked_items)'
             rows=c.execute('SELECT t.id'+sql+order+' LIMIT ?',(*args,MAX_QUEUE+1))
         else:
             if body.values and body.scope not in ('catalog_artist','release'):

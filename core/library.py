@@ -245,6 +245,7 @@ def scan(store, root, job_id, read=read_tags, full=False):
                 store.execute("UPDATE jobs SET scanned=?,message=? WHERE id=?",(scanned,
                     f"Ověřuji otisky · {len(pending)}" if needs_matching else "",job_id))
         missing={t['digest']:t for p,t in known.items() if p not in seen}
+        detached=original_releases-{known[p]['release_id'] for p in seen.intersection(known)}
         moved=set()
         complete=not errors
         for file,rel,stat,digest,artwork in pending:
@@ -270,6 +271,7 @@ def scan(store, root, job_id, read=read_tags, full=False):
                     data['disc']=data.get('disc') or disc
                     data['album']=' '.join(DISC_MARK.sub(' ',data['album']).strip(' -_.').split()) or data['album']
                 data['scanning']=True
+                data['detached_albums']=detached
                 data['original_releases']=original_releases
                 latest=file.stat()
                 if (latest.st_size,latest.st_mtime_ns)!=(stat.st_size,stat.st_mtime_ns):
@@ -311,6 +313,17 @@ def scan(store, root, job_id, read=read_tags, full=False):
                         ((known[p]["id"],time.time()) for p in known.keys()-seen-moved))
                     c.executemany("DELETE FROM unavailable WHERE track_id=?",
                         ((known[p]["id"],) for p in seen.intersection(known)))
+            if state=="completed" and changed:
+                # Reflect an unambiguous full retag without changing the album ID.
+                c.execute("""WITH uniform AS MATERIALIZED (
+                    SELECT x.album_id, min(t.album) title,min(t.album_artist) artist
+                    FROM catalog x JOIN tracks t ON t.id=x.track_id
+                    WHERE t.id NOT IN (SELECT track_id FROM unavailable)
+                    GROUP BY x.album_id HAVING min(t.album)=max(t.album) AND min(t.album)<>''
+                        AND min(t.album_artist)=max(t.album_artist) AND min(t.album_artist)<>'')
+                    UPDATE albums SET title=u.title,artist=u.artist FROM uniform u
+                    WHERE albums.id=u.album_id AND NOT albums.joined AND NOT albums.review
+                    AND (albums.title<>u.title OR albums.artist<>u.artist)""")
             c.execute("DELETE FROM albums WHERE id NOT IN (SELECT album_id FROM catalog)")
             c.execute("UPDATE jobs SET state=?,ended=?,message=? WHERE id=?",
                       (state,time.time(),{"failed":"Zdroj hudby přestal být dostupný.","empty":"Nenalezeny žádné zvukové soubory.",

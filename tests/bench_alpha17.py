@@ -37,6 +37,10 @@ def seed(store):
             "EXPLAIN QUERY PLAN SELECT count(*) FROM playlist_items WHERE track_id='100'")])
 
 
+        print('title page', [r[3] for r in c.execute("""EXPLAIN QUERY PLAN SELECT t.id FROM track_order t
+            WHERE EXISTS(SELECT 1 FROM catalog WHERE track_id=t.id) ORDER BY title,t.id LIMIT 50""")])
+
+
 def run():
     case=ImportFixture()
     case.setUp()
@@ -68,7 +72,7 @@ def run():
                 start=time.perf_counter()
                 fn()
                 timings.append(1000*(time.perf_counter()-start))
-            print(key,'median ms',round(statistics.median(timings[1:]),2),'statements',len(queries),flush=True)
+            print(key,'median ms',round(statistics.median(timings[1:]),2),'statements',len(queries),'cold+3 ms',[round(v,2) for v in timings],flush=True)
         client=TestClient(app)
         for key in ['studio/catalog?view=tracks','studio/catalog?view=albums','studio/catalog?view=artists',
                     'studio/catalog?view=tracks&codec=FLAC','studio/find?q=pisen+17','studio/album-tip?next_tip=true',

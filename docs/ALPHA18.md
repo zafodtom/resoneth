@@ -1,7 +1,7 @@
 # Resoneth 0.9.0-alpha.18 — Library & Workflow Simplification
 
-**Stav / Status (2026-12-29):** E01–E07 a rozdělení A/B schváleny vlastníkem, implementace dosud nezahájena / approved specification, implementation pending.
-**Výchozí executable:** [alpha.17 e8c2b65b](https://github.com/zafodtom/resoneth/commit/e8c2b65bfcb12ad845fdd84a472138e8f317b00e), schema SQLite v7, protocol 1. [Checks PASS](https://github.com/zafodtom/resoneth/actions/runs/52324909102) a [Windows Player PASS](https://github.com/zafodtom/resoneth/actions/runs/52324909181). 297 Python a 13 frontend testů, browser smoke, izolovaný Compose. Vlastník potvrdil nasazení a základní funkčnost alpha.17. Dot potvrdil verzi v GUI, nikoliv SHA běžící instalace. [Evidence a výhrady](ACCEPTANCE_0.7-0.9.md#2026-12-29--alpha17-praktická-akceptace). Toto je dokumentační změna, VERSION zůstává alpha.17.
+**Stav / Status (2026-12-29):** E01–E07 a rozdělení A/B schváleny vlastníkem, [implementace a evidence A](ALPHA18_A.md), B čeká na ruční přepnutí / A implemented, B pending.
+**Výchozí executable:** [alpha.17 e8c2b65b](https://github.com/zafodtom/resoneth/commit/e8c2b65bfcb12ad845fdd84a472138e8f317b00e), schema SQLite v7, protocol 1. [Checks PASS](https://github.com/zafodtom/resoneth/actions/runs/52324909102) a [Windows Player PASS](https://github.com/zafodtom/resoneth/actions/runs/52324909181). 297 Python a 13 frontend testů, browser smoke, izolovaný Compose. Vlastník potvrdil nasazení a základní funkčnost alpha.17. Dot potvrdil verzi v GUI, nikoliv SHA běžící instalace. [Evidence a výhrady](ACCEPTANCE_0.7-0.9.md#2026-12-29--alpha17-praktická-akceptace). Výchozí stav před implementací A.
 **Navazující dokumenty:** [alpha.17](ALPHA17.md), [výsledky](ALPHA17_RESULTS.md), [alpha.16](ALPHA16_IMPORT_REFACTORING.md), [alpha.15](ALPHA15.md), [architektura](../ARCHITECTURE.md), [rozhodnutí](../DECISIONS.md), [roadmapa](../ROADMAP.md), [AGENTS](../AGENTS.md). Aktuální plán má přednost před rozpornými historickými požadavky na entitu Vydání, volný pětizáložkový import, samostatné kompilace, ruční pořadí playlistů a rozptýlené ovládání DR. Ostatní bezpečnostní a funkční kontrakty zachovat.
 
 ## 1. Cíl, evidence a hranice / Goal, evidence and boundaries
@@ -148,7 +148,7 @@ Dokončit zásadní změny a udržet funkční build, skutečně provést commit
 
 Po ruční změně modelu a pokynu pokračovat načíst dev, aktuální evidence A a TODO, ověřit HEAD a CI. Dokončit výše schválené drobnější práce a případné regrese v rámci specifikace. Neznovu navrhovat hotové rozhodnutí A bez důkazu; pokud je nutný zásadní zásah mimo schválený rozsah, popsat důvod a požádat vlastníka. Ověřit E07-01–06 a AT-01–14, CI na výsledném SHA a připravit instalaci Thor a praktický retest. Žádné nasazení/merge/tag/release.
 
-**Handoff status:** A pending, B pending. Base e8c2b65b. Dokumentační schválení není implementace ani testovací důkaz. Evidence přidávat zde/[akceptace](ACCEPTANCE_0.7-0.9.md), nepřepisovat historii. [Prompt pro nový vývojový chat](ALPHA18_HANDOFF.md).
+**Předání A / Handoff.** [Stav 46 ID, měření, ověřený checkpoint a přesné úkoly pro B](ALPHA18_A.md) · [akceptace](ACCEPTANCE_0.7-0.9.md) · [pokyn pro pokračování](ALPHA18_HANDOFF.md). B čeká na ruční změnu modelu. Pro aktuální commit použít výsledky obou běhů na stejném SHA, včetně posledních testů a dokumentace. Bez NAS balíčku v A.
 
 ## English summary
 

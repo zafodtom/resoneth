@@ -68,6 +68,10 @@ class Alpha18(unittest.TestCase):
 
     def test_backup_rollback_restart_and_proofs(self):
         c=self.legacy()
+        from core.overview import install
+        install(c)
+        c.execute("UPDATE overview_sections SET revision=17,built=17 WHERE name='catalog'")
+        c.commit()
         before=list(c.execute('SELECT * FROM import_receipts'))
         with patch('core.albums.validate',side_effect=RuntimeError('synthetic fault')):
             with self.assertRaises(RuntimeError):Store(self.db)
@@ -75,6 +79,7 @@ class Alpha18(unittest.TestCase):
         self.assertEqual(c.execute('SELECT count(*) FROM releases').fetchone()[0],3)
         store=Store(self.db)
         self.assertEqual(Store(self.db).one('PRAGMA user_version')['user_version'],8)
+        self.assertEqual(store.one("SELECT revision,built FROM overview_sections WHERE name='catalog'"),dict(revision=17,built=-1))
         self.assertEqual(len(list(self.root.glob('*.v7-*.sqlite'))),2)
         for path in self.root.glob('*.v7-*.sqlite'):
             with sqlite3.connect(path) as old:
@@ -114,6 +119,7 @@ class Alpha18(unittest.TestCase):
         self.assertEqual([r['id'] for r in page['items']],['1','0'])
         request=QueueChange(scope='playlist',value='liked',playlist_revision=page['revision'],playlist_sort='name',revision=0)
         self.assertEqual(studio_selection(store,request),['1','0'])
+        self.assertEqual(studio_selection(store,request.model_copy(update={'values':['0']})),['0'])
         self.assertEqual(client.put(url+'/batch',json=dict(action='remove',ids=['1'],revision=page['revision'])).status_code,409)
         copy=client.put(url+'/batch',json=dict(action='copy',sort='name',name='Snapshot',revision=page['revision']))
         self.assertEqual(copy.status_code,200,copy.text)
@@ -122,6 +128,23 @@ class Alpha18(unittest.TestCase):
         self.assertEqual(client.get('/api/v1/studio/playlists/'+copy.json()['id']).json()['total'],2)
         from fastapi import HTTPException
         with self.assertRaises(HTTPException):studio_selection(store,request)
+
+    def test_tips_use_available_credits_and_skip_disliked_tracks(self):
+        self.legacy(False)
+        app=create_app(self.db,self.root)
+        store=app.state.store
+        with store.connect() as c:
+            c.execute("INSERT INTO contributors VALUES('a','Artist')")
+            c.execute("INSERT INTO roles VALUES('0','artist','a',0)")
+            c.execute("INSERT INTO unavailable VALUES('1',0)")
+        with TestClient(app) as client:
+            tip='/api/v1/studio/tips/'
+            self.assertEqual(client.get(tip+'artist').json()['albums'],1)
+            self.assertEqual(client.get(tip+'album').json()['n'],1)
+            self.assertEqual(client.get(tip+'track').json()['id'],'0')
+            store.execute("UPDATE preferences SET value=-1")
+            for kind in ('artist','album','track'):
+                self.assertIsNone(client.get(tip+kind).json())
 
     def test_artist_choices_and_reindex(self):
         self.legacy(False)
@@ -159,3 +182,21 @@ class Alpha18(unittest.TestCase):
                 job=dr_catalog.control(engine,'r0','remeasure')
                 self.assertEqual(job['pending'],[['r0','remeasure']])
             self.assertNotIn('pending',dr_catalog.control(engine,'all','cancel'))
+
+    def test_queued_remeasure_accepts_only_verified_current_cycle(self):
+        self.legacy(False)
+        store=Store(self.db)
+        engine=Ingest(store,self.root,self.root/'requests',self.root/'results',clock=lambda:20)
+        result=dict(payload='digest0',decoder='test',dynamic_range=dict(method=METHOD,value=11,db=11))
+        dr_catalog.record(engine,result)
+        path=self.root/'synthetic.flac'
+        path.write_bytes(b'isolated')
+        row=dict(digest='digest0',source=path.name,size=path.stat().st_size,mtime_ns=path.stat().st_mtime_ns)
+        job=dict(action='remeasure',started=21)
+        self.assertFalse(dr_catalog.reuse(engine,job,row))
+        job['cycle']=19
+        with patch.object(dr_catalog,'fingerprint',return_value='digest0'):
+            self.assertTrue(dr_catalog.reuse(engine,job,row))
+        with patch.object(dr_catalog,'fingerprint',return_value='different'):
+            with self.assertRaises(ValueError):dr_catalog.reuse(engine,job,row)
+        self.assertEqual(job['reused'],1)

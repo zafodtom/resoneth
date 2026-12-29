@@ -1,3 +1,4 @@
+import {CatalogSort} from "./CatalogSort";
 import {readView,saveView,updateRoute,pushView} from "./context";
 import {tracks as trackCount,decimal,albumTime,disks} from "./format";
 import {confirmGenres} from "./confirm";
@@ -155,8 +156,8 @@ function TreePages({url,revision,render,selected}:{url:string;revision:number;re
 }
 
 type Scope={genre?:string;sub?:string;year?:string};
-function ArtistBranch({artist,scope,path,revision,move}:{
-  artist:Row;scope:Scope;path:Item[];revision:number;move:(place:Place)=>void
+function ArtistBranch({artist,scope,path,revision,move,children}:{
+  children?:React.ReactNode;artist:Row;scope:Scope;path:Item[];revision:number;move:(place:Place)=>void
 }){
   const [expanded,toggle]=useState(path[0]?.id===artist.id);
   const active=path[0]?.kind==="artist"&&path[0]?.id===artist.id;
@@ -168,7 +169,7 @@ function ArtistBranch({artist,scope,path,revision,move}:{
     <div><button aria-expanded={expanded} aria-label={(expanded?"Sbalit ":"Rozbalit ")+artist.name} onClick={()=>toggle(!expanded)}>{expanded?"⌄":"›"}</button>
       <button aria-current={path.at(-1)?.id===artist.id} onClick={()=>{toggle(true);open([target]);}}>{artist.name}</button></div>
     {expanded&&<section><TreePages url={"/studio/catalog?"+params} revision={revision} selected={path[0]?.id===artist.id&&path[1]?.kind==="album"?path[1]:undefined}
-      render={r=><button key={r.id} aria-current={path[0]?.id===artist.id&&path[1]?.id===r.id} onClick={()=>open([target,{...r,kind:"album"}])}>{r.name}</button>}/></section>}
+      render={r=><Fragment key={r.id}><button aria-expanded={active&&path[1]?.id===r.id} aria-current={active&&path[1]?.id===r.id} onClick={()=>open([target,{...r,kind:"album"}])}>{r.name}</button>{active&&path[1]?.id===r.id&&children}</Fragment>}/></section>}
   </div>;
 }
 export function Workspace({entry,overview,index,revision,update,leave,reviewAt,backToChecks}:Props){
@@ -266,8 +267,6 @@ export function Workspace({entry,overview,index,revision,update,leave,reviewAt,b
   const years=useRead<{year:string}[]>(branch==="years"?"/studio/years":"",revision);
   const nodes=useRead<{main:string;sub:string}[]>("/studio/genre-tree",revision);
   const groups:Scope[]=branch==="years"?years.value||[]:(nodes.value||[]).map(g=>({genre:g.main,sub:g.sub}));
-  const artists=<TreePages key={JSON.stringify(treeFilter)} url={"/studio/catalog?"+new URLSearchParams({view:"artists",...treeFilter})}
-    revision={revision} selected={path[0]?.kind==="artist"?path[0]:undefined} render={r=><ArtistBranch key={r.id} artist={r} scope={group} path={path} revision={revision} move={move}/>}/>;
   const releaseId=kind==="release"?current?.id:current?.default_release;
   const edition=useRead<Page>(releaseId&&(kind==="album"||kind==="release")?"/studio/catalog?view=albums&album="+encodeURIComponent(releaseId):"",revision).value?.items[0];
   const discs=useRead<{disc:number;n:number;seconds:number}[]>(releaseId?"/studio/discs/"+releaseId:"",revision).value;
@@ -289,6 +288,16 @@ export function Workspace({entry,overview,index,revision,update,leave,reviewAt,b
   const data:Page|undefined=genreRows?{items:genreRows.slice(offset,offset+limit),total:genreRows.length}:page.value;
   const rows=data?.items||[];
   const tableTracks=tracks&&tab!=="editions";
+  const artists=<TreePages key={JSON.stringify(treeFilter)} url={"/studio/catalog?"+new URLSearchParams({view:"artists",...treeFilter})}
+    revision={revision} selected={path[0]?.kind==="artist"?path[0]:undefined} render={r=><ArtistBranch key={r.id} artist={r} scope={group} path={path} revision={revision} move={move}>
+      {tableTracks&&<section aria-label="Skladby alba">{rows.map((row,i)=><Fragment key={row.id}>
+        {sort==="disc"&&row.disc!==rows[i-1]?.disc&&<small>{row.disc?"CD "+row.disc:"Bez čísla disku"}</small>}
+        <button aria-current={focus===row.id?"page":undefined} onClick={()=>open(row)}>{row.track||"—"} · {row.name}</button>
+      </Fragment>)}
+      {offset>0&&<button onClick={()=>filter({offset:offset-limit})}>Předchozí skladby</button>}
+      {offset+limit<(data?.total||0)&&<button onClick={()=>filter({offset:offset+limit})}>Další skladby</button>}</section>}
+    </ArtistBranch>}/>;
+
   const detail=useRead<Detail>(focus?"/studio/tracks/"+encodeURIComponent(focus):"",detailVersion);
   const resolved=useRead<{track:string;release_id?:string}>(current&&kind!=="genre"?"/info/resolve?"+new URLSearchParams({kind:current.kind,value:current.id}):"",revision);
   const track=resolved.value?.track;
@@ -297,6 +306,7 @@ export function Workspace({entry,overview,index,revision,update,leave,reviewAt,b
   useEffect(()=>{if(data&&scroll.current)scroll.current.scrollTop=positions.get(scrollKey)||0;},[scrollKey,data]);
   useEffect(()=>{
     if(!focus||!data?.items.some(r=>r.id===focus))return;
+    document.querySelector('.ws-tree [aria-current="page"]')?.scrollIntoView({block:"nearest"});
     scroll.current?.querySelector('tr[aria-selected="true"]')?.scrollIntoView({block:"nearest"});
   },[focus,scrollKey,data]);
   const artist=useRead<{selected_fields?:{field:string;value:string}[];rows:{data:Record<string,string>}[]}>(kind==="artist"&&track?"/info/"+track+"/artist":"",revision+articleVersion);
@@ -344,7 +354,7 @@ export function Workspace({entry,overview,index,revision,update,leave,reviewAt,b
   }
   function saved(){fetchData(0);renew(n=>n+1);pick([]);say("Uloženo v Core");update();}
   const display=(r:Row)=>tab==="editions"?title(r):r.sub?r.name+" / "+r.sub:r.name;
-  const changeSort=(field:string,label:string)=>view==="genres"||tab==="editions"?label:<button onClick={()=>filter({sort:field,desc:sort===field&&!here.desc})}>{label} {sort===field?(here.desc?"↓":"↑"):""}</button>;
+  const changeSort=(field:string,label:string)=>view==="genres"||tab==="editions"?label:<CatalogSort field={field} label={label} sort={sort} desc={here.desc} change={(sort,desc)=>filter({sort,desc})}/>;
   const error=page.error||detail.error||genres.error||resolved.error||artist.error;
   const listing=tab==="list"||tab==="editions";
   async function genreEdit(row:Row,value:string){

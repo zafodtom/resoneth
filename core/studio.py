@@ -284,8 +284,8 @@ def studio_router(store):
                 CASE WHEN t.artwork IS NOT NULL OR EXISTS(SELECT 1 FROM media_info WHERE track_id=t.id AND embedded)
                      OR EXISTS(SELECT 1 FROM settings WHERE key IN ('cover:'||a.id,'info-image:release:'||a.id))
                      OR EXISTS(SELECT 1 FROM illustrations WHERE release_id=a.id) THEN 1 END artwork,u.since"""+base+"""),
-                credits AS (SELECT id,artist,duration,aid,artwork,since FROM selected UNION
-                    SELECT id,album_credit,duration,aid,artwork,since FROM selected),
+                credits AS (SELECT id,artist,duration,aid,artwork,since FROM selected UNION ALL
+                    SELECT id,album_credit,duration,aid,artwork,since FROM selected WHERE album_credit<>artist),
                 by_album AS (SELECT artist,aid,count(*) n,sum(duration) duration,max(artwork) FILTER(WHERE since IS NULL) real_cover,
                     coalesce(min(id) FILTER (WHERE since IS NULL AND artwork IS NOT NULL),
                              min(id) FILTER (WHERE since IS NULL)) cover FROM credits GROUP BY artist,aid),
