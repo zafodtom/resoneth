@@ -26,15 +26,15 @@ def album_key(title):
 
 
 def candidates(c,target):
-    row=c.execute("""SELECT a.id,a.artist,a.title FROM releases r JOIN albums a ON a.id=r.album_id
-        WHERE r.id=?""",(target,)).fetchone()
+    row=c.execute("""SELECT a.id,a.artist,a.title FROM albums a
+        WHERE a.id=?""",(target,)).fetchone()
     if not row:
         raise HTTPException(404,'Vydání již není dostupné.')
-    editions=c.execute("""SELECT r.id,r.album_id,a.title,r.folder,min(x.edition) edition,count(*) n,
+    editions=c.execute("""SELECT a.id,a.id album_id,a.title,a.folder,min(x.edition) edition,count(*) n,
         min(t.disc) first_disc,max(t.disc) last_disc,min(x.year) year
-        FROM albums a JOIN releases r ON a.id=r.album_id JOIN catalog x ON r.id=x.release_id
+        FROM albums a JOIN catalog x ON a.id=x.album_id
         JOIN tracks t ON x.track_id=t.id WHERE a.artist=?
-        GROUP BY r.id ORDER BY a.title,r.folder,r.id""",(row[1],))
+        GROUP BY a.id ORDER BY a.title,a.folder,a.id""",(row[1],))
     return [dict(e) for e in editions if e['album_id']==row[0] or album_key(e['title'])==album_key(row[2])]
 
 
@@ -136,16 +136,13 @@ def register(api,store):
             dest_album,old_album=a['album_id'],b['album_id']
             entities=[('release',(target,src))]
             if dest_album!=old_album:
-                if c.execute('SELECT 1 FROM releases WHERE album_id=? AND id<>?',(old_album,src)).fetchone():
-                    raise HTTPException(409,'Zdrojové album má další vydání. Jeho profil musí zůstat samostatný.')
                 entities.append(('album',(dest_album,old_album)))
             tracks=[tuple(r) for r in c.execute("""SELECT x.release_id,t.id,t.title,t.disc,t.track,t.album,t.path,x.edition,
                 (SELECT max(updated) FROM edits WHERE track_id=t.id) FROM catalog x JOIN tracks t ON t.id=x.track_id
                 WHERE x.release_id IN (?,?) ORDER BY x.release_id,t.id""",(target,src))]
             conflict=[]
             changes=[]
-            preferred=[tuple(r) for r in c.execute("SELECT * FROM choices WHERE album_id IN (?,?) ORDER BY album_id",(dest_album,old_album))]
-            digest=hashlib.sha256(repr((a,b,body.disc,tracks,preferred)).encode())
+            digest=hashlib.sha256(repr((a,b,body.disc,tracks)).encode())
             for kind,ids in entities:
                 left,right=[collect(c,kind,i) for i in ids]
                 digest.update(repr((left,right)).encode())
@@ -171,10 +168,7 @@ def register(api,store):
                 raise HTTPException(503,'Zálohu se nepodařilo ověřit. Sloučení bylo zrušeno.') from exc
             for args in changes:
                 apply_fields(c,*args)
-            c.execute("DELETE FROM choices WHERE release_id=?",(src,))
-            if any(r[1]==src for r in preferred):
-                c.execute('INSERT OR IGNORE INTO choices VALUES(?,?)',(dest_album,target))
-            c.execute('UPDATE edition_keys SET joined=1 WHERE release_id=?',(target,))
+            c.execute('UPDATE albums SET joined=1 WHERE id=?',(target,))
             for release,track,_,disc,*_ in tracks:
                 if release!=src:
                     if disc<1:
@@ -184,10 +178,9 @@ def register(api,store):
                 c.execute('UPDATE tracks SET disc=?,album=? WHERE id=?',(body.disc,a['title'],track))
                 for field in (('disc','album') if old_album!=dest_album else ('disc',)):
                     c.execute("INSERT OR REPLACE INTO edits VALUES(?,?,?)",(track,field,time.time()))
-            c.execute('UPDATE catalog SET release_id=? WHERE release_id=?',(target,src))
-            c.execute('UPDATE identities SET release_id=?,album_id=? WHERE release_id=?',(target,dest_album,src))
-            c.execute('DELETE FROM releases WHERE id=?',(src,))
-            if old_album!=dest_album:
-                c.execute('DELETE FROM albums WHERE id=?',(old_album,))
+            c.execute('UPDATE catalog SET album_id=? WHERE album_id=?',(target,src))
+            c.execute('UPDATE identities SET album_id=? WHERE album_id=?',(target,src))
+            c.execute('UPDATE OR IGNORE album_migration SET album_id=? WHERE album_id=?',(target,src))
+            c.execute('DELETE FROM albums WHERE id=?',(src,))
             validate(c)
             return dict(ok=True,backup=backup.name)

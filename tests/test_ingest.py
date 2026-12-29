@@ -240,16 +240,16 @@ class ImportFixture(unittest.TestCase):
         self.assertNotIn('Ephemeral evidence',json.dumps(selected))
         self.assertEqual(self.store.all('SELECT * FROM external_links'),[])
     def test_v6_migration_and_backup(self):
-        with sqlite3.connect(self.root/'db') as c:
-            c.execute('PRAGMA foreign_keys=OFF')
-            for table, in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'import_%'").fetchall():
-                c.execute('DROP TABLE '+table)
-            c.execute('PRAGMA user_version=6')
-        self.store=Store(self.root/'db')
-        self.assertEqual(self.store.one('PRAGMA user_version')['user_version'],7)
-        self.assertTrue(list(self.root.glob('db.v6-*.sqlite')))
-        snapshot(self.root/'db',self.root/'snapshot');restore(self.root/'snapshot',self.root/'restored')
-        self.assertEqual(Store(self.root/'restored'/'resoneth.sqlite').one('PRAGMA user_version')['user_version'],7)
+        from core.catalog import V2,V3,V4,V5,V6
+        from core.db import SCHEMA
+        db=self.root/'legacy'
+        with sqlite3.connect(db) as c:
+            c.executescript(SCHEMA+V2+V3+V4+V5+V6+'ALTER TABLE sources DROP COLUMN original;ALTER TABLE edits DROP COLUMN value;PRAGMA user_version=6;')
+        self.store=Store(db)
+        self.assertEqual(self.store.one('PRAGMA user_version')['user_version'],8)
+        self.assertTrue(list(self.root.glob('legacy.v6-*.sqlite')))
+        snapshot(db,self.root/'snapshot');restore(self.root/'snapshot',self.root/'restored')
+        self.assertEqual(Store(self.root/'restored'/'resoneth.sqlite').one('PRAGMA user_version')['user_version'],8)
     def test_flac_integrity_and_corruption(self):
         self.tone();r=analyze(self.source)
         self.assertEqual(r['integrity'],'verified')
@@ -259,7 +259,7 @@ class ImportFixture(unittest.TestCase):
     def test_disabled_api_lan_guard(self):
         client=TestClient(create_app(self.root/'api',self.music),headers={'X-Resoneth':'1'})
         self.assertFalse(client.get('/api/v1/import/status').json()['configured'])
-        self.assertEqual(client.get('/api/v1/health').json()['schema'],7)
+        self.assertEqual(client.get('/api/v1/health').json()['schema'],8)
         self.assertEqual(client.post('/api/v1/import/discover',json={},headers={'X-Resoneth':'0'}).status_code,403)
 
     def test_actual_tag_edit_through_full_additive_workflow(self):
@@ -401,7 +401,7 @@ class ImportFixture(unittest.TestCase):
         self.store.execute("INSERT INTO jobs(id,state,started) VALUES('before','running',1)")
         scan(self.store,self.music,'before',read=tags)
         existing=self.store.all('SELECT * FROM tracks')
-        release=self.store.one('SELECT id FROM releases')['id']
+        release=self.store.one('SELECT id FROM albums')['id']
         booklet=self.incoming/'booklet.pdf';booklet.write_bytes(b'%PDF-fixture')
         self.tone();d=self.discover()
         self.ingest.analyze(d['id'],Analyze(revision=d['revision'],deep=True))
@@ -979,7 +979,7 @@ class ImportFixture(unittest.TestCase):
         old.parent.mkdir(parents=True);old.write_bytes(b'old fixture')
         self.store.execute("INSERT INTO jobs(id,state,started) VALUES('before','running',1)")
         scan(self.store,self.music,'before',read=tags)
-        release=self.store.one('SELECT id FROM releases')['id']
+        release=self.store.one('SELECT id FROM albums')['id']
         self.store.execute("INSERT INTO external_links VALUES('release',?,'Discogs','123','manual',1)",(release,))
         matches=self.ingest.candidates('Different title','Different artist',[],[dict(provider='Discogs',external_id='123')])
         self.assertEqual(matches[0]['id'],release)

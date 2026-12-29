@@ -25,13 +25,13 @@ class WikidataCandidateTests(unittest.TestCase):
         with TemporaryDirectory() as d:
             store=Store(Path(d)/"test.sqlite")
             with store.connect() as c:
-                c.execute("INSERT INTO albums(id,title,artist) VALUES('a','Album','Artist')")
+
                 for i,year in enumerate(("1999","2020")):
                     tid=f"t{i}"; rid=f"r{i}"
                     c.execute("INSERT INTO tracks(id,path,title,artist,album,album_artist,genre,disc,track,duration,codec,mtime_ns,size) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                               (tid,f"edition{i}/track.flac","Example","Artist","Album","Artist","Rock",1,1,140,"FLAC",1,1))
-                    c.execute("INSERT INTO releases(id,album_id,folder) VALUES(?,?,?)",(rid,"a",f"edition{i}"))
-                    c.execute("INSERT INTO catalog(track_id,release_id,issues,year,edition,compilation,soundtrack) VALUES(?,?,?,?,?,?,?)",
+                    c.execute("INSERT INTO albums(id,title,artist,folder) VALUES(?,'Album',?,?)",(rid,"Artist",f"edition{i}"))
+                    c.execute("INSERT INTO catalog(track_id,album_id,issues,year,edition,compilation,soundtrack) VALUES(?,?,?,?,?,?,?)",
                               (tid,rid,"[]",year,f"Edition {i}",0,0))
             result=search(store,"Example",0,30)
             self.assertEqual(result["total"],2)

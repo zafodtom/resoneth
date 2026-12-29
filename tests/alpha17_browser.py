@@ -29,7 +29,7 @@ def verify(browser,base,draft):
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1'),(name,w)
             header=page.locator('header.top')
             assert header.evaluate('el=>el.scrollWidth<=el.clientWidth+1'),(name,w)
-            if w<1024:
+            if w<1024 and name!='import':
                 header.locator('.compact-menu').click()
                 expect(header.get_by_role('link')).to_have_count(8)
                 for item in header.get_by_role('link').all():
@@ -115,6 +115,7 @@ def verify(browser,base,draft):
     held.clear()
     page.route('**/drafts/*/preview',hold)
     page.locator('.import-drafts button').first.click()
+    for _ in range(6):page.get_by_role('button',name='Pokračovat',exact=True).click()
     page.get_by_text('Sestavuji náhled…').first.wait_for()
     page.wait_for_timeout(600)
     assert len(held)==1
@@ -123,11 +124,12 @@ def verify(browser,base,draft):
     page.wait_for_timeout(500)
     assert len(held)==1
     held.pop().continue_()
-    expect(page.get_by_text('Potvrdit import',exact=True)).to_be_disabled()
-    viewport('import','.import-tabs')
+    expect(page.get_by_role('dialog').get_by_text('Importovat',exact=True)).to_be_disabled()
+    viewport('import','.import-wizard')
+    page.get_by_role('button',name='Zavřít',exact=True).click()
     page.get_by_role('button',name='Originály po importu').click()
     page.get_by_text('Žádné originály nečekají na rozhodnutí.').wait_for()
-    assert not page.locator('.import-tabs').count()
+    assert not page.locator('.import-wizard').count()
     assert not errors,errors
     page.close()
     print('alpha.17: 21 viewport combinations, navigation, delayed status, 504 and blocked retry passed')

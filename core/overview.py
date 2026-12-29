@@ -5,7 +5,7 @@ import threading
 import time
 
 TABLES = {
-    'catalog': ('tracks','catalog','albums','releases','unavailable','settings','import_analysis'),
+    'catalog': ('tracks','catalog','albums','unavailable','settings','import_analysis'),
     'history': ('history','devices'),
     'ratings': ('preferences',),
 }
@@ -44,9 +44,9 @@ def calculate(c, section):
             count(nullif(t.dr,'')) + (SELECT count(DISTINCT s.track_id) FROM import_analysis ia
                 JOIN sources s ON s.digest=ia.audio_identity JOIN tracks dt ON dt.id=s.track_id
                 WHERE ia.method='resoneth-dr-v2' AND json_extract(ia.result,'$.value') IS NOT NULL AND coalesce(dt.dr,'')='') dr,
-            count(DISTINCT release_id) releases,count(DISTINCT r.album_id) albums,
+            count(DISTINCT c.album_id) albums,
             count(nullif(issues,'')) problems FROM tracks t JOIN catalog c ON t.id=c.track_id
-            JOIN releases r ON r.id=c.release_id"""),
+            """),
         **one("""SELECT count(*) artists FROM (SELECT artist FROM tracks UNION
             SELECT artist FROM albums) WHERE artist<>''"""),
         **one("SELECT count(*) missing FROM unavailable"),

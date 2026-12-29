@@ -21,6 +21,9 @@ class QueueChange(Model):
     values: list[str]=Field(default_factory=list,max_length=100000)
     genre_main: str=Field(default="",max_length=500)
     genre_sub: str=Field(default="",max_length=500)
+    playlist_sort:Literal['name','artist','album','duration','position']='position'
+    playlist_desc:bool=False
+    playlist_query:str=Field(default='',max_length=200)
     playlist_revision: int | None=Field(default=None,ge=0)
     edition_track: str=Field(default="",max_length=128)
     album_artist: str=Field(default="",max_length=500)

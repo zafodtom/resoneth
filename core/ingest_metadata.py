@@ -1,7 +1,8 @@
 """Conservative draft-only inference from explicit tags and naming conventions."""
 import re
 from pathlib import PurePosixPath
-from .catalog import key
+from .catalog import key, disc_folder
+from .albums import classify
 
 DISC = re.compile(r'(?i)^(?:CD|Disc|Disk)[ _.-]*(\d{1,2})$')
 TRACK = re.compile(r'^(\d{1,3})(?:\s*[-_.]\s*|\s+)(.+)$')
@@ -35,18 +36,20 @@ def infer(payload,store,now):
     common=artists or (performers if not album_credits and len(existing_artists)==1 and payload.get('kind')=='album' else '')
     if not common and not album_credits and not existing_artists and hint:common=hint[1]
     if common.casefold() in ('various artists','variousartists','various','různí interpreti'):
-        payload['kind']='compilation'
+        payload['kind']='various'
     albums={t.get('album') for t in tags if t.get('album')}
     if hint and (albums and albums!={hint[2]} or album_credits and album_credits!={hint[1]}):hint=None
     album=consensus([t.get('album') for t in tags]) or (hint[2] if hint and not albums else '')
     dates={t.get('date') for t in tags if t.get('date')}
     date=consensus(list(dates)) or (hint[3] if hint and not dates else '')
     genre=consensus([t.get('genre') for t in tags])
+    kinds={classify(t,common) for t in tags}
+    if len(kinds)==1 and 'album' not in kinds:payload['kind']=kinds.pop()
     disc_values=[]
     for row in rows:
         path=PurePosixPath(row['path']);t=row['effective']
-        match=DISC.fullmatch(path.parent.name)
-        disc_values.append(number(t.get('discnumber')) or (int(match[1]) if match else 0))
+        _,inferred=disc_folder(path.parent)
+        disc_values.append(number(t.get('discnumber')) or inferred)
     multidisc=any(n>1 for n in disc_values) or any(number(t.get('disctotal'))>1 for t in tags)
     for row,disc in zip(rows,disc_values):
         t=row['effective'];stem=PurePosixPath(row['path']).stem

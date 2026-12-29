@@ -17,8 +17,7 @@ def project(c, t):
     index_track(c,t)
     if 'year' in t:
         c.execute('UPDATE catalog SET year=? WHERE track_id=?',(t['year'],t['id']))
-    album,release = c.execute("""SELECT r.album_id,r.id FROM catalog x JOIN releases r
-        ON x.release_id=r.id WHERE x.track_id=?""",(t['id'],)).fetchone()
+    album=c.execute('SELECT album_id FROM catalog WHERE track_id=?',(t['id'],)).fetchone()[0]
     name = key(t['artist'])
     reserved=c.execute('SELECT value FROM settings WHERE key=?',('artist-key:'+name,)).fetchone()
     c.execute('INSERT OR IGNORE INTO artist_names VALUES(?,?)',(name,reserved[0] if reserved else identity('artist',name)))
@@ -28,7 +27,7 @@ def project(c, t):
         linked=c.execute("SELECT person FROM roles WHERE role='artist' AND track_id=?",(t['id'],)).fetchone()
         if linked:
             artist=linked[0]
-    c.execute('INSERT OR REPLACE INTO identities VALUES(?,?,?,?)',(t['id'],artist,album,release))
+    c.execute('INSERT OR REPLACE INTO identities VALUES(?,?,?)',(t['id'],artist,album))
 
 
 class Patch(BaseModel):
@@ -82,31 +81,12 @@ def retain_group(c, ids, changes):
                     c.execute("INSERT OR REPLACE INTO settings VALUES(?,?)",('artist-key:'+old,identity('vacated',old,rows[0][1])))
     if not {'album','album_artist'}.intersection(changes):
         return
-    rows=c.execute("""SELECT x.track_id,a.id,a.artist,a.title,s.track_id,x.compilation
-        FROM catalog x JOIN releases r ON r.id=x.release_id JOIN albums a ON a.id=r.album_id
-        LEFT JOIN sources s ON s.track_id=x.track_id
-        WHERE a.id=(SELECT album_id FROM identities WHERE track_id=?)""",(ids[0],)).fetchall()
-    if not rows or {r[0] for r in rows}!=selected or any(r[5] or not r[4] for r in rows):
-        return
-    _,album,artist,title,_,_=rows[0]
-    def target(field,current):
-        if field not in changes:
-            return current
-        values={changes[field] or current for r in rows}
-        return values.pop().strip() if len(values)==1 else ''
-    new_artist=target('album_artist',artist)
-    new_title=target('album',title)
-    if not all((artist,title,new_artist,new_title)):
-        return
-    old_key=identity('album',key(artist),key(title),'')
-    new_key=identity('album',key(new_artist),key(new_title),'')
-    mapping=c.execute("SELECT value FROM settings WHERE key=?",('album-key:'+new_key,)).fetchone()
-    candidate=mapping[0] if mapping else new_key
-    if candidate!=album and c.execute('SELECT 1 FROM albums WHERE id=?',(candidate,)).fetchone():
-        return
-    if old_key!=new_key:
-        c.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',('album-key:'+old_key,identity('vacated',old_key,album)))
-        c.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',('album-key:'+new_key,album))
+    row=c.execute('SELECT a.* FROM albums a JOIN catalog x ON a.id=x.album_id WHERE x.track_id=?',(ids[0],)).fetchone()
+    if not row:return
+    album=row['id']
+    if selected!={r[0] for r in c.execute('SELECT track_id FROM catalog WHERE album_id=?',(album,))}:return
+    new_artist=changes.get('album_artist') or row['artist']
+    new_title=changes.get('album') or row['title']
     c.execute('UPDATE albums SET artist=?,title=? WHERE id=?',(new_artist,new_title,album))
 
 
@@ -139,13 +119,11 @@ def router(store,music=None):
             c.execute('BEGIN IMMEDIATE' if body.confirm else 'BEGIN')
             if body.album_scope is not None:
                 members=c.execute("""SELECT x.track_id,x.release_id,x.compilation FROM catalog x
-                    JOIN releases r ON r.id=x.release_id WHERE r.album_id=?""",(body.album_scope,)).fetchall()
+                    WHERE x.album_id=?""",(body.album_scope,)).fetchall()
                 if {row[0] for row in members}!=set(body.ids) or len({row[1] for row in members})!=1:
                     raise HTTPException(409,'Rozsah alba se změnil. Znovu otevřete album.')
                 if set(changes)-{'album','album_artist','genre','year'} or any(v is None for v in changes.values()):
                     raise HTTPException(422,'Neplatná úprava alba.')
-                if any(row[2] for row in members) and set(changes)-{'genre'}:
-                    raise HTTPException(409,'Přejmenování kompilace vyžaduje samostatnou kontrolu.')
             restore={}
             if None in changes.values():
                 from .library import read_tags
@@ -260,18 +238,14 @@ def router(store,music=None):
     def edition(track:str,action:str):
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
-            row=c.execute("""SELECT album_id,release_id FROM catalog JOIN releases ON releases.id=release_id
+            row=c.execute("""SELECT album_id,release_id FROM catalog
                            WHERE track_id=?""",(track,)).fetchone()
             if not row:
                 raise HTTPException(404)
             album,release=row
             if action in ('cover','reset'):
                 c.execute('DELETE FROM settings WHERE key=?',('cover:'+release,))
-            if action=='unprefer':
-                c.execute('DELETE FROM choices WHERE album_id=?',(album,))
-            elif action=='prefer':
-                c.execute('INSERT OR REPLACE INTO choices VALUES(?,?)',(album,release))
-            elif action=='cover':
+            if action=='cover':
                 c.execute('INSERT OR REPLACE INTO illustrations VALUES(?,?)',(release,track))
             elif action=='reset':
                 c.execute('DELETE FROM illustrations WHERE release_id=?',(release,))

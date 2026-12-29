@@ -34,7 +34,7 @@ def check(page):
         assert nav.evaluate('el => el.getBoundingClientRect().right <= innerWidth')
     page.set_viewport_size(original)
     assert page.locator('.s-dashboard-summary').count()==2
-    assert page.locator('.s-stats button').count()==6
+    assert page.locator('.s-stats button').count()==5
     assert page.locator('.s-dashboard-summary .s-tools').first.evaluate('el => parseFloat(getComputedStyle(el).gap)>0')
     assert page.locator('.area-overview aside').count()==0
     page.keyboard.press("Control+k")
@@ -57,16 +57,17 @@ def check(page):
     save.click()
     page.get_by_text('Smoke test',exact=True).wait_for()
     nav.get_by_role('link',name='Knihovna',exact=True).click()
-    tab('Kompilace')
-    assert not page.locator('aside button[aria-current="page"]').count()
+    tab('Alba')
+    page.get_by_label('Typ alba').select_option('compilation')
+    assert not page.locator('aside').get_by_text('Kompilace',exact=True).count()
     assert not page.locator('aside').get_by_text('Oblíbené',exact=True).count()
     nav.get_by_role('link',name='Playlisty',exact=True).click()
     tab('Oblíbené')
     page.get_by_role('heading',name='Oblíbené',exact=True).wait_for()
-    tab('Nelíbí se')
-    page.get_by_role('heading',name='Nelíbí se',exact=True).wait_for()
+    tab('Neoblíbené')
+    page.get_by_role('heading',name='Neoblíbené',exact=True).wait_for()
     assert '/playlists' in page.url
-    tab('Playlisty')
+    tab('Selection')
     nav.get_by_role('link',name='Knihovna',exact=True).click()
     tab('Interpreti')
     tile=page.locator('.s-tiles article').first
@@ -205,7 +206,7 @@ def check(page):
     expect(page.get_by_role('heading',name='Tip na album')).to_be_visible()
     page.locator('.s-album-tip .s-cover').wait_for()
     assert page.locator('.s-album-tip .s-cover').evaluate('el => el.getBoundingClientRect().width <= 77')
-    page.wait_for_function("document.querySelectorAll('.s-stats button').length===6")
+    page.wait_for_function("document.querySelectorAll('.s-stats button').length===5")
     # Wait for an actual 30-second overview polling response, not a short sleep.
     with page.expect_response('**/api/v1/studio/overview',timeout=40000):
         page.wait_for_timeout(31000)

@@ -99,7 +99,7 @@ class TestRange(unittest.TestCase):
                     track=1,disc=1,duration=9,sample_rate=8000,bits=24,channels=1,codec='FLAC',dr='07',album_dr='08')
             store.execute("INSERT INTO jobs(id,state,started) VALUES('fixture','running',1)")
             scan(store,music,'fixture',read=fixture)
-            rid=store.one('SELECT id FROM releases')['id']
+            rid=store.one('SELECT id FROM albums')['id']
             run_once(music,req,res)
             client=TestClient(app,headers={'X-Resoneth':'1'})
             url='/api/v1/import/dr'
@@ -124,7 +124,7 @@ class TestRange(unittest.TestCase):
             self.assertEqual(dr_catalog.status(engine)['reused'],1)
             self.assertEqual(len(list(req.glob('*.catalog_dr.json'))),request_count)
             from core.library import search
-            self.assertEqual(search(store,'',0,10)['items'][0]['dr_source'],'tag')
+            self.assertEqual(search(store,'',0,10)['items'][0]['dr_source'],'resoneth-dr-v2')
             store.execute("UPDATE tracks SET dr=NULL,album_dr=NULL")
             displayed=search(store,'',0,10)['items'][0]
             self.assertEqual((displayed['dr'],displayed['album_dr'],displayed['dr_source']),('41','41','resoneth-dr-v2'))

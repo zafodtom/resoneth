@@ -478,7 +478,7 @@ def identify(store,release,automatic,manager=None,order=None):
     return 'linked'
 
 
-AUTO_RELEASES = """ FROM articles a JOIN releases r ON r.id=a.entity
+AUTO_RELEASES = """ FROM articles a JOIN albums r ON r.id=a.entity
     WHERE a.kind='release' AND a.source='MusicBrainz'
     AND (json_extract(a.data,'$.matched')='Automaticky podle vydání'
          OR EXISTS(SELECT 1 FROM external_links l WHERE l.kind='release' AND l.entity=r.id
@@ -804,7 +804,7 @@ def batch_router(store,manager=None):
                         page.extend(enrichment_page(store,job,manager.adapters))
                     row=page[0] if page else None
                 else:
-                    row = store.one("""SELECT r.id FROM releases r WHERE r.id>?
+                    row = store.one("""SELECT r.id FROM albums r WHERE r.id>?
                         AND NOT EXISTS(SELECT 1 FROM articles WHERE kind='release' AND entity=r.id
                         AND source='MusicBrainz') ORDER BY r.id LIMIT 1""",(job['cursor'],))
                 if not row:
@@ -879,18 +879,18 @@ def batch_router(store,manager=None):
             active = running
             if job['state']=='running' and not running:
                 job['state']='paused'
-        sql = """ FROM settings s JOIN releases r ON r.id=substr(s.key,length('info-review:')+1)
-            JOIN albums a ON a.id=r.album_id WHERE s.key GLOB 'info-review:*'
+        sql = """ FROM settings s JOIN albums r ON r.id=substr(s.key,length('info-review:')+1)
+             WHERE s.key GLOB 'info-review:*'
             AND EXISTS(SELECT 1 FROM catalog WHERE release_id=r.id)
             AND NOT EXISTS(SELECT 1 FROM articles WHERE kind='release' AND entity=r.id AND source='MusicBrainz')"""
-        items = store.all("""SELECT a.artist,a.title,r.id,json_array_length(s.value) hits,(SELECT track_id FROM catalog
-            WHERE release_id=r.id LIMIT 1) track"""+sql+' ORDER BY a.artist,a.title,r.id LIMIT 10 OFFSET ?',
+        items = store.all("""SELECT r.artist,r.title,r.id,json_array_length(s.value) hits,(SELECT track_id FROM catalog
+            WHERE release_id=r.id LIMIT 1) track"""+sql+' ORDER BY r.artist,r.title,r.id LIMIT 10 OFFSET ?',
                           (max(0,offset),))
-        flagged=store.all("""SELECT a.artist,a.title,r.id,min(c.track_id) track FROM external_fields f
-            JOIN releases r ON r.id=f.entity JOIN albums a ON a.id=r.album_id JOIN catalog c ON c.release_id=r.id
+        flagged=store.all("""SELECT r.artist,r.title,r.id,min(c.track_id) track FROM external_fields f
+            JOIN albums r ON r.id=f.entity  JOIN catalog c ON c.release_id=r.id
             WHERE f.kind='release' AND f.provider='MusicBrainz' AND f.field='automatic_check' AND f.state='review'
-            GROUP BY r.id ORDER BY a.artist,a.title,r.id LIMIT 10 OFFSET ?""",(max(0,offset),))
-        return dict(job,flagged=flagged,flagged_total=store.one("SELECT count(*) n FROM external_fields f JOIN releases r ON r.id=f.entity WHERE f.kind='release' AND f.provider='MusicBrainz' AND f.field='automatic_check' AND f.state='review'")['n'],active=active,items=items,total=store.one('SELECT count(*) n'+sql)['n'])
+            GROUP BY r.id ORDER BY r.artist,r.title,r.id LIMIT 10 OFFSET ?""",(max(0,offset),))
+        return dict(job,flagged=flagged,flagged_total=store.one("SELECT count(*) n FROM external_fields f JOIN albums r ON r.id=f.entity WHERE f.kind='release' AND f.provider='MusicBrainz' AND f.field='automatic_check' AND f.state='review'")['n'],active=active,items=items,total=store.one('SELECT count(*) n'+sql)['n'])
 
     @api.post('/defer/{release}')
     def defer(release:str):
@@ -922,7 +922,7 @@ def batch_router(store,manager=None):
                 elif action=='enrich':
                     job['planned']=store.one("SELECT count(*) n FROM ("+enrichment_entities(job['mode'],manager.adapters,job.get('scope','all'))+")")['n']
                 else:
-                    job['planned']=store.one("""SELECT count(*) n FROM releases r WHERE NOT EXISTS(
+                    job['planned']=store.one("""SELECT count(*) n FROM albums r WHERE NOT EXISTS(
                         SELECT 1 FROM articles WHERE kind='release' AND entity=r.id AND source='MusicBrainz')""")['n']
             elif action!='resume' or 'cursor' not in job or job['state']=='done':
                 raise HTTPException(409,'Spusťte novou úlohu.')

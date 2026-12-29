@@ -49,8 +49,12 @@ def check(root):
             assert 'Import alb' in card.inner_text()
             card.click()
             page.locator('.import-drafts button').first.click()
-            tabs=page.get_by_role('navigation',name='Pracovní prostor importu')
-            tabs.get_by_role('button',name='Metadata',exact=True).click()
+            dialog=page.get_by_role('dialog',name='Import alba')
+            step=dialog.get_by_role('button',name='Pokračovat',exact=True)
+            dialog.get_by_text('1 / 8 · Původní údaje').wait_for()
+            step.click()
+            dialog.get_by_text('2 / 8 · Externí zdroje').wait_for()
+            step.click()
             page.locator('.import-fields').get_by_label('Album',exact=True).fill('Edited fixture')
             page.wait_for_function("document.querySelector('.import-fields input') !== null")
             for _ in range(70):
@@ -58,21 +62,25 @@ def check(root):
                 if current['payload']['files'][audio_index]['effective']['album']=='Edited fixture':break
                 time.sleep(.1)
             assert engine.draft(draft['id'])['payload']['files'][audio_index]['effective']['album']=='Edited fixture'
-            tabs.get_by_role('button',name='Skladby',exact=True).click()
+            step.click()
             table=page.locator('.import-table')
             assert table.get_by_role('textbox',name='Název').input_value()=='Tone'
             table.get_by_role('checkbox',name='Upravit').check()
             assert table.get_by_role('checkbox',name='Importovat').is_checked()
             table.get_by_role('button',name='Detail').click()
             page.get_by_label('Název',exact=True).wait_for()
-            tabs.get_by_role('button',name='Obaly a soubory',exact=True).click()
+            step.click()
             page.get_by_text('Obaly a doprovodné materiály',exact=True).wait_for()
             assert page.locator('summary').filter(has_text='Možná duplicita').count()==1
             assert page.locator('summary').filter(has_text='2×').count()==1
+            dialog.get_by_role('button',name='Zavřít',exact=True).click()
             page.get_by_role('button',name='Chybové úlohy').click()
             page.get_by_role('heading',name='Chybové úlohy').wait_for()
             page.get_by_role('button',name='Aktivní importy').click()
-            tabs.get_by_role('button',name='Obaly a soubory',exact=True).wait_for()
+            page.locator('.import-drafts button').first.click()
+            dialog.get_by_text('5 / 8 · Obaly a soubory').wait_for()
+            step.click()
+            dialog.get_by_text('6 / 8 · Dynamický rozsah').wait_for()
             assert not errors,errors
             from alpha17_browser import verify
             verify(browser,f'http://127.0.0.1:{sock.getsockname()[1]}',draft)

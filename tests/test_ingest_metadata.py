@@ -48,6 +48,6 @@ class DraftMetadata(unittest.TestCase):
     def test_various_artists_not_assigned_as_performer(self):
         row=item('Various Artists - Compilation/01.flac')
         data=dict(kind='album',files=[row]);infer(data,self.store,1)
-        self.assertEqual(data['kind'],'compilation')
+        self.assertEqual(data['kind'],'various')
         self.assertEqual(row['effective']['albumartist'],'Various Artists')
         self.assertNotIn('artist',row['effective'])

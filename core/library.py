@@ -5,6 +5,7 @@ import re
 import time
 from pathlib import Path
 from .db import uid
+from .albums import series
 from .catalog import disc_folder, disc_agrees, DISC_MARK
 import json
 from collections import Counter, defaultdict
@@ -44,7 +45,7 @@ def read_tags(file, relative):
         raise ValueError("Unsupported audio")
     tags = audio.tags or {}
     aliases={
-        "disctotal":("totaldiscs","TXXX:TOTALDISCS"),"orchestra":("TXXX:ORCHESTRA",),
+        "releasetype":("musicbrainz_albumtype",),"disctotal":("totaldiscs","TXXX:TOTALDISCS"),"orchestra":("TXXX:ORCHESTRA",),
         "soloist":("TXXX:SOLOIST",),"producer":("TXXX:PRODUCER",),"composer":("TCOM","©wrt"),"lyricist":("TEXT",),"conductor":("TPE3",),
         "originaldate":("TDOR","TORY"),"tracktotal":("totaltracks","TXXX:TRACKTOTAL"),"date":("TDRC","TYER","©day"),"compilation":("TCMP","cpil"),
         "label":("LABEL","TPUB","publisher"),"catalognumber":("CATALOGNUMBER","catalogno","TXXX:CATALOGNUMBER"),"media":("MEDIA","TMED"),
@@ -107,12 +108,11 @@ def retain_editions(c, known, moved):
         new=row[0]
         if new in old or old[release]!={r[0] for r in c.execute('SELECT track_id FROM catalog WHERE release_id=?',(new,))}:
             continue
-        target=c.execute('SELECT folder,album_id FROM releases WHERE id=?',(new,)).fetchone()
-        if c.execute('UPDATE releases SET folder=? WHERE id=? AND album_id=?',(target[0],release,target[1])).rowcount:
-            c.execute('UPDATE edition_keys SET edition=(SELECT edition FROM edition_keys WHERE release_id=?) WHERE release_id=?',(new,release))
-            c.execute('UPDATE catalog SET release_id=? WHERE release_id=?',(release,new))
-            c.execute('UPDATE identities SET release_id=? WHERE release_id=?',(release,new))
-            c.execute('UPDATE choices SET release_id=? WHERE release_id=?',(release,new))
+        target=c.execute('SELECT folder,series FROM albums WHERE id=?',(new,)).fetchone()
+        if target:
+            c.execute('UPDATE albums SET folder=?,series=? WHERE id=?',(target[0],target[1],release))
+            c.execute('UPDATE catalog SET album_id=? WHERE album_id=?',(release,new))
+            c.execute('UPDATE identities SET album_id=? WHERE album_id=?',(release,new))
 
 
 def scan(store, root, job_id, read=read_tags, full=False):
@@ -204,7 +204,7 @@ def scan(store, root, job_id, read=read_tags, full=False):
                 else:
                     edition,disc=disc_folder(parent)
                     if disc:
-                        related[edition].append(str((parent/cover).relative_to(root)))
+                        related[(edition,series(parent/"track"))].append(str((parent/cover).relative_to(root)))
                 cover_cache[directory]=str((Path(directory)/cover).relative_to(root))
             for name in sorted(names):
                 file=Path(directory)/name
@@ -225,7 +225,7 @@ def scan(store, root, job_id, read=read_tags, full=False):
             edition,disc=disc_folder(folder)
             artwork=(cover_cache.get(str(folder)) or
                      (cover_cache.get(str(folder.parent)) if disc or len(Path(rel).parts)>3 else None) or
-                     next(iter(related[edition]),None) or next(iter(related[folder]),None) or
+                     next(iter(related[(edition,series(file))]),None) or next(iter(related[folder]),None) or
                      (next(iter(related[folder.parent]),None) if disc else None))
             try:
                 relative_path(rel)
@@ -311,8 +311,7 @@ def scan(store, root, job_id, read=read_tags, full=False):
                         ((known[p]["id"],time.time()) for p in known.keys()-seen-moved))
                     c.executemany("DELETE FROM unavailable WHERE track_id=?",
                         ((known[p]["id"],) for p in seen.intersection(known)))
-            c.execute("DELETE FROM releases WHERE id NOT IN (SELECT release_id FROM catalog)")
-            c.execute("DELETE FROM albums WHERE id NOT IN (SELECT album_id FROM releases)")
+            c.execute("DELETE FROM albums WHERE id NOT IN (SELECT album_id FROM catalog)")
             c.execute("UPDATE jobs SET state=?,ended=?,message=? WHERE id=?",
                       (state,time.time(),{"failed":"Zdroj hudby přestal být dostupný.","empty":"Nenalezeny žádné zvukové soubory.",
                        "partial":"Některé soubory nelze přečíst nebo se změnil zdroj. Dostupnost zachována."}.get(state,""),job_id))

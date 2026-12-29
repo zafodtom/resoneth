@@ -21,7 +21,7 @@ from .transfer import handoff
 from .studio import studio_router, full_scan
 from protocol.messages import media_path, MAX_QUEUE, VERSION
 
-APP_VERSION="0.9.0-alpha.17"
+APP_VERSION="0.9.0-alpha.18"
 def studio_selection(store,body):
     """Expand a Studio shortcut using one read snapshot, retaining playlist duplicates."""
     play_list = body.scope=='playlist' and body.operation=='replace' and body.start
@@ -34,13 +34,12 @@ def studio_selection(store,body):
         if body.scope=='random_sample':
             return [r[0] for r in c.execute('SELECT id FROM tracks WHERE id NOT IN (SELECT track_id FROM unavailable) AND id NOT IN (SELECT track_id FROM preferences WHERE value=-1) ORDER BY random() LIMIT 100')]
         if body.scope=='playlist':
-            row=c.execute('SELECT revision FROM playlists WHERE id=?',(body.value,)).fetchone()
-            if not row or body.playlist_revision!=row[0]:
+            from .playlists import header,selection
+            if body.playlist_revision!=header(c,body.value)['revision']:
                 raise HTTPException(409,'Playlist se změnil. Obnovte seznam.')
-            rows=c.execute("""SELECT track_id FROM playlist_items WHERE playlist_id=?
-                AND track_id NOT IN (SELECT track_id FROM unavailable)
-                AND (?!='random' OR track_id NOT IN (SELECT track_id FROM preferences WHERE value=-1))
-                ORDER BY position LIMIT ?""", (body.value,body.mode,MAX_QUEUE+1))
+            sql,args,order=selection(body.value,getattr(body,'playlist_sort','position'),getattr(body,'playlist_desc',False),
+                                     getattr(body,'playlist_query',''),True,body.mode=='random')
+            rows=c.execute('SELECT t.id'+sql+order+' LIMIT ?',(*args,MAX_QUEUE+1))
         else:
             if body.values and body.scope not in ('catalog_artist','release'):
                 raise HTTPException(422,'Neplatný hromadný výběr')
@@ -54,7 +53,7 @@ def studio_selection(store,body):
                 clause='t.id IN (SELECT track_id FROM roles WHERE person=?)'
                 args.append(body.value)
             elif body.scope=='release':
-                clause='r.id IN (SELECT value FROM selected_values)'
+                clause='a.id IN (SELECT value FROM selected_values)'
             else:
                 clause="""t.id IN (SELECT track_id FROM track_genres JOIN genre_map USING(alias)
                     WHERE main=? AND (?='' OR sub=?))"""
@@ -64,9 +63,9 @@ def studio_selection(store,body):
                     WHERE main=? AND (?=\'\' OR sub=?))"""
                 args.extend([body.genre_main,body.genre_sub,body.genre_sub])
             rows=c.execute("""SELECT t.id FROM tracks t JOIN catalog c ON t.id=c.track_id
-                JOIN releases r ON r.id=c.release_id JOIN albums a ON a.id=r.album_id
+                JOIN albums a ON a.id=c.album_id
                 WHERE t.id NOT IN (SELECT track_id FROM unavailable) AND """+clause+
-                " ORDER BY a.artist,a.title,r.folder,t.disc,t.track,t.path LIMIT ?",(*args,MAX_QUEUE+1))
+                " ORDER BY a.artist,a.title,a.folder,t.disc,t.track,t.path LIMIT ?",(*args,MAX_QUEUE+1))
         return [r[0] for r in rows]
 
 def create_app(db_path=None,music_root=None,web_root=None):
@@ -255,7 +254,7 @@ def create_app(db_path=None,music_root=None,web_root=None):
         saved=store.one("SELECT value FROM settings JOIN catalog ON key='cover:'||release_id WHERE track_id=?",(id,))
         if saved:
             return Response(saved['value'],media_type='image/jpeg',headers={'Cache-Control':'private, no-cache'})
-        preferred=store.one("""SELECT s.value,r.folder FROM catalog c JOIN releases r ON r.id=c.release_id
+        preferred=store.one("""SELECT s.value,r.folder FROM catalog c JOIN albums r ON r.id=c.release_id
             JOIN settings s ON s.key='import-cover:'||r.id WHERE c.track_id=?""",(id,))
         if preferred and preferred['value'] in (preferred['folder']+'/cover.jpg',preferred['folder']+'/cover.png'):
             try:
@@ -291,8 +290,8 @@ def create_app(db_path=None,music_root=None,web_root=None):
                         return FileResponse(path,headers={"Cache-Control":"private, no-cache"})
                 except (ValueError,OSError):
                     pass
-        fallback=store.one("""SELECT value FROM catalog c JOIN releases r ON r.id=c.release_id
-            JOIN settings ON key IN ('info-image:release:'||r.id,'info-image:album:'||r.album_id)
+        fallback=store.one("""SELECT value FROM catalog c JOIN albums r ON r.id=c.release_id
+            JOIN settings ON key IN ('info-image:release:'||r.id,'info-image:album:'||r.id)
             WHERE c.track_id=? ORDER BY key LIKE 'info-image:release:%' DESC LIMIT 1""",(original_id,))
         if fallback:
             return Response(fallback['value'],media_type='image/jpeg',headers={'Cache-Control':'private, no-cache'})

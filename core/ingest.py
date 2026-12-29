@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 from typing import Literal
 from .db import uid
-from . import dr, dr_catalog
+from . import dr, dr_catalog, artist_match
 from .ingest_metadata import infer
 from .library import read_tags,FIELDS
 from .management import project
@@ -60,9 +60,14 @@ class Revision(BaseModel):
 class Analyze(Revision):
     deep:bool=False
 
+class ArtistChoice(BaseModel):
+    id:str=Field(max_length=100)
+    alias:bool=False
+
 class Edit(Revision):
+    people:dict[str,ArtistChoice]|None=Field(default=None,max_length=2000)
     files:dict[str,dict]=Field(max_length=MAX_FILES)
-    kind:Literal['album','compilation','soundtrack','singles']='album'
+    kind:Literal['album','compilation','soundtrack','various','singles']='album'
     cover:str|None=None
     embedded:Literal['keep','missing','replace','remove']='keep'
 
@@ -299,7 +304,12 @@ class Ingest:
 
     def list(self):
         return self.store.all("""SELECT id,source_key AS source,revision,state,updated,
-            json_array_length(payload,'$.files') AS files FROM import_drafts
+            json_array_length(payload,'$.files') AS files, json_extract(payload,'$.started') started,
+            (SELECT json_extract(value,'$.effective.album') FROM json_each(payload,'$.files') WHERE json_extract(value,'$.role')='audio' LIMIT 1) album,
+            (SELECT json_extract(value,'$.effective.albumartist') FROM json_each(payload,'$.files') WHERE json_extract(value,'$.role')='audio' LIMIT 1) artist,
+            (SELECT count(*) FROM json_each(payload,'$.files') WHERE json_extract(value,'$.role')='audio') tracks,
+            (SELECT count(DISTINCT json_extract(value,'$.effective.discnumber')) FROM json_each(payload,'$.files')) discs
+            FROM import_drafts
             WHERE state NOT IN ('completed','cancelled') ORDER BY updated DESC LIMIT 200""")
 
     def current(self,row,listing=None):
@@ -367,7 +377,10 @@ class Ingest:
             if body.cover=='embedded_export' and not payload.get('embedded_cover'):raise HTTPException(422,'Nejprve vyberte vložený obal.')
             payload['cover']=body.cover
         payload['embedded_policy']=body.embedded
+        payload['started']=True
         payload['kind']=body.kind
+        if body.people is not None:
+            payload['people']={k:v.model_dump() for k,v in body.people.items()}
         self.save(row,payload,'draft',row['revision']+1)
         return self.draft(id)
 
@@ -415,7 +428,7 @@ class Ingest:
         payload=row['payload']
         payload.pop('analysis_error',None)
         if not files:raise HTTPException(422,'Vyberte soubory.')
-        previous={item['path']:item.pop('analysis',None) for item in payload['files'] if item['selected']}
+        previous={item['path']:item.get('analysis') for item in payload['files'] if item['selected']}
         deep=getattr(body,'deep',False)
         selected_audio=[f for f in payload['files'] if f['role']=='audio' and f['selected']]
         need_album=any(dr.tag_number(f.get('technical',{}).get('album_dr')) is None for f in selected_audio)
@@ -426,7 +439,7 @@ class Ingest:
                 entry['mode']='deep' if deep else 'measure' if (need_album or dr.tag_number(item.get('technical',{}).get('dr')) is None) else 'inspect'
         for entry in files:
             cached=previous.get(entry['source']) or by_path[entry['source']].pop('analysis_hint',None)
-            if cached and cached.get('integrity') in ('verified','encoded_only'):entry['cached']=cached
+            if not deep and cached and cached.get('integrity') in ('verified','encoded_only'):entry['cached']=cached
         payload['pending_audio']=[x for x in files if classify(x['source'])=='audio']
         payload['analysis_total']=len(payload['pending_audio'])
         materials=[x for x in files if classify(x['source'])!='audio']
@@ -452,6 +465,11 @@ class Ingest:
                 value=found.get(item['path'])
                 if value:
                     reused=value.pop('reused_analysis',False)
+                    prior=item.get('analysis',{})
+                    if (value.get('payload') and value['payload']==prior.get('payload') and
+                            value.get('dynamic_range',{}).get('value') is None and prior.get('dynamic_range',{}).get('value') is not None):
+                        value['dynamic_range']=prior['dynamic_range']
+                        value['measurement_error']=True
                     item['analysis']=value
                     if reused:continue  # preserve original measurement timestamp
                     dr_catalog.record(self,value)
@@ -744,10 +762,10 @@ class Ingest:
         return Response(out.getvalue(),media_type='image/jpeg',headers={'Cache-Control':'no-store'})
 
     def candidates(self,album,artist,files,links=()):
-        rows=self.store.all("""SELECT r.id,r.folder,a.title,a.artist,count(t.id) tracks,
+        rows=self.store.all("""SELECT r.id,r.folder,r.title,r.artist,count(t.id) tracks,
            min(t.bits) bits,max(t.sample_rate) sample_rate,min(t.dr) dr
-           FROM albums a CROSS JOIN releases r ON r.album_id=a.id JOIN catalog x ON x.release_id=r.id
-           JOIN tracks t ON t.id=x.track_id WHERE title_key(a.title)=title_key(?) GROUP BY r.id""",
+           FROM albums r JOIN catalog x ON x.release_id=r.id
+           JOIN tracks t ON t.id=x.track_id WHERE title_key(r.title)=title_key(?) GROUP BY r.id""",
            (album,))
         def key(x):
             return ''.join(ch for ch in unicodedata.normalize('NFD',x.casefold()) if not unicodedata.combining(ch)).strip()
@@ -757,22 +775,22 @@ class Ingest:
             if key(r['title'])==key(album) and names(r['artist'])&names(artist):
                 r['reason']='Shoda názvu a interpreta';result.append(r)
         for link in links:
-            for r in self.store.all('''SELECT r.id,r.folder,a.title,a.artist FROM external_links l
-                JOIN releases r ON r.id=l.entity JOIN albums a ON a.id=r.album_id
+            for r in self.store.all('''SELECT r.id,r.folder,r.title,r.artist FROM external_links l
+                JOIN albums r ON r.id=l.entity
                 WHERE l.kind='release' AND l.provider=? AND l.external_id=? AND l.state IN ('manual','automatic')''',
                 (link['provider'],link['external_id'])):
                 existing=next((x for x in result if x['id']==r['id']),None)
                 if existing:existing['reason']+=' · '+link['provider']+' ID'
                 else:
-                    r['reason']='Shoda ID vydání '+link['provider']
+                    r['reason']='Shoda externího ID alba '+link['provider']
                     result.insert(0,r)
         digests=list(dict.fromkeys(f['analysis']['payload'] for f in files if f.get('analysis',{}).get('payload')))
         for start in range(0,len(digests),400):
             part=digests[start:start+400]
             marks=','.join('?'*len(part))
-            matches=self.store.all(f'''SELECT s.digest,r.id,r.folder,a.title,a.artist,t.title track,t.disc,t.track position,t.dr
+            matches=self.store.all(f'''SELECT s.digest,r.id,r.folder,r.title,r.artist,t.title track,t.disc,t.track position,t.dr
                 FROM sources s JOIN tracks t ON s.track_id=t.id JOIN catalog x ON x.track_id=t.id
-                JOIN releases r ON x.release_id=r.id JOIN albums a ON r.album_id=a.id WHERE s.digest IN ({marks})''',part)
+                JOIN albums r ON x.release_id=r.id  WHERE s.digest IN ({marks})''',part)
             order={v:i for i,v in enumerate(part)}
             for r in sorted(matches,key=lambda r:order[r['digest']]):
                 if not any(x['id']==r['id'] for x in result):
@@ -842,7 +860,11 @@ class Ingest:
         revision=self.store.one("SELECT revision FROM overview_sections WHERE name='catalog'")['revision']
         materials=body.action=='materials'
         parent_id=None
+        decisions={}
         try:
+            if not materials:
+                with self.store.connect() as c:
+                    decisions=artist_match.bindings(c,dict(data,draft_key=id))
             if not audio:raise ValueError('Vyberte zvukové soubory.')
             for profile in data.get('profiles',[]):
                 source=next((f for f in audio if f['path']==profile['path']),None)
@@ -983,12 +1005,12 @@ class Ingest:
             if policy!='keep':warnings.append('Změna vložených obalů: '+{'replace':'sjednotit přední','missing':'doplnit chybějící','remove':'odstranit všechny'}[policy])
             if len(planned)>MAX_FILES:blockers.append('Příliš mnoho souborů v plánu.')
             if len({canon(r['dest']) for r in planned})!=len(planned):blockers.append('Kolize názvů souborů.')
-            if candidates and not materials and not (body.action=='keep_both' and body.allow_duplicate):blockers.append('Existuje možné vydání nebo duplicita. Rozhodněte výslovně.')
+            if candidates and not materials and not (body.action=='keep_both' and body.allow_duplicate):blockers.append('Možná duplicita. Zkontrolujte shodu a potvrďte samostatné album.')
             if body.action not in ('add','keep_both','materials'):blockers.append('Tato operace není bezpečnostně uvolněna.')
             if shutil.disk_usage(self.root).free < sum(f['size'] for f in planned)+1024*1024:blockers.append('Nedostatek volného místa.')
         except (ValueError,OSError) as exc:
             blockers.append(str(exc) if isinstance(exc,ValueError) else 'Zdroj nebo cíl není dostupný.')
-        plan=dict(embedded_policy=data.get('embedded_policy','keep') if not materials else 'keep',action='materials' if materials else 'add',release_id=body.release_id if materials else '',parent_id=parent_id,decision=body.action,target=target,files=planned,candidates=candidates,
+        plan=dict(people=decisions,album_type=data['kind'],embedded_policy=data.get('embedded_policy','keep') if not materials else 'keep',action='materials' if materials else 'add',release_id=body.release_id if materials else '',parent_id=parent_id,decision=body.action,target=target,files=planned,candidates=candidates,
                   catalog_revision=revision,preferred_cover=bool(data.get('cover') and data.get('cover')!='embedded' and not materials and any(r['dest'] in ('cover.jpg','cover.png') for r in planned)),
                   links=[] if materials else data.get('links',[]),
                   warnings=list(dict.fromkeys(warnings)),blockers=list(dict.fromkeys(blockers)),
@@ -1141,6 +1163,7 @@ class Ingest:
                 raise ValueError('Audio receipt mismatch')
             value=read_tags(file,rel)
             value.update(id=uid(),path=rel,digest=evidence['analysis']['payload'],artwork=cover,scanning=True,**stat_info(file))
+            value['credit_bindings']=plan.get('people',{}).get(row['source'],{})
             value['import_source']=row['source']
             value['import_origin']=row.get('provenance',{})
             value['recording_id']=row.get('recording_id')
@@ -1165,13 +1188,17 @@ class Ingest:
                     c.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',
                               (f'provenance:track:{t["id"]}:und:{field}',json.dumps(origin)))
             if plan['action']=='materials':
-                release=c.execute('SELECT folder FROM releases WHERE id=?',(plan['release_id'],)).fetchone()
+                release=c.execute('SELECT folder FROM albums WHERE id=?',(plan['release_id'],)).fetchone()
                 if not release or release[0]+'/Artwork'!=plan['target'] or entries:
                     raise ValueError('Release changed')
             else:
                 releases={c.execute('SELECT release_id FROM catalog WHERE track_id=?',(t['id'],)).fetchone()[0] for t in entries}
                 if len(releases)!=1:raise ValueError('Imported release identity is ambiguous')
                 release=next(iter(releases))
+                kind=plan.get('album_type')
+                if kind in ('album','compilation','various','soundtrack'):
+                    c.execute('UPDATE albums SET kind=?,manual=1 WHERE id=?',(kind,release))
+                    c.execute('UPDATE catalog SET compilation=?,soundtrack=? WHERE album_id=?',(kind=='compilation',kind=='soundtrack',release))
                 for link in plan.get('links',[]):
                     if c.execute("SELECT 1 FROM external_links WHERE kind='release' AND entity=? AND provider=? AND external_id<>? AND state IN ('manual','automatic')",
                                  (release,link['provider'],link['external_id'])).fetchone():
@@ -1399,7 +1426,7 @@ class Ingest:
             value['elapsed']=max(0,committed['committed']-events[0]['at']) if events else None
             value['release_id']=plan['release_id'] if plan['action']=='materials' else None
             if not value['release_id']:
-                row=self.store.one('SELECT id FROM releases WHERE folder=?',(plan['target'],))
+                row=self.store.one('SELECT id FROM albums WHERE folder=?',(plan['target'],))
                 value['release_id']=row['id'] if row else None
             req=self.envelope(job,plan,'cleanup')
             if self.requests and self.results and (self.requests/(id+'.cleanup.json')).is_file():
@@ -1446,7 +1473,9 @@ class Ingest:
         with self.lock:
             # Analysis writes advance the catalog revision held by a confirmed import.
             if not self.store.one("SELECT 1 FROM import_jobs WHERE state NOT IN ('completed','cancelled','failed','rolled_back')"):
-                try:dr_catalog.tick(self)
+                try:
+                    if not self.store.one("SELECT 1 FROM import_drafts WHERE state='analyzing'"):
+                        dr_catalog.tick(self)
                 except (ValueError,OSError,sqlite3.Error):pass
                 for d in self.store.all("SELECT * FROM import_drafts WHERE state='analyzing'"):
                     try:self.reconcile_analysis(decode(d))
@@ -1636,15 +1665,18 @@ def router(ingest):
     @api.get('/dr')
     def dr_list(q:str='',offset:int=0):
         pattern='%'+q[:200]+'%'
-        rows=ingest.store.all('''SELECT r.id,r.folder,a.title,a.artist FROM releases r JOIN albums a ON a.id=r.album_id
-            WHERE (sort_text(a.title) LIKE sort_text(?) OR sort_text(a.artist) LIKE sort_text(?))
+        rows=ingest.store.all('''SELECT r.id,r.folder,r.title,r.artist FROM albums r
+            WHERE (sort_text(r.title) LIKE sort_text(?) OR sort_text(r.artist) LIKE sort_text(?))
             AND EXISTS (SELECT 1 FROM catalog c WHERE c.release_id=r.id)
-            ORDER BY sort_text(a.artist),sort_text(a.title),r.id LIMIT 31 OFFSET ?''',(pattern,pattern,max(0,offset)))
-        return dict(items=rows[:30],more=len(rows)>30,job=dr_catalog.status(ingest),online=ingest.online())
+            ORDER BY sort_text(r.artist),sort_text(r.title),r.id LIMIT 31 OFFSET ?''',(pattern,pattern,max(0,offset)))
+        coverage=ingest.store.one('''SELECT count(*) total,count(*) FILTER (WHERE coalesce(t.dr,'')<>'' OR EXISTS
+            (SELECT 1 FROM import_analysis a WHERE a.audio_identity=s.digest AND a.method='resoneth-dr-v2'
+            AND json_extract(a.result,'$.value') IS NOT NULL)) measured FROM tracks t LEFT JOIN sources s ON s.track_id=t.id''')
+        return dict(coverage=coverage,items=rows[:30],more=len(rows)>30,job=dr_catalog.status(ingest),online=ingest.online())
     @api.get('/dr/{release}')
     def dr_results(release:str):return dr_catalog.results(ingest,release)
     @api.post('/dr/{release}/{action}')
-    def dr_control(release:str,action:Literal['start','start_missing','pause','resume','cancel']):
+    def dr_control(release:str,action:Literal['start','start_missing','remeasure','pause','resume','cancel']):
         return guarded(dr_catalog.control,ingest,release,action)
     @api.get('/artists')
     def artists(q:str=''):
@@ -1663,6 +1695,13 @@ def router(ingest):
         return JSONResponse(ingest.profile_query(id,body),headers={'Cache-Control':'no-store'})
     @api.get('/drafts/{id}/profiles')
     def profiles(id:str):return guarded(ingest.profiles,id)
+    @api.get('/drafts/{id}/artists')
+    def artist_choices(id:str,revision:int):
+        data=ingest.check(id,revision)['payload']
+        with ingest.store.connect() as c:
+            c.execute('BEGIN')
+            return artist_match.suggestions(c,data)
+
     @api.get('/drafts/{id}')
     def detail(id:str):return ingest.draft(id)
     @api.post('/discover')

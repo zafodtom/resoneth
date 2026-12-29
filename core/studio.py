@@ -11,6 +11,7 @@ from .db import uid
 from .catalog import key
 from .dr import apply_catalog_display, apply_release_display, DISPLAY_DR_SQL
 from .models import Model
+from . import playlists as lists
 
 class ScanSettings(Model):
     full: bool
@@ -38,6 +39,9 @@ class PlaylistDetails(Name):
     cover: str | None = Field(default=None,max_length=5600000)
 
 class PlaylistBatch(Model):
+    sort:str='position'
+    desc:bool=False
+    q:str=Field(default='',max_length=200)
     revision: int = Field(ge=0)
     action: Literal['order','remove','add','queue','copy','details']
     ids: list[str] = Field(default_factory=list,max_length=100000)
@@ -93,29 +97,54 @@ def studio_router(store):
     def overview_status():
         return {**snapshot.status,'sections_state':store.all('SELECT name,revision,built,updated FROM overview_sections')}
 
+    @router.get('/tips/{kind}')
+    def tip(kind:Literal['artist','album','track'],exclude:str=''):
+        with store.connect() as c:
+            c.execute('BEGIN')
+            available=""" FROM tracks t JOIN catalog x ON x.track_id=t.id JOIN albums a ON a.id=x.album_id
+                WHERE t.id NOT IN (SELECT track_id FROM unavailable)
+                  AND t.id NOT IN (SELECT track_id FROM preferences WHERE value=-1) """
+            if kind=='album':
+                sql="""SELECT a.id,a.title name,a.artist,min(x.year) year,count(*) n,
+                    coalesce(min(t.id) FILTER(WHERE t.artwork IS NOT NULL),min(t.id)) cover"""+available+" GROUP BY a.id"
+            elif kind=='artist':
+                sql="""WITH available AS (SELECT t.id,x.album_id"""+available+""")
+                    SELECT p.id,p.name,p.name artist,count(DISTINCT b.album_id) albums,count(DISTINCT b.id) n,
+                    min(b.id) cover,EXISTS(SELECT 1 FROM settings WHERE key='info-image:artist:'||p.id) portrait
+                    FROM available b JOIN roles r ON r.track_id=b.id JOIN contributors p ON p.id=r.person
+                    WHERE r.role IN ('artist','album_artist') GROUP BY p.id"""
+            else:
+                sql="SELECT t.id,t.id cover,t.title name,t.artist,t.album,t.dr,x.album_id"+available
+            row=c.execute('SELECT * FROM ('+sql+') ORDER BY id=?,random() LIMIT 1',(exclude,)).fetchone()
+            if row:
+                item=dict(row)
+                if kind=='track':apply_catalog_display(c,[item])
+                return item
+
     @router.get('/album-tip')
     def album_tip(next_tip:bool=False):
         day=int(time.time()//86400)
         old=store.one("SELECT value FROM settings WHERE key='overview_tip'")
         previous=json.loads(old['value']) if old else {}
-        if not next_tip and previous.get('day')==day:
-            item=previous['row']
-            if store.one("""SELECT 1 FROM catalog c JOIN releases r ON r.id=c.release_id
-                    WHERE c.track_id=? AND r.album_id=? AND NOT EXISTS
-                    (SELECT 1 FROM unavailable WHERE track_id=c.track_id)""",(item['cover'],item['id'])):
-                return item
-        row=store.one("""WITH chosen AS (SELECT id album_id FROM albums
-            WHERE EXISTS(SELECT 1 FROM releases r JOIN catalog c ON c.release_id=r.id
-                WHERE r.album_id=albums.id AND c.track_id NOT IN (SELECT track_id FROM unavailable))
-            ORDER BY id=?,random() LIMIT 1)
-            SELECT a.id,a.title name,a.artist,coalesce(min(r.id) FILTER (WHERE r.id=(SELECT release_id FROM choices WHERE album_id=a.id)),min(r.id)) default_release,
-            coalesce(min(t.id) FILTER (WHERE t.artwork IS NOT NULL),min(t.id)) cover
-            FROM chosen JOIN albums a ON a.id=chosen.album_id JOIN releases r ON r.album_id=a.id
-            JOIN catalog c ON c.release_id=r.id JOIN tracks t ON t.id=c.track_id
-            WHERE t.id NOT IN (SELECT track_id FROM unavailable) GROUP BY a.id""",(previous.get('row',{}).get('id',''),))
+        item=previous.get('row',{})
+        if not next_tip and previous.get('day')==day and store.one("""SELECT 1 FROM catalog
+                WHERE track_id=? AND album_id=? AND track_id NOT IN (SELECT track_id FROM unavailable)
+                AND track_id NOT IN (SELECT track_id FROM preferences WHERE value=-1)""",(item.get('cover'),item.get('id'))):
+            return item
+        row=tip('album',item.get('id',''))
         if row:
+            row['default_release']=row['id']
             store.execute("INSERT OR REPLACE INTO settings VALUES('overview_tip',?)",(json.dumps(dict(day=day,row=row)),))
         return row
+
+    @router.put('/albums/{ident}/type')
+    def set_type(ident:str,kind:Literal['album','compilation','various','soundtrack']):
+        with store.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            if not c.execute('UPDATE albums SET kind=?,manual=1 WHERE id=?',(kind,ident)).rowcount:
+                raise HTTPException(404,'Album nebylo nalezeno.')
+            c.execute('UPDATE catalog SET compilation=?,soundtrack=? WHERE album_id=?',(kind=='compilation',kind=='soundtrack',ident))
+        return dict(id=ident,kind=kind)
 
     @router.get('/jobs')
     def jobs():
@@ -205,12 +234,11 @@ def studio_router(store):
                 device:str='',reason:str='',after:float|None=None,before:float|None=None,
                 person:str='',role:str='',year:str|None=None,q:str=Query('',max_length=200),artist:str|None=None,album:str|None=None,
                 release:str|None=None,genre:str|None=None,codec:str|None=None,
-                compilation:bool=False,letter:str=Query('',pattern='^[A-Z#]?$'),sub:str|None=None,
+                album_type:str='',bits:int=0,rate:int=0,dr:str='',compilation:bool=False,letter:str=Query('',pattern='^[A-Z#]?$'),sub:str|None=None,
                 status:Literal['all','available','missing','issues','no_dr','liked','disliked']='all',
-                sort:Literal['year','name','count','duration','artist','disc','recent','album','codec','dr']='name',
+                sort:Literal['year','name','albums','count','duration','artist','disc','recent','album','codec','dr']='name',
                 desc:bool=False,offset:int=Query(0,ge=0),limit:int=Query(40,ge=1,le=100)):
-        source = """tracks t JOIN catalog c ON c.track_id=t.id JOIN releases r ON r.id=c.release_id
-            JOIN albums a ON a.id=r.album_id LEFT JOIN unavailable u ON u.track_id=t.id
+        source = """tracks t JOIN catalog c ON c.track_id=t.id JOIN albums a ON a.id=c.album_id LEFT JOIN unavailable u ON u.track_id=t.id
             LEFT JOIN preferences p ON p.track_id=t.id"""
         conditions = []
         args = []
@@ -230,12 +258,15 @@ def studio_router(store):
         if year is not None:
             conditions.append("coalesce(nullif(substr(c.year,1,4),''),'?')=?")
             args.append(year)
-        if compilation:
-            conditions.append('c.compilation=1')
+        if compilation:album_type='compilation'
+        for expr,val in [('a.kind',album_type),('t.bits',bits),('t.sample_rate',rate),(DISPLAY_DR_SQL,dr)]:
+            if val:
+                conditions.append(expr+'=?')
+                args.append(val)
         if artist is not None:
             conditions.append('(t.artist=? OR a.artist=?)')
             args.extend([artist,artist])
-        for column,value in [('a.id',album),('r.id',release),('t.codec',codec)]:
+        for column,value in [('a.id',album),('a.id',release),('t.codec',codec)]:
             if value is not None:
                 conditions.append(column+'=?')
                 args.append(value)
@@ -251,8 +282,8 @@ def studio_router(store):
         if view=='artists':
             sql = """WITH selected AS (SELECT t.id,t.artist,a.artist album_credit,t.duration,a.id aid,
                 CASE WHEN t.artwork IS NOT NULL OR EXISTS(SELECT 1 FROM media_info WHERE track_id=t.id AND embedded)
-                     OR EXISTS(SELECT 1 FROM settings WHERE key IN ('cover:'||r.id,'info-image:release:'||r.id))
-                     OR EXISTS(SELECT 1 FROM illustrations WHERE release_id=r.id) THEN 1 END artwork,u.since"""+base+"""),
+                     OR EXISTS(SELECT 1 FROM settings WHERE key IN ('cover:'||a.id,'info-image:release:'||a.id))
+                     OR EXISTS(SELECT 1 FROM illustrations WHERE release_id=a.id) THEN 1 END artwork,u.since"""+base+"""),
                 credits AS (SELECT id,artist,duration,aid,artwork,since FROM selected UNION
                     SELECT id,album_credit,duration,aid,artwork,since FROM selected),
                 by_album AS (SELECT artist,aid,count(*) n,sum(duration) duration,max(artwork) FILTER(WHERE since IS NULL) real_cover,
@@ -260,12 +291,12 @@ def studio_router(store):
                              min(id) FILTER (WHERE since IS NULL)) cover FROM credits GROUP BY artist,aid),
                 ranked AS (SELECT *,row_number() OVER (PARTITION BY artist ORDER BY real_cover IS NULL,cover IS NULL,aid) rank
                     FROM by_album)
-                SELECT artist id,artist name,artist,sum(n) n,sum(duration) duration,
+                SELECT artist id,artist name,artist,count(*) albums,sum(n) n,sum(duration) duration,
                     group_concat(cover) FILTER (WHERE rank<=4) covers
                 FROM ranked WHERE artist<>'' GROUP BY artist"""
         elif view in ('albums','releases'):
-            group = 'a.id' if view=='albums' else 'r.id'
-            extra = """,CASE WHEN count(DISTINCT nullif(c.year,''))=1 THEN max(c.year) END year""" if view=='albums' else """,r.folder,
+            group = 'a.id'
+            extra = """,a.folder,a.kind album_type,a.review,
                 CASE WHEN count(DISTINCT json_extract(c.raw_tags,'$.label'))=1 THEN max(json_extract(c.raw_tags,'$.label')) END label,
                 CASE WHEN count(DISTINCT json_extract(c.raw_tags,'$.catalognumber'))=1 THEN max(json_extract(c.raw_tags,'$.catalognumber')) END catalog_number,
                 CASE WHEN count(DISTINCT json_extract(c.raw_tags,'$.media'))=1 THEN max(json_extract(c.raw_tags,'$.media')) END medium,
@@ -281,9 +312,8 @@ def studio_router(store):
             sql = f"""SELECT {group} id,a.title name,a.artist,
                 coalesce(min(t.id) FILTER (WHERE u.since IS NULL AND t.artwork IS NOT NULL),
                          min(t.id) FILTER (WHERE u.since IS NULL),min(t.id)) cover,
-                coalesce(min(r.id) FILTER (WHERE u.since IS NULL AND r.id=(SELECT release_id FROM choices WHERE album_id=a.id)),min(r.id) FILTER (WHERE u.since IS NULL),min(r.id)) default_release,count(*) n,
-                sum(t.duration) duration,count(DISTINCT r.id) editions,max(c.compilation) compilation,
-                max(c.soundtrack) soundtrack,count(DISTINCT nullif(t.disc,0)) discs,max(t.disc=0) unknown_disc{extra}"""+base+' GROUP BY '+group
+                a.id default_release,count(*) n,sum(t.duration) duration,1 editions,
+                a.kind='compilation' compilation,a.kind='soundtrack' soundtrack,count(DISTINCT nullif(t.disc,0)) discs,max(t.disc=0) unknown_disc{extra}"""+base+' GROUP BY '+group
         else:
             extra = ''
             if view=='history':
@@ -303,6 +333,7 @@ def studio_router(store):
             order.update(album='sort_text(album)',codec='sort_text(codec)',dr='CAST(dr_sort AS REAL)')
         else:
             order['count']='n'
+        if view=='artists':order['albums']='albums'
         if view=='history':
             order['recent']='ended'
         by = order.get(sort,order['name'])+(' DESC' if desc else '')
@@ -317,6 +348,9 @@ def studio_router(store):
                 # Limit before fetching album, preference, DR and availability data.
                 rank=by.replace('name','title')
                 page='SELECT t.id FROM tracks t WHERE EXISTS(SELECT 1 FROM catalog WHERE track_id=t.id)'
+                if sort=='name':
+                    page=page.replace('FROM tracks t','FROM track_order t')
+                    rank=rank.replace('sort_text(title)','title')
                 if codec is not None:page+=' AND t.codec=?'
                 page+=' ORDER BY '+rank+',t.id LIMIT ? OFFSET ?'
                 rows=c.execute('WITH page AS MATERIALIZED ('+page+') SELECT * FROM ('+
@@ -339,7 +373,7 @@ def studio_router(store):
             if view in ('tracks','history'):
                 apply_catalog_display(c,items)
                 for item in items:item.pop('dr_sort',None)
-            elif view=='releases':apply_release_display(c,items)
+            elif view in ('albums','releases'):apply_release_display(c,items)
             return {'total':total,'items':items}
 
     @router.get('/discs/{release}')
@@ -350,9 +384,9 @@ def studio_router(store):
 
     @router.get('/tracks/{id}')
     def detail(id:str):
-        row = store.one("""SELECT t.*,c.raw_tags,c.issues,c.release_id,r.album_id,c.year,c.edition,
+        row = store.one("""SELECT t.*,c.raw_tags,c.issues,c.release_id,c.album_id,r.kind album_type,r.folder,c.year,c.edition,
             u.since,coalesce(p.value,0) preference FROM tracks t JOIN catalog c ON c.track_id=t.id
-            JOIN releases r ON r.id=c.release_id LEFT JOIN unavailable u ON u.track_id=t.id
+            JOIN albums r ON r.id=c.release_id LEFT JOIN unavailable u ON u.track_id=t.id
             LEFT JOIN preferences p ON p.track_id=t.id WHERE t.id=?""",(id,))
         if not row:
             raise HTTPException(404,'Neznámá skladba')
@@ -382,8 +416,8 @@ def studio_router(store):
              SELECT coalesce(min(x.track_id) FILTER (WHERE t.artwork IS NOT NULL OR m.embedded),min(x.track_id)) track_id
              FROM playlist_items x JOIN catalog g ON g.track_id=x.track_id
              JOIN tracks t ON t.id=x.track_id LEFT JOIN media_info m ON m.track_id=t.id
-             JOIN releases r ON r.id=g.release_id WHERE x.playlist_id=p.id
-             GROUP BY r.album_id ORDER BY max(t.artwork IS NOT NULL OR coalesce(m.embedded,0)
+             JOIN albums r ON r.id=g.release_id WHERE x.playlist_id=p.id
+             GROUP BY r.id ORDER BY max(t.artwork IS NOT NULL OR coalesce(m.embedded,0)
                 OR EXISTS (SELECT 1 FROM settings WHERE key IN ('cover:'||r.id,'info-image:release:'||r.id))
                 OR EXISTS (SELECT 1 FROM illustrations WHERE release_id=r.id)) DESC,min(x.position) LIMIT 4)) covers
             FROM playlists p LEFT JOIN settings s ON s.key='playlist-description:'||p.id LEFT JOIN playlist_items i
@@ -421,10 +455,12 @@ def studio_router(store):
         image=normalize(body.cover) if body.cover else body.cover
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
-            row=c.execute('SELECT revision FROM playlists WHERE id=?',(id,)).fetchone()
-            if not row or row[0]!=body.revision:
+            if id in lists.RATINGS and body.action!='copy':
+                raise HTTPException(409,'Členství určuje hodnocení.')
+            if lists.header(c,id)['revision']!=body.revision:
                 raise HTTPException(409,'Playlist se změnil. Obnovte seznam.')
-            items=dict(c.execute('SELECT id,track_id FROM playlist_items WHERE playlist_id=? ORDER BY position',(id,)))
+            sql,args,order=lists.selection(id,body.sort,body.desc,body.q) if body.action=='copy' else lists.selection(id)
+            items=dict(c.execute('SELECT i.id,t.id'+sql+order,args))
             ids=body.ids
             if body.action in ('copy','details'):
                 name=body.name.strip()
@@ -497,18 +533,25 @@ def studio_router(store):
             c.executemany('INSERT INTO playlist_items(id,playlist_id,track_id,position) VALUES(?,?,?,?)',((uid(),id,row[0],i) for i,row in enumerate(rows)))
         return {'id':id,'total':len(rows)}
 
-    @router.get('/playlists/{id}')
-    def playlist(id:str,offset:int=Query(0,ge=0),limit:int=Query(40,ge=1,le=100)):
+    @router.get('/rating-playlists')
+    def systems():
         with store.connect() as c:
             c.execute('BEGIN')
-            row = c.execute('SELECT * FROM playlists WHERE id=?',(id,)).fetchone()
-            if not row:
-                raise HTTPException(404,'Neznámý playlist')
-            items = c.execute("""SELECT i.id item_id,i.position,t.id,t.title name,t.artist,t.album,t.duration,u.since
-                FROM playlist_items i JOIN tracks t ON t.id=i.track_id LEFT JOIN unavailable u ON u.track_id=t.id
-                WHERE playlist_id=? ORDER BY position LIMIT ? OFFSET ?""",(id,limit,offset))
-            total = c.execute('SELECT count(*) FROM playlist_items WHERE playlist_id=?',(id,)).fetchone()[0]
-            return {**dict(row),'items':[dict(r) for r in items],'total':total}
+            return [lists.header(c,i) for i in lists.RATINGS]
+
+    @router.get('/playlists/{id}')
+    def playlist(id:str,offset:int=Query(0,ge=0),limit:int=Query(40,ge=1,le=100),
+                 sort:str='position',desc:bool=False,q:str=Query('',max_length=200)):
+        with store.connect() as c:
+            c.execute('BEGIN')
+            row=lists.header(c,id)
+            sql,args,order=lists.selection(id,sort,desc,q)
+            items=c.execute("""SELECT i.id item_id,i.position,t.id,t.title name,t.artist,t.album,t.duration,
+                    t.codec,t.dr,t.bits,t.sample_rate,u.since"""+sql+order+' LIMIT ? OFFSET ?',(*args,limit,offset))
+            data=[dict(r) for r in items]
+            apply_catalog_display(c,data)
+            total=c.execute('SELECT count(*)'+sql,args).fetchone()[0]
+            return {**row,'items':data,'total':total}
 
     @router.put('/playlists/{id}')
     def edit(id:str,body:Edit):

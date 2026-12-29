@@ -92,15 +92,15 @@ class Meter:
 # These expressions deliberately use the indexed, current audio identity rather
 # than writing measured values back to the catalogue's original tag columns.
 TRACK_RESULT_SQL = """(SELECT ia.result FROM sources ds JOIN import_analysis ia ON ia.audio_identity=ds.digest
-    WHERE ds.track_id=t.id AND ia.method='resoneth-dr-v2'
+    WHERE ds.track_id=t.id AND ia.method='resoneth-dr-v2' AND json_extract(ia.result,'$.value') IS NOT NULL
     ORDER BY ia.measured DESC,ia.version DESC,ia.parameters DESC LIMIT 1)"""
-DISPLAY_DR_SQL = "coalesce(nullif(t.dr,''),CAST(json_extract("+TRACK_RESULT_SQL+",'$.value') AS TEXT))"
+DISPLAY_DR_SQL = "coalesce(CAST(json_extract("+TRACK_RESULT_SQL+",'$.value') AS TEXT),nullif(t.dr,''))"
 
 def apply_catalog_display(c,rows):
     """Enrich a bounded result page in one batch; original values remain in SQLite."""
     import json
     ids=list(dict.fromkeys(r['id'] for r in rows if 'id' in r and
-        ('dr' in r or 'album_dr' in r) and (not r.get('dr') or not r.get('album_dr'))))
+        ('dr' in r or 'album_dr' in r) ))
     for row in rows:
         for field in ('dr','album_dr'):
             if row.get(field):row[field+'_source']='tag'
@@ -112,14 +112,14 @@ def apply_catalog_display(c,rows):
         for r in c.execute("SELECT t.id,x.release_id,"+TRACK_RESULT_SQL+" reading FROM tracks t JOIN catalog x ON x.track_id=t.id WHERE t.id IN ("+marks+")",part):
             lookup[r['id']]=(r['release_id'],json.loads(r['reading']) if r['reading'] else {})
     releases={lookup[r['id']][0] for r in rows if r.get('id') in lookup and
-              'album_dr' in r and not r['album_dr'] and lookup[r['id']][1].get('value') is not None}
+              'album_dr' in r and lookup[r['id']][1].get('value') is not None}
     values=release_scores(c,releases)
     for row in rows:
         if row.get('id') not in lookup:continue
         release,reading=lookup[row['id']]
-        if 'dr' in row and not row['dr'] and reading.get('method')==METHOD and reading.get('value') is not None:
+        if 'dr' in row and reading.get('method')==METHOD and reading.get('value') is not None:
             row.update(dr=str(reading['value']),dr_source=METHOD)
-        if 'album_dr' in row and not row['album_dr'] and values.get(release) is not None:
+        if 'album_dr' in row and values.get(release) is not None:
             row.update(album_dr=str(values[release]),album_dr_source=METHOD)
     return rows
 
@@ -135,9 +135,9 @@ def release_scores(c,releases):
     return {release:album(readings)['value'] for release,readings in grouped.items()}
 
 def apply_release_display(c,rows):
-    values=release_scores(c,{r['id'] for r in rows if not r.get('album_dr') and not r.get('dr_conflict')})
+    values=release_scores(c,{r['id'] for r in rows})
     for row in rows:
-        if row.get('album_dr'):row['album_dr_source']='tag'
-        elif values.get(row['id']) is not None:
-            row.update(album_dr=str(values[row['id']]),album_dr_source=METHOD)
+        if values.get(row['id']) is not None:
+            row.update(album_dr=str(values[row['id']]),album_dr_source=METHOD,dr_conflict=False)
+        elif row.get('album_dr'):row['album_dr_source']='tag'
     return rows

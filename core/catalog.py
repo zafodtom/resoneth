@@ -94,65 +94,19 @@ def install_editions(c):
 def index_track(c, t):
     raw = t.get('raw_tags')
     tags = raw or {}
-    folder = PurePosixPath(t['path']).parent
-    edition_folder, inferred = disc_folder(folder)
-    if not inferred or disc_agrees(t,inferred):
-        folder=edition_folder
-    if t.get('scanning') or t.get('release_id'):
-        # Never strand an annotated edition when folder inference changes.
-        previous=c.execute("""SELECT r.folder,a.artist,a.title FROM catalog x JOIN releases r ON r.id=x.release_id
-            JOIN albums a ON a.id=r.album_id WHERE x.track_id=? AND (
-              EXISTS(SELECT 1 FROM suppressed_fields WHERE entity IN (r.id,a.id)) OR
-              EXISTS(SELECT 1 FROM articles WHERE entity IN (r.id,a.id)) OR
-              EXISTS(SELECT 1 FROM selected_facts WHERE entity IN (r.id,a.id)) OR
-              EXISTS(SELECT 1 FROM external_links WHERE entity IN (r.id,a.id)) OR
-              EXISTS(SELECT 1 FROM choices WHERE release_id=r.id) OR
-              EXISTS(SELECT 1 FROM illustrations WHERE release_id=r.id) OR
-              EXISTS(SELECT 1 FROM settings WHERE key IN ('cover:'||r.id,'info-image:release:'||r.id)))""",(t['id'],)).fetchone()
-        if previous:
-            if not t.get('moved'):
-                folder=previous[0]
-            if t.get('scanning') and (t['album_artist'],t['album'])!=(previous[1],previous[2]):
-                # An annotated album must remain addressable until explicitly retagged.
-                t.update(album_artist=previous[1],album=previous[2])
-                c.execute("UPDATE tracks SET album_artist=?,album=? WHERE id=?",(previous[1],previous[2],t['id']))
-    artist = t['album_artist'].strip()
-    compilation = key(tags.get('compilation','')) in ('1','true','yes') or key(artist) in ('various','various artists','va')
-    if compilation and not tags.get('albumartist') and raw is not None:
-        artist = 'Various Artists'
-    title = t['album'].strip()
-    album = identity('album', key(artist), key(title), str(folder) if not artist or not title else '')
-    mapping=c.execute("SELECT value FROM settings WHERE key=?",('album-key:'+album,)).fetchone()
-    if mapping:
-        album=mapping[0]
-    edition=key(tags.get('edition') or '')
-    # v1 migration and fixtures may project rows before the v6 extension exists.
-    keyed=t.get('scanning') or t.get('release_id')
-    found=None
-    if keyed:
-        prior=c.execute("""SELECT r.id,e.joined,e.edition,r.folder FROM catalog x JOIN releases r ON r.id=x.release_id
-            JOIN edition_keys e ON e.release_id=r.id WHERE x.track_id=? AND r.album_id=?""",(t['id'],album)).fetchone()
-        if prior and (prior[1] or (prior[2]==edition and prior[3]==str(folder))):
-            found=prior
-        else:
-            found=c.execute("""SELECT r.id FROM releases r JOIN edition_keys e ON r.id=e.release_id
-                WHERE r.album_id=? AND r.folder=? AND e.edition=? ORDER BY e.joined DESC,r.id LIMIT 1""",
-                (album,str(folder),edition)).fetchone()
-            # A retag must never silently absorb an annotated release into a sibling.
-            if prior and previous and found and prior[0]!=found[0] and found[0] in t.get('original_releases',()):
-                found=prior
+    from .albums import resolve
+    if c.execute("PRAGMA user_version").fetchone()[0]<8:
+        # Project the v1 fixtures into the historical schema before v8.
+        folder=str(PurePosixPath(t['path']).parent)
+        release=identity('folder',folder)
+        c.execute('INSERT OR IGNORE INTO albums VALUES(?,?,?)',(release,t['album'],t['album_artist']))
+        c.execute('INSERT OR IGNORE INTO releases VALUES(?,?,?)',(release,release,folder))
+        compilation=soundtrack=conflict=False
     else:
-        found=c.execute('SELECT id FROM releases WHERE album_id=? AND folder=?',(album,str(folder))).fetchone()
-    release = found[0] if found else (identity('release',album,str(folder),edition) if edition else identity('release',album,str(folder)))
-    if not found and c.execute('SELECT 1 FROM releases WHERE id=?',(release,)).fetchone():
-        # A previous edition moved and its old folder was subsequently reused.
-        release=str(uuid.uuid4())
-    soundtrack = bool(re.search(r'\b(ost|soundtrack)\b', title+' '+t['genre'], re.I))
-    c.execute("INSERT OR IGNORE INTO albums VALUES(?,?,?)",(album,title,artist))
-    c.execute("INSERT OR IGNORE INTO releases VALUES(?,?,?)",(release,album,str(folder)))
-    if keyed:
-        c.execute("INSERT OR IGNORE INTO edition_keys VALUES(?,?,0)",(release,edition))
+        release,kind,conflict=resolve(c,t,tags)
+        compilation,soundtrack=kind=='compilation',kind=='soundtrack'
     issues = [name for name in ('title','artist','album','genre') if not (raw if raw is not None else t).get(name,'').strip()]
+    if conflict:issues.append('disc_conflict')
     if not t['track'] or (raw is not None and not tags.get('tracknumber')):
         issues.append('track')
     if (t.get('duration') or 0)<=0:
@@ -160,8 +114,9 @@ def index_track(c, t):
     for field in ('dr','album_dr'):
         if t.get(field) and not re.fullmatch(r'(?:DR\s*)?\d{1,2}(?:[.,]\d+)?', t[field].strip(),re.I):
             issues.append(field)
-    c.execute("""INSERT INTO catalog VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(track_id) DO UPDATE SET
-        release_id=excluded.release_id,raw_tags=excluded.raw_tags,issues=excluded.issues,
+    column="album_id" if c.execute("PRAGMA user_version").fetchone()[0]==8 else "release_id"
+    c.execute(f"""INSERT INTO catalog VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(track_id) DO UPDATE SET
+        {column}=excluded.{column},raw_tags=excluded.raw_tags,issues=excluded.issues,
         year=excluded.year,edition=excluded.edition,compilation=excluded.compilation,soundtrack=excluded.soundtrack""",
         (t['id'],release,extra_tags(tags),','.join(issues),
          tags.get('date'),tags.get('edition'),compilation,soundtrack))
@@ -177,9 +132,9 @@ def validate(c):
         raise RuntimeError('SQLite consistency check failed')
 
 def migrate(c, path, schema, version):
-    if version == 7:
+    if version == 8:
         return
-    if version in (1,2,3,4,5,6):
+    if version in (1,2,3,4,5,6,7):
         validate(c)
         # Unique, exclusive destination. SQLite backup includes committed WAL data.
         backup = path.with_name(path.name+f'.v{version}-'+uuid.uuid4().hex+'.sqlite')
@@ -193,6 +148,9 @@ def migrate(c, path, schema, version):
     elif c.execute("SELECT 1 FROM sqlite_master WHERE type='table'").fetchone():
         raise RuntimeError('Unversioned nonempty database')
     from .ingest_schema import V7
+    if version == 7:
+        c.execute('BEGIN IMMEDIATE')
+        return
     if version == 6:
         c.executescript('BEGIN IMMEDIATE;\n'+V7)
         c.execute('PRAGMA user_version=7')
@@ -256,6 +214,12 @@ def extra_tags(tags):
 
 def roles(c,t,tags):
     c.execute('DELETE FROM roles WHERE track_id=?',(t['id'],))
+    bindings=t.get('credit_bindings',{})
+    manual={}
+    if c.execute('PRAGMA user_version').fetchone()[0]==8:
+        manual={(role,pos,name):person for role,pos,name,person in c.execute(
+            'SELECT role,position,name,person FROM credit_bindings WHERE track_id=?',(t['id'],))}
+
     for role in ('artist','album_artist',*CREDITS):
         label=t.get(role) if role in ('artist','album_artist') else tags.get(role)
         for pos,person in enumerate((label or '').split(';')):
@@ -276,11 +240,25 @@ def roles(c,t,tags):
                     ident=identity('artist-mbid',mbid)
             else:
                 mbid=''
+            choice=bindings.get(role.replace('_','')+':'+str(pos))
+            saved=manual.get((role,pos,name))
+            if choice or saved:
+                ident=choice['person'] if choice else saved
+                if choice and not choice['new'] and not c.execute('SELECT 1 FROM contributors WHERE id=?',(ident,)).fetchone():
+                    raise ValueError('Artist changed')
+                if mbid and c.execute('SELECT 1 FROM contributor_links WHERE (mbid=? AND person<>?) OR (person=? AND mbid<>?)',(mbid,ident,ident,mbid)).fetchone():
+                    mbid=''
+            elif not mbid and not known:
+                matches=c.execute('SELECT DISTINCT person FROM aliases WHERE sort_text(name)=sort_text(?) LIMIT 2',(name,)).fetchall()
+                if len(matches)==1:ident=matches[0][0]
             c.execute('INSERT OR IGNORE INTO artist_names VALUES(?,?)',(name,ident))
-            c.execute('INSERT INTO contributors VALUES(?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name WHERE name<>excluded.name',(ident,person))
+            c.execute('INSERT OR IGNORE INTO contributors VALUES(?,?)',(ident,person))
+            if choice:
+                c.execute('INSERT OR REPLACE INTO credit_bindings VALUES(?,?,?,?,?)',(t['id'],role,pos,name,ident))
             if mbid:
                 c.execute('INSERT OR IGNORE INTO contributor_links VALUES(?,?)',(mbid,ident))
-            c.execute('INSERT OR IGNORE INTO aliases VALUES(?,?)',(ident,person))
+            if not saved and (not choice or choice['new'] or choice['alias']):
+                c.execute('INSERT OR IGNORE INTO aliases VALUES(?,?)',(ident,person))
             c.execute('INSERT INTO roles VALUES(?,?,?,?)',(t['id'],role,ident,pos))
 
 
@@ -298,9 +276,7 @@ def disc_folder(folder):
     match=DISC_MARK.search(folder.name)
     if not match or not int(match[1]) or DISC_MARK.search(folder.name,match.end()):
         return folder,0
-    rest=' '.join(DISC_MARK.sub(' ',folder.name).strip(' -_.').split())
-    # Keep year, mastering and format in the edition key.
-    return (folder.parent/rest if rest else folder.parent),int(match[1])
+    return folder.parent,int(match[1])
 
 
 def consolidate(c):

@@ -85,21 +85,26 @@ class Store:
         with self.connect(create=True) as c:
             c.execute("PRAGMA journal_mode=WAL")
             version = c.execute("PRAGMA user_version").fetchone()[0]
-            if version > 7:
+            if version > 8:
                 raise RuntimeError("Database is newer than this Core")
             migrate(c, self.path, SCHEMA, version)
             from .catalog import install_editions
-            install_editions(c)
+            if version<8:
+                install_editions(c)
             c.execute("CREATE INDEX IF NOT EXISTS playlist_track ON playlist_items(track_id)")
             c.execute("CREATE INDEX IF NOT EXISTS queue_track ON queue_entries(track_id)")
             from .overview import install
-            install(c)
+
             c.execute("""CREATE TABLE IF NOT EXISTS suppressed_fields(
                 kind TEXT,entity TEXT,language TEXT,field TEXT,PRIMARY KEY(kind,entity,language,field))""")
             c.execute("""CREATE TABLE IF NOT EXISTS contributor_links(
                 mbid TEXT PRIMARY KEY,person TEXT UNIQUE REFERENCES contributors(id))""")
             c.execute("CREATE INDEX IF NOT EXISTS contributor_name ON contributors(name)")
             c.execute("CREATE INDEX IF NOT EXISTS selected_entity ON selected_facts(entity)")
+            if version<8:
+                from .albums import upgrade
+                upgrade(c)
+            install(c)
             c.execute("DELETE FROM articles WHERE source='pending'")
             c.execute("UPDATE jobs SET state='interrupted',ended=? WHERE state IN ('running','cancelling')", (time.time(),))
 

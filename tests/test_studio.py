@@ -116,7 +116,7 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(snapshot(c),before)
         self.assertEqual(search(s,'title',0,1)['items'][0]['id'],'t')
         self.assertEqual(s.queue('dev')['revision'],42)
-        self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],7)
+        self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],8)
         Store(self.path)
         copies = list(self.root.glob('core.sqlite.v1-*.sqlite'))
         self.assertEqual(len(copies),2)
@@ -128,7 +128,7 @@ class StudioTests(unittest.TestCase):
 
     def test_incompatible_db(self):
         c = self.legacy()
-        c.execute('PRAGMA user_version=8')
+        c.execute('PRAGMA user_version=9')
         with self.assertRaises(RuntimeError):
             Store(self.path)
 
@@ -164,10 +164,10 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(result.status_code,200)
             return result.json()
         self.assertEqual(page(view='artists')['total'],3)
-        album = page(view='albums',q='pisen')['items'][0]
-        self.assertEqual((album['editions'],album['compilation'],album['soundtrack']),(2,1,1))
-        releases = page(view='releases',album=album['id'])
-        disc = next(r for r in releases['items'] if r['discs']==2)
+        albums=page(view='albums',q='pisen')
+        self.assertEqual(albums['total'],2)
+        self.assertEqual({a['album_type'] for a in albums['items']},{'various'})
+        disc=next(a for a in albums['items'] if a['discs']==2)
         self.assertTrue(disc['dr_conflict'])
         self.assertIsNone(disc['album_dr'])
         track = page(release=disc['id'],sort='disc',limit=1,offset=1)['items'][0]
@@ -185,7 +185,7 @@ class StudioTests(unittest.TestCase):
         detail = c.get(API+'tracks/'+track['id']).json()
         self.assertEqual(detail['raw_tags']['genre'],'Art Rock; Pop')
         self.assertIn({'main':'Rock','sub':'Art'},detail['genres'])
-        self.assertEqual(c.get(API+'overview').json()['albums'],1)
+        self.assertEqual(c.get(API+'overview').json()['albums'],2)
         self.assertEqual(c.get(API+'catalog?sort=bad').status_code,422)
 
     def test_availability_and_interruption(self):
@@ -536,7 +536,7 @@ class StudioTests(unittest.TestCase):
 
     def test_cancel_before_first_batch_commit(self):
         client=self.app()
-        self.assertEqual(client.get('/api/v1/health').json()['schema'],7)
+        self.assertEqual(client.get('/api/v1/health').json()['schema'],8)
         for i in range(10):
             (self.music/f'{i}.flac').touch()
         job=uid()
@@ -598,7 +598,7 @@ class StudioTests(unittest.TestCase):
         ids=[t['id'] for t in self.store.all('SELECT id FROM tracks')]
         self.assertEqual(client.post('/api/v1/manage/edit',json=dict(ids=ids,changes={'track':'-1'})).status_code,422)
         self.assertEqual(client.post('/api/v1/manage/genres',json=dict(main='Pop',target='Rock')).json()['aliases'],1)
-        self.assertEqual(client.put('/api/v1/manage/edition/'+ids[0]+'?action=prefer',json={}).status_code,200)
+        self.assertEqual(client.put('/api/v1/manage/edition/'+ids[0]+'?action=prefer',json={}).status_code,422)
 
     def test_info_offline_precedence_and_provider_errors(self):
         client=self.app()
@@ -678,7 +678,7 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(client.put(path,json={'data':{'notes':'Keep'}}).status_code,200)
         directory.rename(self.music/'new')
         self.assertEqual(self.index(),'completed')
-        self.assertEqual(self.store.one('SELECT id,folder FROM releases'),dict(id=row['release_id'],folder='new'))
+        self.assertEqual(self.store.one('SELECT id,folder FROM albums'),dict(id=row['release_id'],folder='new'))
         self.assertEqual(client.get(path).json()['rows'][0]['data']['notes'],'Keep')
         self.assertEqual(self.index(full=True),'completed')
         (self.music/'new/0.flac').write_bytes(b'other')
@@ -729,7 +729,7 @@ class StudioTests(unittest.TestCase):
         self.store.execute("UPDATE tracks SET artwork='other.png' WHERE id=?",(ids[1],))
         self.assertEqual(client.get('/api/v1/tracks/'+ids[0]+'/artwork').content,data.getvalue())
 
-    def test_bulk_atomicity_and_preferred_edition(self):
+    def test_bulk_atomicity_and_independent_albums(self):
         client=self.app()
         for i in range(2):
             directory=self.music/str(i)
@@ -739,9 +739,9 @@ class StudioTests(unittest.TestCase):
         rows=self.store.all('SELECT track_id,release_id FROM catalog ORDER BY release_id')
         ids=[t['track_id'] for t in rows]
         result=client.put('/api/v1/manage/edition/'+ids[1]+'?action=prefer',json={})
-        self.assertEqual(result.status_code,200)
-        album=client.get(API+'catalog?view=albums').json()['items'][0]
-        self.assertEqual(album['default_release'],rows[1]['release_id'])
+        self.assertEqual(result.status_code,422)
+        albums=client.get(API+'catalog?view=albums').json()['items']
+        self.assertEqual({a['id'] for a in albums},{r['release_id'] for r in rows})
         url='/api/v1/manage/edit'
         body=dict(ids=ids,changes={'genre':'Pop','disc':'3','year':'2008','composer':'Author'})
         preview=client.post(url,json=body).json()
@@ -1403,7 +1403,7 @@ class StudioTests(unittest.TestCase):
         from core.discovery import identify
         from core.metadata_manager import MetadataManager,Result
         client,_,_=self.discovery_fixture()
-        release=self.store.one('SELECT id FROM releases')['id']
+        release=self.store.one('SELECT id FROM albums')['id']
         manager=MetadataManager({'iTunes':lambda *_:Result('missing')},{'iTunes':20})
         with patch('core.providers.search') as mb:
             self.assertEqual(identify(self.store,release,False,manager),'skipped')

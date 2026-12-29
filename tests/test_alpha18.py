@@ -1,0 +1,161 @@
+"""Isolated v7 WAL upgrade, physical identity and cross-module contracts."""
+import json
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from fastapi.testclient import TestClient
+from core import catalog, artist_match, dr_catalog
+from core.db import Store, SCHEMA
+from core.ingest_schema import V7
+from core.main import create_app, studio_selection
+from core.models import QueueChange
+from core.management import project
+from core.ingest import Ingest
+from core.dr import METHOD
+
+
+class Alpha18(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root=Path(tmp.name)
+        self.db=self.root/'core.sqlite'
+
+    def legacy(self,imports=True):
+        c=sqlite3.connect(self.db)
+        self.addCleanup(c.close)
+        c.execute('PRAGMA journal_mode=WAL')
+        c.executescript(SCHEMA+catalog.V2+catalog.V3+catalog.V4+catalog.V5+catalog.V6+V7+"""
+            ALTER TABLE sources DROP COLUMN original;
+            ALTER TABLE edits DROP COLUMN value;
+            PRAGMA user_version=7;
+            INSERT INTO albums VALUES('work','Record','Band');
+            INSERT INTO devices VALUES('dev','player','Test','none',0);
+            INSERT INTO queues(device_id) VALUES('dev');
+            INSERT INTO playlists VALUES('p','Test',4);
+            INSERT INTO articles VALUES('album','work','manual','cs',1,'{"history":"Keep"}');
+            INSERT INTO settings VALUES('provenance:album:work:cs:history','manual');
+            INSERT INTO external_links VALUES('album','work','Discogs','42','manual',1);
+        """)
+        for i,path in enumerate(('Band/A/Band - A [CD1]/a.flac','Band/A/Band - A [CD2]/b.flac','Band/B/c.flac')):
+            t,r=str(i),'r'+str(i)
+            c.execute("INSERT INTO releases VALUES(?,'work',?)",(r,path.rsplit('/',1)[0]))
+            c.execute("""INSERT INTO tracks VALUES(?,?,?,'Band','Record','Band','Pop',0,1,100,44100,
+                16,2,'FLAC','07','08',NULL,0,10)""",(t,path,'ZAB'[i]))
+            c.execute("INSERT INTO catalog VALUES(?,?,'{}','','2000','',0,0)",(t,r))
+            c.execute("INSERT INTO identities VALUES(?,'artist','work',?)",(t,r))
+            c.execute("INSERT INTO sources VALUES(?,?)",(t,'digest'+t))
+            c.execute("INSERT INTO preferences VALUES(?,?)",(t,1 if i<2 else -1))
+            c.execute("INSERT INTO queue_entries VALUES(?,'dev',?,?)",(t,i,t))
+            c.execute("INSERT INTO playlist_items VALUES(?,'p',?,?)",(t,t,i))
+            c.execute("INSERT INTO history VALUES(?,'dev',?,?,1,1,2,1,180,'stop')",(t,t,t))
+        c.execute("INSERT INTO edits VALUES('0','title',1)")
+        c.execute("INSERT INTO illustrations VALUES('r2','2')")
+        c.execute("INSERT INTO settings VALUES('cover:r2',?)",(b'cover',))
+        c.execute("INSERT INTO choices VALUES('work','r2')")
+        catalog.install_editions(c)
+        if imports:
+            c.execute("""INSERT INTO import_drafts VALUES('d','_nove/test',3,'completed','s',0,'{"files":[]}',0,0)""")
+            c.execute("""INSERT INTO import_drafts VALUES('open','_nove/new',1,'draft','s',0,'{"files":[]}',0,0)""")
+            c.execute("INSERT INTO import_plans VALUES('d',3,'hash','{}')")
+            c.execute("INSERT INTO import_jobs VALUES('j','d',3,'hash','epoch','completed',1,NULL)")
+            c.execute("INSERT INTO import_receipts VALUES('j','hash','proof',1)")
+            c.execute("INSERT INTO settings VALUES('pending-source:j','evidence')")
+        c.commit()
+        return c
+
+    def test_backup_rollback_restart_and_proofs(self):
+        c=self.legacy()
+        before=list(c.execute('SELECT * FROM import_receipts'))
+        with patch('core.albums.validate',side_effect=RuntimeError('synthetic fault')):
+            with self.assertRaises(RuntimeError):Store(self.db)
+        self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],7)
+        self.assertEqual(c.execute('SELECT count(*) FROM releases').fetchone()[0],3)
+        store=Store(self.db)
+        self.assertEqual(Store(self.db).one('PRAGMA user_version')['user_version'],8)
+        self.assertEqual(len(list(self.root.glob('*.v7-*.sqlite'))),2)
+        for path in self.root.glob('*.v7-*.sqlite'):
+            with sqlite3.connect(path) as old:
+                self.assertEqual(old.execute('PRAGMA integrity_check').fetchone()[0],'ok')
+                self.assertEqual(old.execute('SELECT * FROM import_receipts').fetchall(),before)
+        self.assertFalse(store.one("SELECT 1 FROM sqlite_master WHERE name IN ('releases','edition_keys','choices')"))
+        self.assertFalse(store.one("SELECT 1 FROM migration_counts WHERE before_n<>after_n"))
+        self.assertEqual(store.one('SELECT published FROM import_receipts')['published'],'proof')
+        self.assertEqual(store.one("SELECT value FROM settings WHERE key='pending-source:j'")['value'],'evidence')
+        self.assertEqual(store.one("SELECT state FROM import_drafts WHERE id='open'")['state'],'draft')
+        self.assertEqual(store.one("SELECT value FROM settings WHERE key='cover:r2'")['value'],b'cover')
+        self.assertEqual(store.one("SELECT track_id FROM illustrations")['track_id'],'2')
+        for table in ('queue_entries','history','playlist_items','preferences'):
+            self.assertEqual({r['track_id'] for r in store.all('SELECT track_id FROM '+table)},set('012'))
+        self.assertFalse(store.one('PRAGMA foreign_key_check'))
+
+    def test_multidisc_legacy_split_and_album_projection(self):
+        self.legacy(False)
+        s=Store(self.db)
+        self.assertEqual(s.all('SELECT folder FROM albums ORDER BY folder'),[dict(folder='Band/A'),dict(folder='Band/B')])
+        self.assertEqual([x['disc'] for x in s.all('SELECT disc FROM tracks ORDER BY id')],[1,2,1])
+        self.assertEqual(len(s.all('SELECT * FROM album_migration')),3)
+        for r in s.all('SELECT id FROM albums'):
+            ident=r['id']
+            self.assertEqual(s.one('SELECT external_id FROM external_links WHERE entity=?',(ident,))['external_id'],'42')
+            self.assertEqual(json.loads(s.one('SELECT data FROM articles WHERE entity=?',(ident,))['data'])['history'],'Keep')
+            self.assertTrue(s.one('SELECT 1 FROM settings WHERE key=?',('provenance:album:'+ident+':cs:history',)))
+        self.assertEqual(s.one('PRAGMA integrity_check')['integrity_check'],'ok')
+
+    def test_rating_playlist_and_queue_snapshot(self):
+        self.legacy(False)
+        app=create_app(self.db,self.root)
+        store=app.state.store
+        client=TestClient(app,headers={'X-Resoneth':'1'})
+        url='/api/v1/studio/playlists/liked'
+        page=client.get(url+'?sort=name').json()
+        self.assertEqual([r['id'] for r in page['items']],['1','0'])
+        request=QueueChange(scope='playlist',value='liked',playlist_revision=page['revision'],playlist_sort='name',revision=0)
+        self.assertEqual(studio_selection(store,request),['1','0'])
+        self.assertEqual(client.put(url+'/batch',json=dict(action='remove',ids=['1'],revision=page['revision'])).status_code,409)
+        copy=client.put(url+'/batch',json=dict(action='copy',sort='name',name='Snapshot',revision=page['revision']))
+        self.assertEqual(copy.status_code,200,copy.text)
+        store.execute("DELETE FROM preferences WHERE track_id='0'")
+        self.assertEqual(client.get(url).json()['total'],1)
+        self.assertEqual(client.get('/api/v1/studio/playlists/'+copy.json()['id']).json()['total'],2)
+        from fastapi import HTTPException
+        with self.assertRaises(HTTPException):studio_selection(store,request)
+
+    def test_artist_choices_and_reindex(self):
+        self.legacy(False)
+        store=Store(self.db)
+        with store.connect() as c:
+            c.execute("INSERT INTO contributors VALUES('a','Petr')")
+            c.execute("INSERT INTO aliases VALUES('a','Péťa')")
+            data=dict(draft_key='draft',files=[dict(role='audio',selected=True,path='new',effective=dict(artist=' PETA '))])
+            row,=artist_match.suggestions(c,data)
+            self.assertEqual(row['selected'],'a')
+            c.execute("INSERT INTO contributors VALUES('b','Peta')")
+            with self.assertRaises(ValueError):artist_match.bindings(c,data)
+            data['people']={row['token']:dict(id='b',alias=True)}
+            mapping=artist_match.bindings(c,data)
+            t=dict(c.execute("SELECT * FROM tracks WHERE id='0'").fetchone())
+            t.update(artist='PETA',credit_bindings=mapping['new'])
+            project(c,t)
+            t.pop('credit_bindings')
+            project(c,t)
+            self.assertEqual(c.execute("SELECT artist_id FROM identities WHERE track_id='0'").fetchone()[0],'b')
+
+    def test_dr_remeasure_preserves_previous_and_serializes(self):
+        self.legacy(False)
+        store=Store(self.db)
+        engine=Ingest(store,self.root,self.root/'requests',self.root/'results')
+        result=dict(payload='digest0',decoder='test',dynamic_range=dict(method=METHOD,value=11,db=11))
+        dr_catalog.record(engine,result)
+        result['dynamic_range']['value']=None
+        dr_catalog.record(engine,result)
+        self.assertEqual(dr_catalog.results(engine,'r0')['tracks'][0]['dynamic_range']['value'],11)
+        with patch.object(engine,'online',return_value=True):
+            self.assertEqual(dr_catalog.control(engine,'all','start_missing')['total'],0)
+            self.assertEqual(dr_catalog.control(engine,'all','remeasure')['total'],3)
+            for _ in range(2):
+                job=dr_catalog.control(engine,'r0','remeasure')
+                self.assertEqual(job['pending'],[['r0','remeasure']])
+            self.assertNotIn('pending',dr_catalog.control(engine,'all','cancel'))

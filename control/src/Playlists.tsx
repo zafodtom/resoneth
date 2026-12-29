@@ -6,19 +6,25 @@ import {api,clock} from "./api";
 import {Icon} from "./Icon";
 import type {Action} from "./ui";
 
-export type List={id:string;name:string;n:number;revision:number;description:string;custom_cover?:number;covers?:string};
+export type List={system?:boolean;id:string;name:string;n:number;revision:number;description:string;custom_cover?:number;covers?:string};
 type Item={id:string;item_id:string;artist:string;album:string;name:string;duration:number;since?:number};
-type Props={loaded:boolean;lists:List[];run:Action;busy:boolean;refresh:()=>void;error:string;queue:(list:List)=>ReactNode;favorites:(status:string)=>void};
+type Props={loaded:boolean;lists:List[];run:Action;busy:boolean;refresh:()=>void;error:string;queue:(list:List,order:Order)=>ReactNode;open:(id:string)=>void};
+type Order={playlist_sort:string;playlist_desc:boolean;playlist_query:string};
+const initial:Order={playlist_sort:"name",playlist_desc:false,playlist_query:""};
 const base="/studio/playlists";
 const fold=(s:string)=>s.toLocaleLowerCase().normalize("NFD").replace(/\p{M}/gu,"");
 let last=sessionStorage.getItem("resoneth.playlist")||"";
 export function selectPlaylist(id:string){last=id;}
-export function Playlists({loaded,lists,run,busy,refresh,error,queue,favorites}:Props){
+export function Playlists({loaded,lists,run,busy,refresh,error,queue,open}:Props){
   const [id,select]=useState(()=>new URLSearchParams(location.search).get("playlist")||last),[q,search]=useState("");
-  const list=lists.find(l=>l.id===id)||(!id?lists[0]:undefined);
+  const [ratings,setRatings]=useState<List[]>([]),[order,sort]=useState(initial);
+  useEffect(()=>{let active=true;void api<List[]>("/studio/rating-playlists").then(r=>{if(active)setRatings(r);}).catch(e=>{if(active)warn(String(e));});return()=>{active=false;};},[lists]);
+  const all=[...ratings,...lists];
+  const list=all.find(l=>l.id===id)||(!id?lists[0]:undefined);
+  useEffect(()=>sort(initial),[id]);
   const [pending,saving]=useState("");
   useEffect(()=>{
-    if(loaded&&!pending&&!error&&id&&!list){select("");last="";sessionStorage.removeItem("resoneth.playlist");updateRoute("playlist","",{playlist:""});}
+    if(loaded&&!pending&&!error&&id&&!list&&ratings.length){select("");last="";sessionStorage.removeItem("resoneth.playlist");updateRoute("playlist","",{playlist:""});}
     if(pending&&list?.id===pending){saving("");form(undefined);}
     if(pending&&error){saving("");form(undefined);}
   },[pending,list,error,loaded,id]);
@@ -31,7 +37,7 @@ export function Playlists({loaded,lists,run,busy,refresh,error,queue,favorites}:
     warn("");
     try{
       const result=await api<{id:string}>(source?base+"/"+source.id+(action==="delete"?"":"/batch"):base,source?"PUT":"POST",
-        source?{...data,revision:source.revision,action}:data);
+        source?{...data,...(action==="copy"?{sort:order.playlist_sort,desc:order.playlist_desc,q:order.playlist_query}:{}),revision:source.revision,action}:data);
       if(action==="create"||action==="copy"){
         saving(result.id);select(result.id);search("");selectPlaylist(result.id);
         sessionStorage.setItem("resoneth.playlist",result.id);
@@ -49,22 +55,20 @@ export function Playlists({loaded,lists,run,busy,refresh,error,queue,favorites}:
     <aside aria-label="Moje playlisty">
       <button onClick={()=>start("create")}><Icon name="plus"/> Nový playlist</button>
       <input type="search" placeholder="Hledat playlist" aria-label="Hledat playlist" value={q} onChange={e=>search(e.target.value)}/>
-      <button onClick={()=>favorites("liked")}><Icon name="like"/> Oblíbené</button>
-      <button onClick={()=>favorites("disliked")}><Icon name="dislike"/> Nelíbí se</button>
-      {lists.filter(l=>fold(l.name).includes(fold(q))).map(l=><button key={l.id} aria-current={list?.id===l.id?"page":undefined} disabled={busy||!!pending} onClick={()=>{warn("");select(l.id);}}>
-        <span className="list-cover">{l.custom_cover?<img src={"/api/v1"+base+"/"+l.id+"/cover?v="+l.revision} alt=""/>:l.covers?l.covers.split(",").map((t,i)=><img key={i} loading="lazy" src={"/api/v1/tracks/"+t+"/artwork"} alt="" onError={e=>e.currentTarget.hidden=true}/>):<Icon name="rows"/>}</span>
+      {all.filter(l=>fold(l.name).includes(fold(q))).map(l=><button key={l.id} aria-current={list?.id===l.id?"page":undefined} disabled={busy||!!pending} onClick={()=>{warn("");select(l.id);}}>
+        <span className="list-cover">{l.system?<Icon name={l.id==="liked"?"like":"dislike"}/>:l.custom_cover?<img src={"/api/v1"+base+"/"+l.id+"/cover?v="+l.revision} alt=""/>:l.covers?l.covers.split(",").map((t,i)=><img key={i} loading="lazy" src={"/api/v1/tracks/"+t+"/artwork"} alt="" onError={e=>e.currentTarget.hidden=true}/>):<Icon name="rows"/>}</span>
         <span><span>{l.name}</span><small>{tracks(l.n)}</small></span></button>)}
     </aside>
     <div className="s-content">
       {(error||failure)&&!edit&&<p role="alert">{error||failure}</p>}
       <div className="s-tools s-head"><h1>{list?.name||"Playlisty"}</h1><button onClick={refresh}><Icon name="refresh"/> Obnovit</button></div>
       {list?<>{list.description&&<p>{list.description}</p>}
-        <div className="s-tools">{queue(list)}
-          <button disabled={busy} onClick={()=>start("details",list)}>Upravit</button>
+        <div className="s-tools">{queue(list,order)}
+          {!list.system&&<button disabled={busy} onClick={()=>start("details",list)}>Upravit</button>}
           <button disabled={busy} onClick={()=>start("copy",list)}>Duplikovat</button>
-          <button disabled={busy} onClick={async()=>{if(await confirmAction("Smazat playlist „"+list.name+"“?"))void write("delete",{},list);}}>Smazat</button>
+          {!list.system&&<button disabled={busy} onClick={async()=>{if(await confirmAction("Smazat playlist „"+list.name+"“?"))void write("delete",{},list);}}>Smazat</button>}
         </div>
-        <Contents key={list.id+":"+list.revision} list={list} busy={busy} save={(action,ids,committed)=>write(action,{ids},list,committed)}/>
+        <Contents open={open} order={order} sort={sort} key={list.id+":"+list.revision} list={list} busy={busy} save={(action,ids)=>void write(action,{ids},list)}/>
       </>:<p>Vytvořte nebo vyberte playlist.</p>}
     </div>
     {edit&&<dialog ref={dialog} className="entity-dialog" aria-label="Playlist" onCancel={e=>{if(busy||pending)e.preventDefault();else form(undefined);}}>
@@ -88,60 +92,31 @@ export function Playlists({loaded,lists,run,busy,refresh,error,queue,favorites}:
   </div>;
 }
 
-function Contents({list,busy,save}:{list:List;busy:boolean;save:(action:string,ids:string[],committed?:()=>void)=>void}){
-  const [rows,set]=useState<Item[]>([]),[error,warn]=useState(""),[retry,reload]=useState(0);
-  const [picked,pick]=useState<string[]>([]),[sorted,sort]=useState(false),[changed,dirty]=useState(false);
-  const [limit,more]=useState(100);
-  useEffect(()=>{
-    let live=true;
-    async function read(){
-      const items:Item[]=[];
-      while(live&&items.length<list.n){
-        const r=await api<{items:Item[];revision:number}>(base+"/"+list.id+"?limit=100&offset="+items.length);
-        if(!live)return;
-        if(r.revision!==list.revision||!r.items.length)throw Error("Playlist se změnil. Obnovte seznam.");
-        items.push(...r.items);set(items.slice());
-      }
-    }
-    set([]);warn("");void read().catch(e=>{if(live)warn(String(e));});
-    return ()=>{live=false;};
-  },[retry,list.id,list.revision,list.n]);
-  useEffect(()=>{
-    if(!changed)return;
-    const block=(e:Event)=>{
-      if(!window.confirm("Zahodit neuložené pořadí skladeb?")){e.preventDefault();e.stopPropagation();}
-    };
-    const leave=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=true;};
-    const protect=(e:MouseEvent)=>{if((e.target as Element).closest(".top a,.global-find,.playlist-shell aside button"))block(e);};
-    window.addEventListener("resoneth-leave",block);
-    window.addEventListener("beforeunload",leave);
-    document.addEventListener("click",protect,true);
-    return()=>{window.removeEventListener("resoneth-leave",block);window.removeEventListener("beforeunload",leave);document.removeEventListener("click",protect,true);};
-  },[changed]);
-  const locked=busy||rows.length!==list.n;
-  function move(id:string,to:number){
-    const from=rows.findIndex(r=>r.item_id===id);
-    if(locked||sorted||from<0||from===to||to<0||to>=rows.length)return;
-    const next=rows.slice();next.splice(to,0,...next.splice(from,1));set(next);dirty(true);
-  }
-  const visible=sorted?rows.slice().sort((a,b)=>a.name.localeCompare(b.name,"cs",{sensitivity:"base"})):rows;
-  return <>
-    <div className="s-tools">
-      <button disabled={locked||changed} aria-pressed={sorted} onClick={()=>sort(!sorted)}>{sorted?"Původní pořadí":"Dočasně A–Z"}</button>
-      <button disabled={locked||!changed} onClick={()=>save("order",rows.map(r=>r.item_id),()=>dirty(false))}>Uložit pořadí</button>
-      {changed&&<button disabled={busy} onClick={()=>{dirty(false);reload(n=>n+1);}}>Vrátit pořadí</button>}
-      <button disabled={locked||changed||!picked.length} onClick={()=>save("remove",picked)}>Odebrat výběr ({picked.length})</button>
-    </div>
-    {error?<p role="alert">{error}</p>:locked&&!busy?<p role="status">Načítám {rows.length} / {list.n}</p>:!rows.length&&<p>Žádné položky.</p>}
-    <div className="data-wrap playlist-rows"><table className="data-grid"><thead><tr><th>#</th><th>Skladba</th><th>Interpret</th><th>Album</th><th>Délka</th><th>Posun</th></tr></thead>
-      <tbody>{visible.slice(0,limit).map((r,i)=><tr key={r.item_id} draggable={!locked&&!sorted}
-        onDragStart={e=>e.dataTransfer.setData("application/x-resoneth-item",r.item_id)}
-        onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();move(e.dataTransfer.getData("application/x-resoneth-item"),i);}}>
-        <td><input aria-label={"Vybrat "+r.name} type="checkbox" checked={picked.includes(r.item_id)} onChange={e=>pick(e.target.checked?[...picked,r.item_id]:picked.filter(k=>k!==r.item_id))}/> {i+1}</td>
-        <td>{r.name}{r.since&&" · Nedostupné"}</td><td>{r.artist}</td><td>{r.album}</td><td>{clock(r.duration)}</td>
-        <td>{(["up","down"] as const).map((dir,k)=><button key={dir} aria-label={k?"Dolů":"Nahoru"} disabled={locked||sorted||(k?i===rows.length-1:i===0)} onClick={()=>move(r.item_id,i+(k?1:-1))}><Icon name={dir}/></button>)}</td>
-      </tr>)}</tbody></table>
-      {rows.length>limit&&<button onClick={()=>more(limit+100)}>Další skladby</button>}
-    </div>
-  </>;
+function Contents({list,busy,save,open,order,sort}:{list:List;busy:boolean;save:(action:string,ids:string[])=>void;open:Props["open"];order:Order;sort:(v:Order)=>void}){
+ const [rows,set]=useState<Item[]>([]),[error,warn]=useState(""),[total,count]=useState(0);
+ const [picked,pick]=useState<string[]>([]),[offset,page]=useState(0),[loading,load]=useState(true);
+ useEffect(()=>{page(0);set([]);pick([]);},[order]);
+ useEffect(()=>{
+  let live=true;load(true);warn("");
+  const timer=setTimeout(async()=>{
+   try{
+    const query=new URLSearchParams({q:order.playlist_query,sort:order.playlist_sort,desc:String(order.playlist_desc),offset:String(offset),limit:"100"});
+    const result=await api<{items:Item[];revision:number;total:number}>(base+"/"+list.id+"?"+query);
+    if(!live)return;
+    if(result.revision!==list.revision)throw Error("Playlist se změnil. Obnovte seznam.");
+    set(old=>offset?[...old,...result.items]:result.items);count(result.total);
+   }catch(e){if(live)warn(String(e));}finally{if(live)load(false);}
+  },100);
+  return()=>{live=false;clearTimeout(timer);};
+ },[order,offset,list.id,list.revision]);
+ return <>
+  <div className="s-tools"><input type="search" maxLength={200} aria-label="Hledat skladby" placeholder="Hledat skladby" value={order.playlist_query} onChange={e=>sort({...order,playlist_query:e.target.value})}/>
+  {!list.system&&<button disabled={busy||!picked.length} onClick={()=>save("remove",picked)}>Odebrat výběr ({picked.length})</button>}</div>
+  {error?<p role="alert">{error}</p>:loading?<p role="status">Načítám skladby…</p>:!total&&<p>Žádné položky.</p>}
+  <div className="data-wrap playlist-rows"><table className="data-grid"><thead><tr><th>#</th>
+  {Object.entries({name:"Skladba",artist:"Interpret",album:"Album",duration:"Délka"}).map(([field,label])=><th key={field}><button onClick={()=>sort({...order,playlist_sort:field,playlist_desc:field===order.playlist_sort&&!order.playlist_desc})}>{label} {field===order.playlist_sort?(order.playlist_desc?"↓":"↑"):""}</button></th>)}</tr></thead>
+  <tbody>{rows.map((r,i)=><tr key={r.item_id}><td>{!list.system&&<input type="checkbox" aria-label={"Vybrat "+r.name} checked={picked.includes(r.item_id)} onChange={e=>pick(e.target.checked?[...picked,r.item_id]:picked.filter(k=>k!==r.item_id))}/>} {i+1}</td>
+  <td><button onClick={()=>open(r.id)}>{r.name}{r.since&&" · Nedostupné"}</button></td><td>{r.artist}</td><td>{r.album}</td><td>{clock(r.duration)}</td></tr>)}</tbody></table>
+  {rows.length<total&&<button disabled={loading} onClick={()=>page(rows.length)}>Další skladby</button>}</div>
+ </>;
 }

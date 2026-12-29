@@ -30,3 +30,10 @@
 .import-workspace .import-table table{min-width:850px}
 .import-workspace :is(.import-drafts,.import-fields,.import-artwork){grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr))}
 }
+
+dialog.import-wizard {width:min(1120px,94vw);max-height:92dvh;overflow:auto;margin:auto;color:inherit;background:var(--panel,#191b20);padding:1rem}
+.import-wizard::backdrop {background:#000a}
+.import-wizard>header,.import-wizard>footer {position:sticky;z-index:3;background:inherit;padding:.75rem 0;justify-content:space-between}
+.import-wizard>header {top:-1rem}
+.import-wizard>footer {bottom:-1rem}
+.import-wizard .album-brief {overflow-wrap:anywhere}

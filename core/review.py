@@ -15,7 +15,7 @@ RULES={
     'track':(2,'Doplňte číslo skladby.','track<1'),
     'collision':(1,'Stejné číslo na disku. Porovnejte skladby.','track>0 AND copies>1'),
     'gap':(2,'Mezera v číslování. Zkontrolujte pořadí.','track>previous+1'),
-    'disc':(2,'Nesouhlasí počet disků. Ověřte vydání.','pos=0 AND (expected>1 OR last_disc>1) AND (coalesce(expected,0)>0 AND expected<>last_disc OR distinct_discs<>last_disc)'),
+    'disc':(2,'Nesouhlasí počet disků. Ověřte album.',"instr(issues,'disc_conflict')>0 OR pos=0 AND (expected>1 OR last_disc>1) AND (coalesce(expected,0)>0 AND expected<>last_disc OR distinct_discs<>last_disc)"),
     'genre':(3,'Doplňte žánr.',"trim(genre)=''"),
     'title':(2,'Doplňte název.',"trim(title)='' OR instr(','||issues||',',',title,')>0"),
     'artist':(2,'Doplňte interpreta.',"trim(artist)=''"),
@@ -26,9 +26,9 @@ SOURCE="""WITH sets AS (
  SELECT x.release_id,count(DISTINCT t.disc) FILTER(WHERE t.disc>0) distinct_discs,
  max(t.disc) last_disc,max(m.discs) expected,
  (max(t.artwork IS NOT NULL OR coalesce(m.embedded,0)) OR EXISTS
- (SELECT 1 FROM settings WHERE key IN ('cover:'||x.release_id,'info-image:release:'||x.release_id,'info-image:album:'||r.album_id))
+ (SELECT 1 FROM settings WHERE key IN ('cover:'||x.release_id,'info-image:release:'||x.release_id,'info-image:album:'||x.album_id))
  OR EXISTS (SELECT 1 FROM illustrations WHERE release_id=x.release_id)) has_art
- FROM catalog x JOIN tracks t ON t.id=x.track_id JOIN releases r ON r.id=x.release_id
+ FROM catalog x JOIN tracks t ON t.id=x.track_id
  LEFT JOIN media_info m ON m.track_id=t.id
  WHERE t.id NOT IN (SELECT track_id FROM unavailable) GROUP BY x.release_id
 ), items AS MATERIALIZED (
@@ -87,9 +87,9 @@ def register(api,store,music):
     def coverage():
         return store.one("""WITH editions AS (SELECT x.release_id,count(DISTINCT max(1,t.disc)) discs,
             (max(t.artwork IS NOT NULL OR coalesce(m.embedded,0)) OR EXISTS
-             (SELECT 1 FROM settings WHERE key IN ('cover:'||x.release_id,'info-image:release:'||x.release_id,'info-image:album:'||r.album_id))
+             (SELECT 1 FROM settings WHERE key IN ('cover:'||x.release_id,'info-image:release:'||x.release_id,'info-image:album:'||x.album_id))
              OR EXISTS (SELECT 1 FROM illustrations WHERE release_id=x.release_id)) art
-            FROM tracks t JOIN catalog x ON t.id=x.track_id JOIN releases r ON r.id=x.release_id LEFT JOIN media_info m ON m.track_id=t.id
+            FROM tracks t JOIN catalog x ON t.id=x.track_id LEFT JOIN media_info m ON m.track_id=t.id
             WHERE t.id NOT IN (SELECT track_id FROM unavailable) GROUP BY x.release_id)
             SELECT count(*) editions,count(*) FILTER(WHERE discs>1) multi,count(*) FILTER(WHERE NOT art) missing FROM editions""")
 

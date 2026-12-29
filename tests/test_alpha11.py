@@ -119,7 +119,7 @@ class Refinement(unittest.TestCase):
                 (folder/f'{i}.flac').write_bytes(bytes([disc,i]))
         self.start()
         self.index()
-        release,=self.store.all('SELECT id,album_id FROM releases')
+        release,=self.store.all('SELECT id,id album_id FROM albums')
         selection=studio_selection(self.store,SimpleNamespace(scope='release',value=release['id'],
             operation='append',mode='sequential',start=False,values=[],genre_main=''))
         rows=self.store.all('SELECT id FROM tracks ORDER BY disc,track')
@@ -146,7 +146,7 @@ class Refinement(unittest.TestCase):
         ids=self.store.all('SELECT * FROM identities ORDER BY track_id')
         self.index()
         self.assertEqual(self.store.all('SELECT * FROM identities ORDER BY track_id'),ids)
-        self.assertEqual(len({x['album_id'] for x in ids}),1)
+        self.assertEqual(len({x['album_id'] for x in ids}),2)
         self.assertEqual(len({x['release_id'] for x in ids}),2)
         for release in {x['release_id'] for x in ids}:
             discs=self.client.get('/api/v1/studio/discs/'+release).json()
@@ -169,7 +169,7 @@ class Refinement(unittest.TestCase):
             return self.store.all('SELECT t.id,x.release_id FROM tracks t JOIN catalog x ON t.id=x.track_id ORDER BY t.track')
         initial=rows()
         self.assertEqual(initial[0]['release_id'],initial[1]['release_id'])
-        self.assertNotEqual(initial[0]['release_id'],initial[2]['release_id'])
+        self.assertEqual(initial[0]['release_id'],initial[2]['release_id'])
         self.edit([initial[2]['id']],genre='Rock')
         self.start()
         self.index(editions)
@@ -177,22 +177,22 @@ class Refinement(unittest.TestCase):
         self.index(dict(editions,**{'3':'Reissue'}))
         self.assertEqual(rows(),initial)
 
-    def test_existing_mixed_release_is_split_once(self):
+    def test_edition_labels_do_not_split_annotated_album(self):
         for i in range(1,6):
             (self.music/f'{i}.flac').write_bytes(bytes([i]))
         self.start()
         self.index()
-        old=self.store.one('SELECT id FROM releases')['id']
+        old=self.store.one('SELECT id FROM albums')['id']
         self.store.execute("INSERT INTO articles VALUES('release',?,'manual','cs',1,'{}')",(old,))
         with self.store.connect() as c:
             c.execute("UPDATE catalog SET edition=CASE WHEN track_id IN (SELECT id FROM tracks WHERE track<4) THEN 'A' ELSE 'B' END")
-            c.execute('DROP TABLE edition_keys')
+            self.assertFalse(c.execute("SELECT 1 FROM sqlite_master WHERE name='edition_keys'").fetchone())
         self.start()
         labels={str(i):'A' if i<4 else 'B' for i in range(1,6)}
         self.index(labels)
         self.index(labels)
-        self.assertEqual(self.store.all("SELECT release_id,count(*) n FROM catalog GROUP BY release_id ORDER BY n DESC")[0],dict(release_id=old,n=3))
-        self.assertEqual(len(self.store.all('SELECT id FROM releases')),2)
+        self.assertEqual(self.store.all("SELECT release_id,count(*) n FROM catalog GROUP BY release_id ORDER BY n DESC")[0],dict(release_id=old,n=5))
+        self.assertEqual(len(self.store.all('SELECT id FROM albums')),1)
 
     def test_join_preview_backup_and_reindex(self):
         for i in ('1','2'):
@@ -224,7 +224,7 @@ class Refinement(unittest.TestCase):
         result=post(confirm=token,choices=choices)
         self.assertEqual(result.status_code,200,result.text)
         with sqlite3.connect(self.root/result.json()['backup']) as db:
-            self.assertEqual(db.execute('SELECT count(*) FROM releases').fetchone()[0],2)
+            self.assertEqual(db.execute('SELECT count(*) FROM albums').fetchone()[0],2)
         self.start()
         self.index()
         after=self.store.all('SELECT t.id,t.disc,x.release_id FROM tracks t JOIN catalog x ON t.id=x.track_id ORDER BY t.track')
@@ -389,8 +389,7 @@ class Refinement(unittest.TestCase):
     def test_paged_review_is_accent_insensitive(self):
         self.start()
         with self.store.connect() as c:
-            c.execute("INSERT INTO albums VALUES('a','Album','Band')")
-            c.execute("INSERT INTO releases VALUES('r','a','path')")
+            c.execute("INSERT INTO albums(id,title,artist,folder) VALUES('r','Album','Band','path')")
             for i in range(132):
                 c.execute("""INSERT INTO tracks VALUES(?,?,'Příliš','Band','Album','Band','',1,?,120,44100,16,2,'FLAC',NULL,NULL,NULL,0,1)""",(str(i),str(i),i+1))
                 c.execute("INSERT INTO catalog VALUES(?,'r',NULL,'genre',NULL,NULL,0,0)",(str(i),))

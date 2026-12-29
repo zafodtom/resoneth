@@ -15,17 +15,17 @@ def copy_db(source, target):
     with closing(sqlite3.connect(source.absolute().as_uri()+'?mode=ro',uri=True)) as src, \
          closing(sqlite3.connect(target)) as dst:
         # A committed snapshot must not lose the filesystem recovery journal.
-        if src.execute('PRAGMA user_version').fetchone()[0] == 7:
+        if src.execute('PRAGMA user_version').fetchone()[0] in (7,8):
             src.execute('BEGIN')
             if src.execute("SELECT 1 FROM import_jobs WHERE state NOT IN ('completed','cancelled','failed','rolled_back') LIMIT 1").fetchone():
                 raise ValueError('Finish or recover import before creating a DB-only backup')
         src.backup(dst,pages=256)
-        if dst.execute('PRAGMA user_version').fetchone()[0] in (5,6,7):
+        if dst.execute('PRAGMA user_version').fetchone()[0] in (5,6,7,8):
             dst.execute('PRAGMA secure_delete=ON')
             dst.execute("UPDATE external_fields SET value=NULL,expires=0 WHERE provider='Discogs' AND (value IS NOT NULL OR field='detail')")
             dst.commit()
         validate(dst)
-        if dst.execute('PRAGMA user_version').fetchone()[0] not in (1,2,3,4,5,6,7):
+        if dst.execute('PRAGMA user_version').fetchone()[0] not in (1,2,3,4,5,6,7,8):
             raise ValueError('Unsupported schema')
         dst.execute('SELECT id FROM tracks LIMIT 1')
         dst.execute('SELECT id FROM devices LIMIT 1')

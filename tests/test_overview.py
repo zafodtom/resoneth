@@ -49,8 +49,8 @@ class OverviewTests(unittest.TestCase):
             c.execute("""WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<25000)
                 INSERT INTO tracks SELECT i,i,'title','artist','album','artist','genre',1,i,180,
                 44100,16,2,'FLAC',NULL,NULL,NULL,0,1 FROM n""")
-            c.execute("INSERT INTO albums SELECT DISTINCT CAST(track/15 AS INT),'album',artist FROM tracks")
-            c.execute("INSERT INTO releases SELECT id,id,id FROM albums")
+            c.execute("INSERT INTO albums(id,title,artist,folder) SELECT DISTINCT CAST(track/15 AS INT),'album',artist,CAST(track/15 AS INT) FROM tracks")
+
             c.execute("""INSERT INTO catalog SELECT id,CAST(track/15 AS INT),NULL,'','2001',NULL,0,0 FROM tracks""")
             c.execute("INSERT INTO selected_facts VALUES('album','1','Discogs','42','styles','Jazz',1)")
         s=self.snapshot

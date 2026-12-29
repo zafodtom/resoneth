@@ -9,9 +9,7 @@ SECTIONS={
         LEFT JOIN contributors p ON p.name=n.name LEFT JOIN aliases b ON b.person=p.id
         WHERE n.name<>'' GROUP BY n.name""",
     'albums':"""SELECT a.id,a.title name,a.artist detail,a.artist related,
-        coalesce(min(r.id) FILTER(WHERE r.id=h.release_id),min(r.id)) release
-        FROM albums a JOIN releases r ON a.id=r.album_id LEFT JOIN choices h ON a.id=h.album_id
-        WHERE EXISTS(SELECT 1 FROM catalog WHERE release_id=r.id) GROUP BY a.id""",
+        a.id release FROM albums a WHERE EXISTS(SELECT 1 FROM catalog WHERE album_id=a.id)""",
     'tracks':"""SELECT t.id,t.title name,t.artist||' · '||t.album detail,
         t.artist||' '||t.album||' '||t.album_artist related, x.release_id release,t.rowid rid
         FROM tracks t JOIN catalog x ON x.track_id=t.id WHERE t.id NOT IN (SELECT track_id FROM unavailable)""",

@@ -24,14 +24,14 @@ import {Icon} from "./Icon";
 import {createPortal} from "react-dom";
 import "./studio.css";
 
-const sections = {find:"Vyhledávání",tools:"Nástroje",ingest:"Import alb",dr:"Dynamický rozsah",home:"Přehled",workspace:"Editor knihovny",artists:"Interpreti",albums:"Alba",releases:"Vydání",tracks:"Skladby",
+const sections = {find:"Vyhledávání",tools:"Nástroje",ingest:"Import alb",dr:"Dynamický rozsah",home:"Přehled",workspace:"Editor knihovny",artists:"Interpreti",albums:"Alba",tracks:"Skladby",
   genres:"Žánry",history:"Historie",playlists:"Playlisty",jobs:"Indexace",devices:"Zařízení",discovery:"Externí zdroje",manage:"Kontrola knihovny",duplicates:"Duplicity",system:"Systém",communication:"Diagnostika komunikace",statistics:"Statistiky poslechu"};
 type Section=keyof typeof sections;
 type SelectionKind="track"|"artist"|"release"|"person"|"genre"|"playlist";
-type Overview={tracks:number;artists:number;albums:number;releases:number;seconds:number;dr:number;problems:number;
+type Overview={tracks:number;artists:number;albums:number;seconds:number;dr:number;problems:number;
   missing:number;events:number;listened:number;favorites:number;full:boolean;listening:{name:string;reason:string;n:number;seconds:number}[];formats:{codec:string;n:number}[]};
 
-export type Row={id:string;name:string;artist:string;album:string;duration:number;cover?:string;covers?:string;default_release?:string;n?:number;editions?:number;
+export type Row={id:string;name:string;artist:string;album:string;duration:number;cover?:string;covers?:string;default_release?:string;n?:number;albums?:number;album_type?:string;editions?:number;
   bits?:number;sample_rate?:number;unknown_disc?:number;folder?:string;year?:string;edition?:string;compilation?:number;soundtrack?:number;discs?:number;tag_conflict?:number;dr_conflict?:number;
   disc?:number;track?:number;dr?:string;album_dr?:string;codec?:string;preference?:number;since?:number;issues?:string;
   event_id?:string;ended?:number;player?:string;reason?:string;elapsed?:number;item_id?:string;position?:number};
@@ -64,8 +64,8 @@ export default function Studio(props:Props){
   const direct=new URLSearchParams(location.search);
   const requested=direct.get("section") as Section;
   const allowed:Record<Props["area"],Section[]>={
-    overview:["home"],history:["history","statistics"],library:["artists","albums","releases","tracks","genres"],
-    studio:["workspace","artists","albums","releases","tracks"],system:["system","devices","discovery","communication"],
+    overview:["home"],history:["history","statistics"],library:["artists","albums","tracks","genres"],
+    studio:["workspace","artists","albums","tracks"],system:["system","devices","discovery","communication"],
     playlists:["playlists","tracks"],tools:["tools","ingest","manage","jobs","duplicates","dr","genres","discovery"]
   };
   const lastSection=localStorage.getItem("resoneth.section."+props.area) as Section;
@@ -166,19 +166,19 @@ export default function Studio(props:Props){
     const timer=setTimeout(()=>filter("q",query),260);
     return ()=>clearTimeout(timer);
   },[query,loc]);
-  const {value:info,error:infoError,accept:acceptInfo}=usePolling(useCallback(()=>api<Overview>("/studio/overview"),[]),["workspace","tools","jobs","home","history","dr","albums","releases","tracks","artists"].includes(section)?30000:0,lastOverview,refresh);
+  const {value:info,error:infoError,accept:acceptInfo}=usePolling(useCallback(()=>api<Overview>("/studio/overview"),[]),["workspace","tools","jobs","home","history","dr","albums","tracks","artists"].includes(section)?30000:0,lastOverview,refresh);
   useEffect(()=>{if(info)lastOverview=info;},[info]);
   const {value:jobs,error:jobError}=usePolling(useCallback(()=>api<(Job&{started:number})[]>("/studio/jobs"),[]),section==="jobs"?2000:["workspace","tools"].includes(section)?15000:0,[],refresh);
   const recent=jobs[0];
   const running=recent&&["running","cancelling"].includes(recent.state);
   const lastState=useRef(false);
   useEffect(()=>{if(lastState.current&&!running)update();lastState.current=!!running;},[running]);
-  const {value:genres,error:genreError,receivedAt:genresAt}=usePolling(useCallback(()=>api<Genre[]>("/studio/genres"),[]),["artists","tracks","albums","releases","genres","history"].includes(section)?60000:0,[],refresh);
-  const {value:lists,error:listError,receivedAt:listsAt}=usePolling(useCallback(()=>api<List[]>("/studio/playlists"),[props.visible]),section==="playlists"||section==="find"||!!detail||["artists","albums","releases","tracks","history"].includes(section)?30000:0,[],refresh);
+  const {value:genres,error:genreError,receivedAt:genresAt}=usePolling(useCallback(()=>api<Genre[]>("/studio/genres"),[]),["artists","tracks","albums","genres","history"].includes(section)?60000:0,[],refresh);
+  const {value:lists,error:listError,receivedAt:listsAt}=usePolling(useCallback(()=>api<List[]>("/studio/playlists"),[props.visible]),section==="playlists"||section==="find"||!!detail||["artists","albums","tracks","history"].includes(section)?30000:0,[],refresh);
   const list=lists.find(l=>l.id===listId);
   const playlist=section==="playlists";
   const history=section==="history";
-  const grouped=["albums","releases","artists"].includes(section);
+  const grouped=["albums","artists"].includes(section);
   const grid=tiles&&grouped;
   const sort=params.sort||(history?"recent":params.release?"disc":"name");
   const desc=params.desc??(history?"true":"false");
@@ -213,34 +213,13 @@ export default function Studio(props:Props){
     {add(row.name,(operation,target)=>{
     if(section==="artists")enqueue("catalog_artist",row.id,{},operation,target);
     else if(section==="albums")enqueue("release",row.default_release!,{},operation,target);
-    else if(section==="releases")enqueue("release",row.id,{},operation,target);
     else enqueue("selection","",{track_ids:[row.id]},operation,target);
   },!!row.since,library&&rowKey(row)?()=>openList({ids:[rowKey(row)],kind:section==="artists"?"artist":grouped?"release":"track"}):undefined)}
   {history&&<button title="Přidat do playlistu" disabled={busy||!!row.since} onClick={()=>openList({ids:[row.id],kind:"track"})}><Icon name="plus"/></button>}</>;
-  const albumId=params.album;
-  const [editions,setEditions]=useState<Row[]>([]);
-  const [editionError,editionWarn]=useState("");
-  useEffect(()=>{
-    let valid=true;
-    setEditions([]);editionWarn("");
-    if(!albumId)return;
-    async function load(){
-      const rows:Row[]=[];
-      while(valid){
-        const page=await api<Page<Row>>("/studio/catalog?"+new URLSearchParams({view:"releases",album:albumId,...(params.genre?{genre:params.genre,sub:params.sub||""}:{}),limit:"100",offset:String(rows.length)}));
-        rows.push(...page.items);
-        if(!page.items.length||rows.length>=page.total)break;
-      }
-      if(valid)setEditions(rows);
-    }
-    void load().catch(e=>{if(valid)editionWarn(String(e));});
-    return ()=>{valid=false;};
-  },[albumId,params.genre,params.sub,refresh]);
   const genreContext:Record<string,string>=params.genre?{genre:params.genre,sub:params.sub||""}:{};
   const open=(row:Row)=>{
     if(section==="artists")go(initial("albums",row.name,{...genreContext,artist:row.id}),true);
     else if(section==="albums")go(initial("tracks",row.artist+" · "+row.name,{...genreContext,album:row.id,release:row.default_release!}),true);
-    else if(section==="releases")go(initial("tracks",row.name+" · "+row.folder,{...genreContext,release:row.id}),true);
     else void loadDetail("Načítám detail skladby…",async epoch=>{
       const result=await api<Detail>("/studio/tracks/"+row.id);
       if(epoch===detailEpoch.current)show(result);
@@ -283,11 +262,11 @@ export default function Studio(props:Props){
     },"Přidáno do playlistu "+dest.name);
   };
   if(props.area==="playlists"&&playlist)return <Playlists loaded={!!listsAt} lists={lists} busy={busy} run={run} refresh={update} error={listError}
-    favorites={status=>go(initial("tracks",undefined,{status}))}
-    queue={l=><>{(["sequential","random"] as const).map(mode=><button key={mode} disabled={busy||!selected?.online||!l.n}
-      onClick={async()=>{if(selected&&await confirmAction("Nahradit frontu a spustit na "+selected.name+"?"))enqueue("playlist",l.id,{playlist_revision:l.revision,start:true,mode},"replace",selected);}}>
+    open={id=>props.onEdit(id,"track")}
+    queue={(l,order)=><>{(["sequential","random"] as const).map(mode=><button key={mode} disabled={busy||!selected?.online||!l.n}
+      onClick={async()=>{if(selected&&await confirmAction("Nahradit frontu a spustit na "+selected.name+"?"))enqueue("playlist",l.id,{...order,playlist_revision:l.revision,start:true,mode},"replace",selected);}}>
       <Icon name={mode==="random"?"shuffle":"play"}/>{mode==="random"?"Náhodně":"Přehrát"}</button>)}
-      {add(l.name,(op,target)=>enqueue("playlist",l.id,{playlist_revision:l.revision},op,target),!l.n,undefined,true)}</>}/>;
+      {add(l.name,(op,target)=>enqueue("playlist",l.id,{...order,playlist_revision:l.revision},op,target),!l.n,undefined,true)}</>}/>;
   if(!library&&section==="workspace"&&!entity)return <Workspace key={props.editor?.review?JSON.stringify([props.editor.track,props.editor.review.index,props.editor.review.items[props.editor.review.index].field]):undefined} backToChecks={()=>props.navigate("/tools")} reviewAt={review=>props.onEdit(review.items[review.index].id,"track",undefined,review)} entry={props.editor} overview={info} revision={refresh} update={update}
     index={error?"Chyba spojení s Core":recent?"Indexace · "+(states[recent.state]||recent.state):"Bez indexace"}
     leave={dest=>{
@@ -298,10 +277,8 @@ export default function Studio(props:Props){
     }}/>;
   return <div className={"studio s-shell area-"+props.area}>
     {props.area!=="overview"&&<aside aria-label={library?"Sekce Knihovny":"Sekce Studia"}>{(Object.keys(sections) as Section[]).filter(k=>library?
-      ["artists","albums","releases","tracks","genres"].includes(k):props.area==="system"?["system","devices","discovery","communication"].includes(k):props.area==="tools"?["tools","ingest","manage","jobs","duplicates","dr","genres","discovery"].includes(k):props.area==="history"?["history","statistics"].includes(k):props.area==="playlists"?k==="playlists":["workspace","artists","albums","releases","tracks"].includes(k)).map(k=><React.Fragment key={k}>
-      {k==="artists"&&<small>{library?"Katalog":"Správa katalogu"}</small>}{k==="jobs"&&<small>Správa</small>}{k==="tracks"&&library&&<>
-        <button aria-pressed={params.compilation==="true"} onClick={()=>go(initial("albums","Kompilace",{compilation:"true"}))}>Kompilace</button>
-        </>}
+      ["artists","albums","tracks","genres"].includes(k):props.area==="system"?["system","devices","discovery","communication"].includes(k):props.area==="tools"?["tools","ingest","manage","jobs","duplicates","dr","genres","discovery"].includes(k):props.area==="history"?["history","statistics"].includes(k):props.area==="playlists"?k==="playlists":["workspace","artists","albums","tracks"].includes(k)).map(k=><React.Fragment key={k}>
+      {k==="artists"&&<small>{library?"Katalog":"Správa katalogu"}</small>}{k==="jobs"&&<small>Správa</small>}
       <button aria-current={section===k&&!(library&&(params.compilation==="true"||params.status==="liked"))?"page":undefined} onClick={()=>go(initial(k))}>{k==="discovery"&&props.area==="tools"?"Doplnění údajů":sections[k]}</button>
     </React.Fragment>)}
       {props.area==="playlists"&&(["liked","disliked"] as const).map(status=><button key={status} aria-current={params.status===status?"page":undefined} onClick={()=>go(initial("tracks",undefined,{status}))}>
@@ -316,11 +293,9 @@ export default function Studio(props:Props){
         catch(e){say(String(e));}
       }update();}}><Icon name="refresh"/> Obnovit</button></div>
       {label&&label!=="Kompilace"&&label!=="Oblíbené"&&<div className="s-tools"><h2>{label}</h2>
-        {albumId&&editions.length>1&&<select aria-label="Vydání alba" value={params.release} onChange={e=>filter("release",e.target.value)}>
-          {editions.map(r=><option key={r.id} value={r.id}>{summary(r)}</option>)}</select>}
-        {params.release&&add("Vydání",(operation,target)=>enqueue("release",params.release,{},operation,target))}
+        {params.release&&add("Album",(operation,target)=>enqueue("release",params.release,{},operation,target))}
       </div>}
-      {editionError&&<p role="alert">{editionError}</p>}
+
       {running&&section!=="jobs"&&section!=="home"&&<div role="status">Indexace · {recent.scanned} / {recent.total||"…"}</div>}
       {error&&<p role="alert">{error}</p>}
       {message&&!detail&&<p role="status">{message}</p>}
@@ -338,7 +313,7 @@ export default function Studio(props:Props){
       </>}
       {section==="home"&&info&&<>
         <div className="s-stats">{([
-          ["Skladby",info.tracks,"tracks"],["Alba",info.albums,"albums"],["Vydání",info.releases,"releases"],["Interpreti",info.artists,"artists"],
+          ["Skladby",info.tracks,"tracks"],["Alba",info.albums,"albums"],["Interpreti",info.artists,"artists"],
           ["Oblíbené",info.favorites,"tracks","liked"],["Poslechy",info.events,"history"]
         ] as [string,number,Section,string?][]).map(([title,n,k,status])=>
           <button key={title} onClick={()=>go(initial(k,undefined,status?{status}:{}),true)}><strong>{num(n)}</strong>{title}</button>)}</div>
@@ -436,6 +411,8 @@ export default function Studio(props:Props){
           <select aria-label="Ukončení" value={params.reason||""} onChange={e=>filter("reason",e.target.value)}>
             <option value="">Všechna ukončení</option>{Object.entries(reasons).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select>
         </>}
+        {section==="albums"&&<select aria-label="Typ alba" value={params.album_type||""} onChange={e=>filter("album_type",e.target.value)}>
+          <option value="">Všechny typy</option><option value="album">Album</option><option value="compilation">Kompilace</option><option value="various">Various Artists</option><option value="soundtrack">Soundtrack / OST</option></select>}
         {props.area!=="playlists"&&<select aria-label="Filtr" value={params.status||"all"} onChange={e=>filter("status",e.target.value)}>
           {Object.entries({all:"Vše",liked:"Oblíbené",disliked:"Nelíbí",available:"Dostupné",missing:"Nedostupné",issues:"Kontrola tagů",no_dr:"Bez DR"}).map(([v,n])=><option key={v} value={v}>{n}</option>)}
         </select>}
@@ -526,8 +503,8 @@ export default function Studio(props:Props){
 }
 
 function summary(r:Row){
-  return [r.edition,r.folder?.split("/").at(-1)!==r.edition&&r.folder?.split("/").at(-1),String(r.year??"").slice(0,4),tracks(r.n),r.editions!>1&&r.editions+" vyd.",r.folder&&disks(r.discs),!!r.unknown_disc&&"Ověřit disk",r.codec,r.bits&&r.bits+" bit",r.sample_rate&&decimal(r.sample_rate/1000,3)+" kHz",
-    !!r.compilation&&"Kompilace",!!r.soundtrack&&"Soundtrack",!!r.tag_conflict&&"Rozpor roku nebo edice",r.dr_conflict?"Rozpor DR":r.album_dr&&dr(r.album_dr)].filter(Boolean).join(" · ");
+  return [r.edition,r.folder?.split("/").at(-1)!==r.edition&&r.folder?.split("/").at(-1),String(r.year??"").slice(0,4),tracks(r.n),r.albums!=null&&"Alb "+r.albums,r.folder&&disks(r.discs),!!r.unknown_disc&&"Ověřit disk",r.codec,r.bits&&r.bits+" bit",r.sample_rate&&decimal(r.sample_rate/1000,3)+" kHz",
+    r.album_type==="various"&&"Various Artists",!!r.compilation&&"Kompilace",!!r.soundtrack&&"Soundtrack",!!r.tag_conflict&&"Rozpor roku nebo edice",r.dr_conflict?"Rozpor DR":r.album_dr&&dr(r.album_dr)].filter(Boolean).join(" · ");
 }
 
 function Modal({title,close,children}:{title:string;close:()=>void;children:React.ReactNode}){

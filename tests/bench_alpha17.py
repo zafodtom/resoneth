@@ -19,8 +19,7 @@ def seed(store):
         c.executescript("""
         CREATE TEMP TABLE dataset AS WITH RECURSIVE n(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM n WHERE i<24999)
         SELECT i,i/25 r,i/25-(i+25)/250 a,i/250 artist FROM n;
-        INSERT INTO albums SELECT DISTINCT a,'Album '||a,'Artist '||artist FROM dataset;
-        INSERT INTO releases SELECT DISTINCT r,a,'Media/'||r FROM dataset;
+        INSERT INTO albums(id,title,artist,folder) SELECT DISTINCT r,'Album '||a,'Artist '||artist,'Media/'||r FROM dataset;
         INSERT INTO tracks SELECT i,'Media/'||r||'/'||i||'.flac','Píseň '||i,'Artist '||artist,
           'Album '||a,'Artist '||artist,iif(i%91,'Pop',''),1+(i%25)/13,1+i%25%13,
           iif(i%113,180,NULL),44100,16,2,iif(i%73,'FLAC','DSF'),iif(i%5,'10',NULL),
@@ -71,7 +70,7 @@ def run():
                 timings.append(1000*(time.perf_counter()-start))
             print(key,'median ms',round(statistics.median(timings[1:]),2),'statements',len(queries),flush=True)
         client=TestClient(app)
-        for key in ['studio/catalog?view=tracks','studio/catalog?view=releases','studio/catalog?view=artists',
+        for key in ['studio/catalog?view=tracks','studio/catalog?view=albums','studio/catalog?view=artists',
                     'studio/catalog?view=tracks&codec=FLAC','studio/find?q=pisen+17','studio/album-tip?next_tip=true',
                     'players/dev/now-playing','players/dev/queue','manage/coverage','manage/review','manage/groups','manage/groups?q=pisen']:
             measure(key,lambda:client.get('/api/v1/'+key).raise_for_status())
