@@ -36,3 +36,8 @@ Read [ALPHA17](docs/ALPHA17.md), [alpha.16](docs/ALPHA16_IMPORT_REFACTORING.md),
 
 ## 2026-12-29 — Alpha.18 handoff (active)
 [ALPHA18](docs/ALPHA18.md) is the authoritative approved scope E01–E07 (46 requirements). Read it and its linked baseline documentation before changing code. Previous alpha scopes are historical where superseded. Current executable alpha.17 e8c2b65b passed Checks and Windows, owner deployed and reported basic functionality, Dot partial practical acceptance. Owner explicitly chose two blocks in one development chat: GPT-6.3 Astra High (A) for core architectural and functional changes, commit/test/CI and stop at §10 gate, then manually switches to GPT-6.2 Sol High (B) for remaining implementation, refinement, regression, final exact-head CI and NAS ZIP. [Start and switch prompt](docs/ALPHA18_HANDOFF.md). No automatic model switch. Preserve protocol v1, audio, track IDs, data, source/staging/target safety, worker isolation/recovery and read-only ordinary library. Plan schema v8. Work only on dev in assistant isolation/GitHub, synthetic destructive testing only. Owner handles NAS deployment, no main merge/tag/release authorized. This approval documentation commit changes no implementation or app version.
+
+
+## Alpha.18 B · candidate handoff
+
+[Audit 46 ID and AT-01–14](docs/ALPHA18_B.md). Block B follows the verified A checkpoint. Canonical person keys in catalog preserve legacy raw name links; playlist filter and selected item IDs share selection across copy and playback. Exact-head CI and archive evidence are supplied with the pinned candidate, not inferred from documentation. Owner-only migration and practical acceptance; no deployment, merge, tag or release.

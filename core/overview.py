@@ -5,7 +5,7 @@ import threading
 import time
 
 TABLES = {
-    'catalog': ('tracks','catalog','albums','unavailable','settings','import_analysis'),
+    'catalog': ('tracks','catalog','albums','unavailable','settings','import_analysis','roles','contributors'),
     'history': ('history','devices'),
     'ratings': ('preferences',),
 }
@@ -16,6 +16,7 @@ def install(c):
         name TEXT PRIMARY KEY, revision INTEGER NOT NULL DEFAULT 0,
         built INTEGER NOT NULL DEFAULT -1, updated REAL NOT NULL DEFAULT 0, payload TEXT)""")
     new_dr_projection=not c.execute("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='ov_import_analysis_INSERT'").fetchone()
+    new_people_projection=not c.execute("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='ov_roles_INSERT'").fetchone()
     for section,tables in TABLES.items():
         c.execute('INSERT OR IGNORE INTO overview_sections(name) VALUES(?)',(section,))
         for table in tables:
@@ -27,7 +28,7 @@ def install(c):
                     UPDATE overview_sections SET revision=revision+1 WHERE name='{section}';
                     END""")
 
-    if new_dr_projection:c.execute("UPDATE overview_sections SET built=-1 WHERE name='catalog'")
+    if new_dr_projection or new_people_projection:c.execute("UPDATE overview_sections SET built=-1 WHERE name='catalog'")
 
 def calculate(c, section):
     def one(sql):
@@ -47,8 +48,12 @@ def calculate(c, section):
             count(DISTINCT c.album_id) albums,
             count(nullif(issues,'')) problems FROM tracks t JOIN catalog c ON t.id=c.track_id
             """),
-        **one("""SELECT count(*) artists FROM (SELECT artist FROM tracks UNION
-            SELECT artist FROM albums) WHERE artist<>''"""),
+        **one("""SELECT count(*) artists FROM (
+            SELECT 'person:'||person artist FROM roles WHERE role IN ('artist','album_artist')
+            UNION SELECT t.artist FROM tracks t WHERE NOT EXISTS(SELECT 1 FROM roles WHERE track_id=t.id AND role='artist')
+            UNION SELECT a.artist FROM albums a JOIN catalog x ON x.album_id=a.id JOIN tracks t ON t.id=x.track_id
+            WHERE NOT EXISTS(SELECT 1 FROM roles WHERE track_id=t.id AND role='album_artist')
+            AND (a.artist<>t.artist OR NOT EXISTS(SELECT 1 FROM roles WHERE track_id=t.id AND role='artist'))) WHERE artist<>''"""),
         **one("SELECT count(*) missing FROM unavailable"),
         'formats':[dict(row) for row in c.execute('SELECT codec,count(*) n FROM tracks GROUP BY codec ORDER BY n DESC')],
         'full':bool(c.execute("SELECT 1 FROM settings WHERE key='full_scan' AND value='1'").fetchone())

@@ -124,7 +124,12 @@ def router(store,music,manager=None):
 
     @api.get('/resolve')
     def resolve(kind:Literal['artist','album','release'],value:str):
-        if kind=='artist':
+        if kind=='artist' and value.startswith('person:'):
+            person=value[7:]
+            row=store.one("""SELECT 'person-'||person track,i.album_id release_id FROM roles r
+                JOIN identities i ON i.track_id=r.track_id WHERE person=? AND role IN ('artist','album_artist')
+                ORDER BY r.track_id LIMIT 1""",(person,))
+        elif kind=='artist':
             variants=store.one("""SELECT count(DISTINCT r.person) n FROM roles r JOIN tracks t ON t.id=r.track_id
                 WHERE (r.role='artist' AND t.artist=? OR r.role='album_artist' AND t.album_artist=?) AND r.position=0""",(value,value))
             if variants['n']>1:

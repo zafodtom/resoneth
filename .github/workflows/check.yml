@@ -33,5 +33,7 @@ jobs:
           pip install 'playwright>=1.50,<2'
           PYTHONPATH=. python tests/studio_browser.py
           PYTHONPATH=. python tests/import_browser.py
+      - name: Alpha.18 synthetic 25k benchmark
+        run: PYTHONPATH=. python tests/bench_alpha17.py
       - name: Isolated Import Worker Compose and recovery smoke
         run: PYTHONPATH=. python tests/ingest_container.py

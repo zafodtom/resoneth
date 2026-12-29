@@ -1,11 +1,12 @@
 # Changelog
 
-## 0.9.0-alpha.18 · dev · block A
+## 0.9.0-alpha.18 · dev · blocks A/B
 
 - SQLite v8 a fyzická alba, typy, více disků, vazby interpretů a obnova ze starších verzí.
 - Osmikrokový import s jedním zdrojem, potvrzením publikace a samostatným rozhodnutím o originálech.
 - Strom Studia, systémové playlisty podle hodnocení, API tří tipů, DR pro album i knihovnu a index prvního zobrazení skladeb.
-- Physical album migration, resumable import, shared playlist selection and DR lifecycle. [Verification and pending B work](docs/ALPHA18_A.md). No deployment or release.
+- Tři nezávislé tipy; DR u Playeru, knihovny a alba; jednotná historie a filtrovaný výběr/kopie playlistu, oddělená identita homonym. / Three tips, shared filters and playlist selection, canonical artist keys, Player/DR UI.
+- Physical album migration, resumable import, shared playlist selection and DR lifecycle. [A/B verification](docs/ALPHA18_B.md). No deployment or release.
 
 ## 0.9.0-alpha.17 · dev
 
@@ -197,3 +198,8 @@ ST-22–26 experimental scene isolation, hidden clock updates and forced repaint
 - Alpha.14 development / série 3: importní porovnání externích vydání a pozic skladeb, ruční mapování, bezpečný výběr faktických metadat a nezávislé potvrzení identity (MusicBrainz recording ID). E04 částečně; rozšířené kredity a obaly zbývají.
 
 - 0.9.0-alpha.14 development candidate: Tools-first import workspace, autosaved shared metadata, compact tracks, explicit licensed-source cover selection, local/embedded artwork, track credits, transient lyrics lookup, global missing-DR batch, actual file progress, import history and separately confirmed source cleanup. Current candidate not deployed or released.
+
+
+## Alpha.18 B · candidate handoff
+
+[Audit 46 ID and AT-01–14](docs/ALPHA18_B.md). Block B follows the verified A checkpoint. Canonical person keys in catalog preserve legacy raw name links; playlist filter and selected item IDs share selection across copy and playback. Exact-head CI and archive evidence are supplied with the pinned candidate, not inferred from documentation. Owner-only migration and practical acceptance; no deployment, merge, tag or release.

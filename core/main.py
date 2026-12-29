@@ -38,7 +38,7 @@ def studio_selection(store,body):
             if body.playlist_revision!=header(c,body.value)['revision']:
                 raise HTTPException(409,'Playlist se změnil. Obnovte seznam.')
             sql,args,order=selection(body.value,getattr(body,'playlist_sort','position'),getattr(body,'playlist_desc',False),
-                                     getattr(body,'playlist_query',''),True,body.mode=='random')
+                                     getattr(body,'playlist_query',''),True,body.mode=='random', **{f:getattr(body,'playlist_'+f) for f in ('codec','bits','rate','dr','genre','sub')})
             if body.values:
                 c.execute('CREATE TEMP TABLE picked_items(id TEXT PRIMARY KEY)')
                 c.executemany('INSERT OR IGNORE INTO picked_items VALUES(?)',((i,) for i in body.values))
@@ -52,7 +52,10 @@ def studio_selection(store,body):
             c.executemany('INSERT OR IGNORE INTO selected_values VALUES (?)',((v,) for v in values))
             args=[]
             if body.scope=='catalog_artist':
-                clause='(t.artist IN (SELECT value FROM selected_values) OR a.artist IN (SELECT value FROM selected_values))'
+                clause="""(t.artist IN (SELECT value FROM selected_values WHERE value NOT LIKE 'person:%')
+                         OR a.artist IN (SELECT value FROM selected_values WHERE value NOT LIKE 'person:%')
+                         OR t.id IN (SELECT track_id FROM roles WHERE role IN ('artist','album_artist')
+                            AND person IN (SELECT substr(value,8) FROM selected_values WHERE value LIKE 'person:%')))"""
             elif body.scope=='person':
                 clause='t.id IN (SELECT track_id FROM roles WHERE person=?)'
                 args.append(body.value)

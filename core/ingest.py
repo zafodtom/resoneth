@@ -1764,8 +1764,8 @@ def router(ingest):
         result={}
         rows=ingest.store.all("""SELECT 'scan' kind,id,state,scanned done,total,NULL file FROM jobs
             WHERE state IN ('running','cancelling')
-            UNION ALL SELECT 'dr',NULL,'running',json_extract(value,'$.index'),json_extract(value,'$.total'),NULL
-            FROM settings WHERE key=? AND json_extract(value,'$.state')='running'
+            UNION ALL SELECT 'dr',NULL,json_extract(value,'$.state'),json_extract(value,'$.index'),json_extract(value,'$.total'),NULL
+            FROM settings WHERE key=? AND json_extract(value,'$.state') IN ('running','paused')
             UNION ALL SELECT 'job',id,state,NULL,NULL,NULL FROM import_jobs
             WHERE state NOT IN ('completed','cancelled','rolled_back','failed')
             UNION ALL SELECT 'draft',id,state,json_array_length(payload,'$.pending_audio'),

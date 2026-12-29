@@ -369,3 +369,9 @@ button.rate-down[aria-pressed=true],button[aria-label="Nelíbí"][aria-pressed=t
 header.top:has(.active-tasks){flex-wrap:wrap;row-gap:4px}
 .active-tasks{display:flex;flex-wrap:wrap;gap:12px;max-width:100%;font-size:.85rem;color:var(--gold)}
 .active-tasks a{padding:4px;text-decoration:underline;text-underline-offset:3px}
+
+/* Keep all transport controls usable down to 360px. */
+.playback .now,.playback .hero,.playback .transport{min-width:0;max-width:100%}
+.playback .transport>*{flex-shrink:0;box-sizing:border-box}
+.playback .move-player select{min-width:0;box-sizing:border-box;padding:0}
+@media(max-width:600px){.playback .transport{gap:6px;max-width:100%}.playback .move-player{width:39px}.playback .transport .spacer{display:none}}

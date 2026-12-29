@@ -1,5 +1,5 @@
 # Technická specifikace / Architecture
-Aktuální implementace / Current baseline · alpha.18 A, SQLite WAL v8, FastAPI, React, protocol v1, Linux MPD and Windows WPF/NAudio. [Evidence](docs/ALPHA18_A.md). Historical proposals below are superseded by [ALPHA18](docs/ALPHA18.md).
+Aktuální implementace / Current baseline · alpha.18 B, SQLite WAL v8, FastAPI, React, protocol v1, Linux MPD and Windows WPF/NAudio. [Evidence](docs/ALPHA18_B.md). Historical proposals below are superseded by [ALPHA18](docs/ALPHA18.md).
 
 ### Alpha.18 · fyzické album / physical album
 
@@ -136,3 +136,8 @@ Alpha.14: generated cover entries are the only synthetic import plan members (bo
 
 ## Alpha.18 — approved architecture, implementation pending
 [Authoritative specification E01–E07](docs/ALPHA18.md). Artist → physical Album → Track, stable catalog identities, album root from actual paths, discs as track attributes. Remove active Release and preferred-release selection, album types instead of standalone compilation category. Same-name collections stay distinct. Safe v7→v8 migration with mapping, integrity checks, owner rollback, retain track IDs, references, selected metadata/DR, cover, import draft and cleanup evidence. No automatic ambiguous merge. A shared identity resolver is used by scan and import, including existing artist IDs/aliases/explicit choice. Shared one-provider comparison in Studio/import, resumable modal eight-step wizard, explicit publication and explicit original disposal. Core alone owns DB, Worker scopes and filesystem safety unchanged, no new services, protocol v1 and audio preserved. Ordinary library DR/metadata maintenance does not rewrite files. Shared table/navigation and dynamic rating playlists, independent overview tips, one DR lifecycle. Implementation split and gates in ALPHA18 §10. / Schválený cíl v8, skutečný executable stále v7. Ověření a praktická akceptace odděleně.
+
+
+## Alpha.18 B · candidate handoff
+
+[Audit 46 ID and AT-01–14](docs/ALPHA18_B.md). Block B follows the verified A checkpoint. Canonical person keys in catalog preserve legacy raw name links; playlist filter and selected item IDs share selection across copy and playback. Exact-head CI and archive evidence are supplied with the pinned candidate, not inferred from documentation. Owner-only migration and practical acceptance; no deployment, merge, tag or release.

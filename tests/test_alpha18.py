@@ -96,6 +96,37 @@ class Alpha18(unittest.TestCase):
             self.assertEqual({r['track_id'] for r in store.all('SELECT track_id FROM '+table)},set('012'))
         self.assertFalse(store.one('PRAGMA foreign_key_check'))
 
+    def test_offline_snapshot_database_and_ipc_restore_together(self):
+        import shutil
+        c=self.legacy()
+        # A stopped pair: preserve the old database together with its message
+        # files and immutable publication evidence. Nothing replays here.
+        c.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+        c.close()
+        ipc=self.root/'ipc';ipc.mkdir()
+        (ipc/'requests').mkdir();(ipc/'results').mkdir()
+        (ipc/'requests'/'j.json').write_text('{"job":"j","epoch":"epoch","plan":"hash"}')
+        (ipc/'results'/'j.journal.json').write_text('{"phase":"published","proof":"proof"}')
+        (ipc/'results'/'j.receipt.json').write_text('{"job":"j","published":"proof"}')
+        before={str(p.relative_to(ipc)):p.read_bytes() for p in ipc.rglob('*.json')}
+        backup=self.root/'offline';backup.mkdir()
+        with sqlite3.connect(self.db) as src,sqlite3.connect(backup/'db') as dest:
+            src.backup(dest)
+        shutil.copytree(ipc,backup/'ipc')
+        store=Store(self.db)
+        self.assertEqual(store.one('PRAGMA user_version')['user_version'],8)
+        self.assertEqual({str(p.relative_to(ipc)):p.read_bytes() for p in ipc.rglob('*.json')},before)
+        # Simulate later IPC changes and restore the *matching* stopped set
+        # to a third location, never mix the v7 DB with the newer IPC.
+        (ipc/'results'/'j.journal.json').write_text('{"phase":"later"}')
+        restored=self.root/'restored';shutil.copytree(backup,restored)
+        with sqlite3.connect(restored/'db') as old:
+            self.assertEqual(old.execute('PRAGMA user_version').fetchone()[0],7)
+            self.assertEqual(old.execute('PRAGMA integrity_check').fetchone()[0],'ok')
+            self.assertEqual(old.execute('PRAGMA foreign_key_check').fetchall(),[])
+            self.assertEqual(old.execute('SELECT published FROM import_receipts').fetchone()[0],'proof')
+        self.assertEqual({str(p.relative_to(restored/'ipc')):p.read_bytes() for p in (restored/'ipc').rglob('*.json')},before)
+
     def test_multidisc_legacy_split_and_album_projection(self):
         self.legacy(False)
         s=Store(self.db)
@@ -128,6 +159,45 @@ class Alpha18(unittest.TestCase):
         self.assertEqual(client.get('/api/v1/studio/playlists/'+copy.json()['id']).json()['total'],2)
         from fastapi import HTTPException
         with self.assertRaises(HTTPException):studio_selection(store,request)
+
+    def test_filtered_playlist_copy_and_queue_share_selection(self):
+        self.legacy(False)
+        app=create_app(self.db,self.root)
+        store=app.state.store
+        client=TestClient(app,headers={'X-Resoneth':'1'})
+        url='/api/v1/studio/playlists/liked'
+        store.execute("UPDATE tracks SET bits=24 WHERE id='0'")
+        page=client.get(url,params=dict(bits=24,sort='codec')).json()
+        self.assertEqual([r['id'] for r in page['items']],['0'])
+        request=QueueChange(scope='playlist',value='liked',playlist_revision=page['revision'],
+                            playlist_bits=24,playlist_sort='codec',revision=0)
+        self.assertEqual(studio_selection(store,request),['0'])
+        copy=client.put(url+'/batch',json=dict(action='copy',sort='codec',bits=24,ids=['0'],
+                                              name='Filtered',revision=page['revision']))
+        self.assertEqual(copy.status_code,200,copy.text)
+        self.assertEqual(client.get('/api/v1/studio/playlists/'+copy.json()['id']).json()['total'],1)
+        self.assertEqual(client.put(url+'/batch',json=dict(action='copy',bits=24,ids=['1'],
+                                      name='Invalid',revision=page['revision'])).status_code,422)
+
+    def test_homonyms_are_distinct_in_catalog_search_and_queue(self):
+        self.legacy(False)
+        app=create_app(self.db,self.root)
+        store=app.state.store
+        with store.connect() as c:
+            c.executemany("INSERT INTO contributors VALUES(?, 'Band')",[('p1',),('p2',)])
+            for track,person in [('0','p1'),('1','p1'),('2','p2')]:
+                c.executemany("INSERT INTO roles VALUES(?,?,?,0)",[(track,role,person) for role in ('artist','album_artist')])
+        client=TestClient(app)
+        url='/api/v1/studio/catalog'
+        rows=client.get(url,params=dict(view='artists')).json()['items']
+        self.assertEqual({r['id']:r['n'] for r in rows},{'person:p1':2,'person:p2':1})
+        self.assertEqual(client.get(url,params=dict(view='albums',artist='person:p1')).json()['total'],1)
+        found=client.get('/api/v1/studio/find?q=Band&section=artists').json()['artists']['items']
+        self.assertEqual({r['id'] for r in found},{'person:p1','person:p2'})
+        request=QueueChange(scope='catalog_artist',value='person:p2',revision=0)
+        self.assertEqual(studio_selection(store,request),['2'])
+        self.assertEqual(client.get('/api/v1/info/resolve?kind=artist&value=person:p2').json()['track'],'person-p2')
+        self.assertEqual(client.get('/api/v1/studio/tracks/2').json()['artist_key'],'person:p2')
 
     def test_tips_use_available_credits_and_skip_disliked_tracks(self):
         self.legacy(False)

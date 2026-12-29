@@ -283,11 +283,11 @@ export function Playback({studio,player,players,run,busy,onTransferred,onStatus}
     <section className={"hero"+(transition?" transitioning":"")} aria-busy={transition}>
       <Artwork track={track}/>
       <div className="now">
-        <h1 title={track?.title}>{track?.title??"Připraveno k přehrávání"}</h1>
-        <h2>{track?<button className="text-button" disabled={disabled||!artist} title="Přehrát nebo přidat skladby interpreta" onClick={()=>openQuick({scope:"artist",value:artist})}>{track.artist||artist}</button>:"Vyberte hudbu z knihovny"}</h2>
+        <h1 title={track?.title}>{track?.title??(error?"Stav přehrávače není dostupný":!receivedAt?"Načítám přehrávač…":!now.online?"Přehrávač offline":"Připraveno k přehrávání")}</h1>
+        <h2>{track?<button className="text-button" disabled={disabled||!artist} title="Přehrát nebo přidat skladby interpreta" onClick={()=>openQuick({scope:"artist",value:artist})}>{track.artist||artist}</button>:receivedAt&&now.online&&!error?"Vyberte hudbu z knihovny":""}</h2>
         {track&&<p className="album"><button className="text-button" disabled={disabled||!album||!albumArtist} title="Přehrát nebo přidat album" onClick={()=>openQuick({scope:"album",value:album,artist:albumArtist,anchor:track.id})}>{album}</button>
           {track.genre&&<> · <button className="text-button" disabled={disabled} title="Přehrát nebo přidat skladby žánru" onClick={()=>openQuick({scope:"genre",value:track.genre})}>{track.genre}</button></>}</p>}
-        <div className="audio-info">{track&&<span>{sourceFormat(track)}</span>}
+        <div className="audio-info">{track&&<span>{sourceFormat(track)} · DR {track.dr?.replace(/^DR\s*/i,"")||"—"}</span>}
         <div className="statusline"><span className={"dot "+(degraded?"degraded":online?"online":"")}/>
           {error?"Stav se nepodařilo obnovit":!receivedAt?"Zjišťuji stav…":!online?"Offline":degraded?(now.audio==="RUNNING"?"Zvuk běží · ovládání MPD nedostupné (poslední známý stav)":"Ovládání MPD nedostupné"):playing?"Přehrává se":now.state==="pause"?"Pozastaveno":"Zastaveno"}
         </div>

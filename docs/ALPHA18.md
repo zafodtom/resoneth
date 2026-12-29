@@ -148,8 +148,13 @@ Dokončit zásadní změny a udržet funkční build, skutečně provést commit
 
 Po ruční změně modelu a pokynu pokračovat načíst dev, aktuální evidence A a TODO, ověřit HEAD a CI. Dokončit výše schválené drobnější práce a případné regrese v rámci specifikace. Neznovu navrhovat hotové rozhodnutí A bez důkazu; pokud je nutný zásadní zásah mimo schválený rozsah, popsat důvod a požádat vlastníka. Ověřit E07-01–06 a AT-01–14, CI na výsledném SHA a připravit instalaci Thor a praktický retest. Žádné nasazení/merge/tag/release.
 
-**Předání A / Handoff.** [Stav 46 ID, měření, ověřený checkpoint a přesné úkoly pro B](ALPHA18_A.md) · [akceptace](ACCEPTANCE_0.7-0.9.md) · [pokyn pro pokračování](ALPHA18_HANDOFF.md). B čeká na ruční změnu modelu. Pro aktuální commit použít výsledky obou běhů na stejném SHA, včetně posledních testů a dokumentace. Bez NAS balíčku v A.
+**Předání A / Handoff.** [Stav 46 ID, měření, ověřený checkpoint a přesné úkoly pro B](ALPHA18_A.md) · [akceptace](ACCEPTANCE_0.7-0.9.md) · [pokyn pro pokračování](ALPHA18_HANDOFF.md). B navázal po ruční změně modelu; viz [audit B](ALPHA18_B.md). Pro aktuální commit použít výsledky obou běhů na stejném SHA, včetně posledních testů a dokumentace. Bez NAS balíčku v A.
 
 ## English summary
 
 Approved two-stage scope for alpha.18. Simplify the active catalog to artist → physical album → track, with independent stable IDs, actual album roots, deterministic multidisc handling, explicit album types and a validated v7→v8 migration preserving user data and import proofs. Unify identification for indexing/import, including disambiguated existing artists. Replace the import editor with a resumable eight-step modal, one external provider at a time, explicit field selection and final publication/cleanup confirmation. Shared catalog tables, album context, dynamic rating playlists without manual order, History alignment, track DR, three independent overview tips, and one shared DR lifecycle for library/album/import. Preserve protocol v1, audio, isolated Worker, no-clobber and recovery safety. Measure and test, no production deployment or release. A (Astra High) commits coherent core implementation and CI evidence, stops for owner model switch. B (Sol High) finishes GUI and regression, exact-head CI and pinned NAS ZIP; practical acceptance remains owner's responsibility.
+
+
+## Alpha.18 B · candidate handoff
+
+[Audit 46 ID and AT-01–14](ALPHA18_B.md). Block B follows the verified A checkpoint. Canonical person keys in catalog preserve legacy raw name links; playlist filter and selected item IDs share selection across copy and playback. Exact-head CI and archive evidence are supplied with the pinned candidate, not inferred from documentation. Owner-only migration and practical acceptance; no deployment, merge, tag or release.

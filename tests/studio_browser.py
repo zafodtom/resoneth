@@ -28,7 +28,7 @@ def check(page):
     assert nav.locator('.global-find svg').count()==1
     assert page.locator('.top .brand .mark svg').count()==1
     original=page.viewport_size
-    for width in (320,600,1024,1440):
+    for width in (320,360,600,1024,1440):
         page.set_viewport_size({'width':width,'height':768})
         assert page.locator('.top').evaluate('el => el.scrollWidth <= el.clientWidth+1')
         assert nav.evaluate('el => el.getBoundingClientRect().right <= innerWidth')
@@ -201,25 +201,26 @@ def check(page):
     def tip_fixture(route):
         tips.append(1)
         route.continue_()
-    page.route('**/api/v1/studio/album-tip*',tip_fixture)
+    page.route('**/api/v1/studio/tips/album*',tip_fixture)
     nav.get_by_role('link',name='Přehled',exact=True).click()
-    expect(page.get_by_role('heading',name='Tip na album')).to_be_visible()
-    page.locator('.s-album-tip .s-cover').wait_for()
-    assert page.locator('.s-album-tip .s-cover').evaluate('el => el.getBoundingClientRect().width <= 77')
+    for kind in ('interpreta','album','skladbu'):
+        expect(page.get_by_role('heading',name='Tip na '+kind)).to_be_visible()
+    page.get_by_role('region',name='Tip na album').locator('.s-cover').wait_for()
+    assert page.get_by_role('region',name='Tip na album').locator('.s-cover').evaluate('el => el.getBoundingClientRect().width <= 77')
     page.wait_for_function("document.querySelectorAll('.s-stats button').length===5")
     # Wait for an actual 30-second overview polling response, not a short sleep.
     with page.expect_response('**/api/v1/studio/overview',timeout=40000):
         page.wait_for_timeout(31000)
     assert len(tips)==0
-    previous_tip=page.locator('.s-tip-title').inner_text()
+    previous_tip=page.get_by_role('region',name='Tip na album').locator('.s-tip-title').inner_text()
     page.get_by_role('link',name='Přehrávač',exact=True).click()
     page.get_by_role('link',name='Přehled',exact=True).click()
-    assert page.locator('.s-tip-title').inner_text()==previous_tip
+    assert page.get_by_role('region',name='Tip na album').locator('.s-tip-title').inner_text()==previous_tip
     assert not tips
-    with page.expect_response('**/api/v1/studio/album-tip*'):
-        hit('Další tip')
+    with page.expect_response('**/api/v1/studio/tips/album*'):
+        page.get_by_role('button',name='Další tip · album').click()
     assert len(tips)==1
-    page.unroute('**/api/v1/studio/album-tip*')
+    page.unroute('**/api/v1/studio/tips/album*')
     nav.get_by_role('link',name='Nástroje',exact=True).click()
     tab('Žánry')
     hit('Struktura')
@@ -363,10 +364,10 @@ def main(root):
             delayed=[]
             page.route("**/studio/overview",lambda r:delayed.append(r))
             page.goto(f'http://127.0.0.1:{sock.getsockname()[1]}/overview')
-            page.locator('.s-album-tip').wait_for()
+            page.locator('.s-album-tip').first.wait_for()
             page.get_by_role("heading",name="Rychlé akce").wait_for()
             tip_box=page.locator(".s-home-top > section").first.bounding_box()
-            quick_box=page.locator(".s-home-top > section").nth(1).bounding_box()
+            quick_box=page.locator(".s-home-top > section").nth(3).bounding_box()
             assert tip_box and quick_box
             assert abs(tip_box["y"]-quick_box["y"])<3
             assert tip_box["x"]+tip_box["width"]<=quick_box["x"]
@@ -627,9 +628,9 @@ def main(root):
             page.locator('aside').get_by_text('Historie',exact=True).click()
             row=page.locator(".s-history-table tbody tr:not(.day-row)").first
             row.wait_for()
-            assert row.locator("td").count()==8
+            assert row.locator("td").count()==9
             header=page.locator(".s-history-table thead th")
-            for i in range(8):
+            for i in range(9):
                 h=header.nth(i).bounding_box()
                 b=row.locator("td").nth(i).bounding_box()
                 assert h and b and abs(h["x"]-b["x"])<3 and abs(h["width"]-b["width"])<3,(i,h,b)

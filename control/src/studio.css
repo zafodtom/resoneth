@@ -277,3 +277,23 @@ progress{accent-color:var(--gold)}
 }
 .s-stream .s-table .day-row td:last-child{width:auto;text-align:left;position:static;color:var(--gold);background:var(--panel)}
 .area-library .s-stream .s-table tr:not(.day-row) td:has(.s-title)+td+td,.s-shell .s-tiles article button small{white-space:normal;overflow-wrap:anywhere}
+
+.s-home-top{grid-template-columns:repeat(4,minmax(0,1fr))}
+.tip-card .s-tools h2{flex:1;min-width:0;font-size:16px}
+.tip-card .s-tools{flex-wrap:nowrap}
+.tip-card .s-album-tip{display:flex;align-items:center;gap:7px;min-width:0}
+.tip-card .s-album-tip .s-cover{width:56px;flex:0 0 56px;height:56px}
+.tip-card .s-tip-title{flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere}
+.tip-card .s-tip-title small{display:block}
+.summary-line{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.summary-line .s-tools{margin:0}
+@media(max-width:1200px){.s-home-top{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){.s-home-top{grid-template-columns:minmax(0,1fr)}}
+.s-stream .s-history-table table{min-width:920px}
+.s-history-table :is(td,th):last-child{width:86px}
+.s-history-table .s-title{max-width:100%}
+.catalog-actions{white-space:nowrap;display:flex;gap:4px;justify-content:center;align-items:center}
+.catalog-actions button,.s-history-table td:last-child button,.playlist-rows td:last-child button,.ws td:last-child .s-add,.ws td:last-child .entity-info{width:32px;height:32px;min-width:0;padding:4px;vertical-align:middle}
+@media(max-width:760px){.s-content .s-history-table table{min-width:920px}.s-content .s-history-table col{width:revert!important}.s-content .s-history-table :is(td,th,col):nth-child(n){display:table-cell}.s-content .s-history-table col:nth-child(n){display:table-column}}
+
+.dr-progress{display:grid;gap:6px;max-width:100%;margin:12px 0}.dr-progress progress{width:100%;max-width:100%}.dr-progress small{overflow-wrap:anywhere}.dr-album{max-width:100%}.dr-album .s-tools{flex-wrap:wrap}.dr-album .dr-progress{font-size:12px}

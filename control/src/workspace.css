@@ -172,3 +172,9 @@
   .ws[data-pane] .ws-status{max-height:12dvh;overflow:auto}
   .ws .ws-body,.source-dialog .ws-body{overflow:auto;overflow-wrap:anywhere}
 }
+/* Expanded album status must not shrink or overlap the primary editor actions. */
+.ws-center>.ws-crumb,.ws-center>.ws-hero,.ws-center>.ws-tabs,.ws-center>.ws-count{flex-shrink:0}
+.ws-center>.ws-scroll{flex:1 0 150px}
+.ws-hero .dr-album{margin:6px 0;max-width:100%;min-width:0}
+.ws-hero .dr-album .dr-progress{display:grid;gap:4px;max-width:100%}
+.ws-hero .dr-album progress{max-width:100%}

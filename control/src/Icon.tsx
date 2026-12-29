@@ -1,5 +1,6 @@
 import React from "react";
 const paths={
+  users:<><circle cx="9" cy="7" r="3"/><path d="M2 21v-3a7 7 0 0 1 14 0v3M17 4a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 5v3"/></>,
   transfer:<path d="M3 7h17m-5-5 5 5-5 5M21 17H4m5 5-5-5 5-5"/> ,
   book:<path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14M5 9h4m-4 4h4m6-4h4m-4 4h4"/> ,
   offline:<><circle cx="12" cy="12" r="9"/><path d="M5.5 18.5l13-13"/></>,

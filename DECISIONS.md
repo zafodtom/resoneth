@@ -290,3 +290,8 @@ Owner approved [ALPHA18](docs/ALPHA18.md) E01–E07 after practical feedback and
 Zachovat existující ID fyzické kolekce, kdykoli je jednoznačné. Oddělit nejasné skupiny ke kontrole a nechat v8 mapování jako důkaz. Obnovit náhled před prvním potvrzením starého návrhu. Neměnit potvrzené plány, rezervace ani receipt. Výběr v playlistu pracuje s ID položky, aby zachoval opakované skladby. Výpočet DR při překrytí dávek smí využít ověřený úspěch ze stejného cyklu.
 
 Preserve physical identity across proven moves, keep ambiguous roots separate and retain v1 aliases. Invalidate pre-v8 previews at first confirmation. Existing recovery remains bound to its original evidence. See [A verification and B scope](docs/ALPHA18_A.md).
+
+
+## Alpha.18 B · candidate handoff
+
+[Audit 46 ID and AT-01–14](docs/ALPHA18_B.md). Block B follows the verified A checkpoint. Canonical person keys in catalog preserve legacy raw name links; playlist filter and selected item IDs share selection across copy and playback. Exact-head CI and archive evidence are supplied with the pinned candidate, not inferred from documentation. Owner-only migration and practical acceptance; no deployment, merge, tag or release.

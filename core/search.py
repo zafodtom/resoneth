@@ -4,10 +4,16 @@ from fastapi import Query, HTTPException
 
 # SQL is fixed. Search text is always bound, including FTS terms.
 SECTIONS={
-    'artists':"""SELECT n.name id,n.name,'' detail,coalesce(group_concat(DISTINCT b.name),'') related
-        FROM (SELECT artist name FROM tracks UNION SELECT album_artist FROM tracks) n
-        LEFT JOIN contributors p ON p.name=n.name LEFT JOIN aliases b ON b.person=p.id
-        WHERE n.name<>'' GROUP BY n.name""",
+    'artists':"""SELECT 'person:'||p.id id,p.name,
+        CASE WHEN (SELECT count(*) FROM contributors WHERE name=p.name)>1 THEN
+            'Profil '||substr(p.id,1,8) ELSE '' END detail,
+        coalesce((SELECT group_concat(name) FROM aliases WHERE person=p.id),'') related
+        FROM contributors p WHERE EXISTS(SELECT 1 FROM roles WHERE person=p.id AND role IN ('artist','album_artist'))
+        UNION ALL SELECT n.name,n.name,'','' FROM (
+          SELECT artist name FROM tracks t WHERE NOT EXISTS(SELECT 1 FROM roles WHERE track_id=t.id AND role='artist')
+          UNION SELECT album_artist FROM tracks t WHERE NOT EXISTS(SELECT 1 FROM roles WHERE track_id=t.id AND role='album_artist')
+             AND NOT (album_artist=artist AND EXISTS(SELECT 1 FROM roles WHERE track_id=t.id AND role='artist'))
+        ) n WHERE name<>''""",
     'albums':"""SELECT a.id,a.title name,a.artist detail,a.artist related,
         a.id release FROM albums a WHERE EXISTS(SELECT 1 FROM catalog WHERE album_id=a.id)""",
     'tracks':"""SELECT t.id,t.title name,t.artist||' · '||t.album detail,

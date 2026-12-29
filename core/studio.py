@@ -42,6 +42,12 @@ class PlaylistBatch(Model):
     sort:str='position'
     desc:bool=False
     q:str=Field(default='',max_length=200)
+    codec:str=Field(default='',max_length=40)
+    bits:int=Field(default=0,ge=0)
+    rate:int=Field(default=0,ge=0)
+    dr:str=Field(default='',max_length=32)
+    genre:str=Field(default='',max_length=500)
+    sub:str=Field(default='',max_length=500)
     revision: int = Field(ge=0)
     action: Literal['order','remove','add','queue','copy','details']
     ids: list[str] = Field(default_factory=list,max_length=100000)
@@ -110,7 +116,7 @@ def studio_router(store):
             elif kind=='artist':
                 sql="""WITH available AS (SELECT t.id,x.album_id"""+available+""")
                     SELECT p.id,p.name,p.name artist,count(DISTINCT b.album_id) albums,count(DISTINCT b.id) n,
-                    min(b.id) cover,EXISTS(SELECT 1 FROM settings WHERE key='info-image:artist:'||p.id) portrait
+                    'person-'||p.id cover,EXISTS(SELECT 1 FROM settings WHERE key IN ('info-image:artist:'||p.id,'selected-media:'||p.id)) portrait
                     FROM available b JOIN roles r ON r.track_id=b.id JOIN contributors p ON p.id=r.person
                     WHERE r.role IN ('artist','album_artist') GROUP BY p.id"""
             else:
@@ -264,8 +270,12 @@ def studio_router(store):
                 conditions.append(expr+'=?')
                 args.append(val)
         if artist is not None:
-            conditions.append('(t.artist=? OR a.artist=?)')
-            args.extend([artist,artist])
+            if artist.startswith('person:'):
+                conditions.append("t.id IN (SELECT track_id FROM roles WHERE person=? AND role IN ('artist','album_artist'))")
+                args.append(artist[7:])
+            else:
+                conditions.append('(t.artist=? OR a.artist=?)')
+                args.extend([artist,artist])
         for column,value in [('a.id',album),('a.id',release),('t.codec',codec)]:
             if value is not None:
                 conditions.append(column+'=?')
@@ -284,19 +294,33 @@ def studio_router(store):
                 CASE WHEN t.artwork IS NOT NULL OR EXISTS(SELECT 1 FROM media_info WHERE track_id=t.id AND embedded)
                      OR EXISTS(SELECT 1 FROM settings WHERE key IN ('cover:'||a.id,'info-image:release:'||a.id))
                      OR EXISTS(SELECT 1 FROM illustrations WHERE release_id=a.id) THEN 1 END artwork,u.since"""+base+"""),
-                credits AS (SELECT id,artist,duration,aid,artwork,since FROM selected UNION ALL
-                    SELECT id,album_credit,duration,aid,artwork,since FROM selected WHERE album_credit<>artist),
-                by_album AS (SELECT artist,aid,count(*) n,sum(duration) duration,max(artwork) FILTER(WHERE since IS NULL) real_cover,
+                credits AS (
+                  SELECT DISTINCT s.id,'person:'||p.id artist_id,p.name artist,s.duration,s.aid,s.artwork,s.since
+                  FROM selected s JOIN roles r ON r.track_id=s.id AND r.role IN ('artist','album_artist')
+                  JOIN contributors p ON p.id=r.person
+                  UNION
+                  SELECT id,artist,artist,duration,aid,artwork,since FROM selected s WHERE NOT EXISTS
+                      (SELECT 1 FROM roles WHERE track_id=s.id AND role='artist')
+                  UNION
+                  SELECT id,album_credit,album_credit,duration,aid,artwork,since FROM selected s WHERE NOT EXISTS
+                      (SELECT 1 FROM roles WHERE track_id=s.id AND role='album_artist')
+                      AND (album_credit<>artist OR NOT EXISTS(SELECT 1 FROM roles WHERE track_id=s.id AND role='artist'))),
+                by_album AS (SELECT artist_id,artist,aid,count(*) n,sum(duration) duration,max(artwork) FILTER(WHERE since IS NULL) real_cover,
                     coalesce(min(id) FILTER (WHERE since IS NULL AND artwork IS NOT NULL),
-                             min(id) FILTER (WHERE since IS NULL)) cover FROM credits GROUP BY artist,aid),
-                ranked AS (SELECT *,row_number() OVER (PARTITION BY artist ORDER BY real_cover IS NULL,cover IS NULL,aid) rank
+                             min(id) FILTER (WHERE since IS NULL)) cover FROM credits GROUP BY artist_id,aid),
+                ranked AS (SELECT *,row_number() OVER (PARTITION BY artist_id ORDER BY real_cover IS NULL,cover IS NULL,aid) rank
                     FROM by_album)
-                SELECT artist id,artist name,artist,count(*) albums,sum(n) n,sum(duration) duration,
-                    group_concat(cover) FILTER (WHERE rank<=4) covers
-                FROM ranked WHERE artist<>'' GROUP BY artist"""
+                SELECT artist_id id,artist name,artist,count(*) albums,sum(n) n,sum(duration) duration,
+                    group_concat(cover) FILTER (WHERE rank<=4) covers,
+                    CASE WHEN artist_id LIKE 'person:%' AND
+                      (SELECT count(*) FROM contributors WHERE name=ranked.artist)>1 THEN
+                        coalesce((SELECT title FROM albums WHERE id=ranked.aid), '')||' · Profil '||substr(artist_id,8,8)
+                    ELSE '' END identity_hint
+                FROM ranked WHERE artist<>'' GROUP BY artist_id"""
         elif view in ('albums','releases'):
             group = 'a.id'
             extra = """,a.folder,a.kind album_type,a.review,
+                (SELECT 'person:'||r.person FROM roles r WHERE r.track_id=(SELECT track_id FROM catalog WHERE album_id=a.id ORDER BY track_id LIMIT 1) AND r.role='album_artist' AND r.position=0) artist_key,
                 CASE WHEN count(DISTINCT json_extract(c.raw_tags,'$.label'))=1 THEN max(json_extract(c.raw_tags,'$.label')) END label,
                 CASE WHEN count(DISTINCT json_extract(c.raw_tags,'$.catalognumber'))=1 THEN max(json_extract(c.raw_tags,'$.catalognumber')) END catalog_number,
                 CASE WHEN count(DISTINCT json_extract(c.raw_tags,'$.media'))=1 THEN max(json_extract(c.raw_tags,'$.media')) END medium,
@@ -404,6 +428,11 @@ def studio_router(store):
             ELSE 'nezjištěn' END source FROM tracks t JOIN catalog x ON t.id=x.track_id
             LEFT JOIN media_info m ON m.track_id=t.id WHERE t.id=?""",(id,))['source']
         row['roles']=store.all('SELECT role,person,name FROM roles JOIN contributors ON person=id WHERE track_id=? ORDER BY role,position',(id,))
+        credit=next((r for r in row['roles'] if r['role']=='album_artist'),None)
+        if not credit and (not row['album_artist'] or row['album_artist']==row['artist']):
+            credit=next((r for r in row['roles'] if r['role']=='artist'),None)
+        row['artist_key']='person:'+credit['person'] if credit else row['album_artist'] or row['artist']
+        row['artist_name']=credit['name'] if credit else row['album_artist'] or row['artist']
         row['genres'] = store.all('SELECT main,sub FROM genre_map JOIN track_genres USING(alias) WHERE track_id=?',(id,))
         row.update(store.one('SELECT count(*) events,max(ended) last,sum(elapsed) listened FROM history WHERE track_id=?',(id,)))
         return row
@@ -459,7 +488,7 @@ def studio_router(store):
                 raise HTTPException(409,'Členství určuje hodnocení.')
             if lists.header(c,id)['revision']!=body.revision:
                 raise HTTPException(409,'Playlist se změnil. Obnovte seznam.')
-            sql,args,order=lists.selection(id,body.sort,body.desc,body.q) if body.action=='copy' else lists.selection(id)
+            sql,args,order=lists.selection(id,body.sort,body.desc,body.q,**{f:getattr(body,f) for f in ('codec','bits','rate','dr','genre','sub')}) if body.action=='copy' else lists.selection(id)
             items=dict(c.execute('SELECT i.id,t.id'+sql+order,args))
             ids=body.ids
             if body.action in ('copy','details'):
@@ -467,6 +496,11 @@ def studio_router(store):
                 if not name:
                     raise HTTPException(422,'Vyplňte název')
                 if body.action=='copy':
+                    if ids:
+                        chosen=set(ids)
+                        if len(chosen)!=len(ids) or not chosen<=items.keys():
+                            raise HTTPException(422,'Neplatný výběr položek')
+                        items={key:item for key,item in items.items() if key in chosen}
                     new=uid()
                     if not c.execute('INSERT OR IGNORE INTO playlists(id,name) VALUES(?,?)',(new,name)).rowcount:
                         raise HTTPException(409,'Název již existuje')
@@ -541,11 +575,12 @@ def studio_router(store):
 
     @router.get('/playlists/{id}')
     def playlist(id:str,offset:int=Query(0,ge=0),limit:int=Query(40,ge=1,le=100),
-                 sort:str='position',desc:bool=False,q:str=Query('',max_length=200)):
+                 sort:str='position',desc:bool=False,q:str=Query('',max_length=200),
+                 codec:str='',bits:int=0,rate:int=0,dr:str='',genre:str='',sub:str=''):
         with store.connect() as c:
             c.execute('BEGIN')
             row=lists.header(c,id)
-            sql,args,order=lists.selection(id,sort,desc,q)
+            sql,args,order=lists.selection(id,sort,desc,q,codec=codec,bits=bits,rate=rate,dr=dr,genre=genre,sub=sub)
             items=c.execute("""SELECT i.id item_id,i.position,t.id,t.title name,t.artist,t.album,t.duration,
                     t.codec,t.dr,t.bits,t.sample_rate,u.since"""+sql+order+' LIMIT ? OFFSET ?',(*args,limit,offset))
             data=[dict(r) for r in items]

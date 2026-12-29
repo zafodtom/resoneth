@@ -1,6 +1,6 @@
 # Resoneth — Open High Fidelity
 
-**Aktuální rozsah / Current scope** · [0.9.0-alpha.18 · Library & Workflow Simplification](docs/ALPHA18.md) · SQLite v8 · protokol 1 · [blok A a otevřená práce B / status](docs/ALPHA18_A.md). [Astra High → Sol High handoff](docs/ALPHA18_HANDOFF.md). Previous baseline alpha.17 e8c2b65b, deployed by owner, partial practical acceptance.
+**Aktuální rozsah / Current scope** · [0.9.0-alpha.18 · Library & Workflow Simplification](docs/ALPHA18.md) · SQLite v8 · protokol 1 · [stav B a akceptace](docs/ALPHA18_B.md). [Astra High → Sol High handoff](docs/ALPHA18_HANDOFF.md). Previous baseline alpha.17 e8c2b65b, deployed by owner, partial practical acceptance.
 
 
 Personal-first, local-first high-fidelity music system. Architecture approved 2026-12-19; Audio Foundation manual baseline verified; installer re-run verified on reference player. No dependency on Volumio. Public source is a convenience, not a commitment to support third parties.
@@ -29,5 +29,10 @@ Před prvním otevřením v6 vytvořte úplnou zálohu dat Core a ověřte obnov
 The alpha.17 baseline prepares stable incoming folders, edits tracks and manages pending source decisions separately from active jobs. See [implementation status and limits](docs/ALPHA16_IMPORT_REFACTORING.md#14-audit-a-průběh--implementation-evidence). One owner-reported album import succeeded on NAS; full physical acceptance remains open. See [alpha.17 audit summary](docs/ALPHA17.md#2-výchozí-evidence--audit-evidence).
 
 
-### Approved next architecture (alpha.18)
-A physical album has a stable ID and root directory, including its discs. The separate Release entity and standalone Compilations view will be removed. A resumable modal import wizard and shared catalog GUI are planned. [Specification and migration boundaries](docs/ALPHA18.md). Alpha.18 is not yet implemented.
+### Current architecture (alpha.18)
+A physical album has a stable ID and root directory, including its discs. The separate Release entity and standalone Compilations view were removed. A resumable modal import wizard and shared catalog GUI are implemented. [Specification and migration boundaries](docs/ALPHA18.md). See [Thor preflight and rollback](docs/ALPHA18_THOR.md) and [Dot retest](docs/ALPHA18_DOT.md). Owner practical acceptance remains open.
+
+
+## Alpha.18 B · candidate handoff
+
+[Audit 46 ID and AT-01–14](docs/ALPHA18_B.md). Block B follows the verified A checkpoint. Canonical person keys in catalog preserve legacy raw name links; playlist filter and selected item IDs share selection across copy and playback. Exact-head CI and archive evidence are supplied with the pinned candidate, not inferred from documentation. Owner-only migration and practical acceptance; no deployment, merge, tag or release.

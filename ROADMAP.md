@@ -135,3 +135,8 @@ Second checkpoint: E01–E03 further implemented (quick/deep, DR, metadata infer
 
 ## Alpha.18 — Library & Workflow Simplification (approved 2026-12-29)
 [Authoritative E01–E07](docs/ALPHA18.md) · 46 approved requirements. [A evidence and remaining B scope](docs/ALPHA18_A.md). E01 physical album identity/multidisc and SQLite v8 migration; E02 resumable single-album wizard and disambiguation against the existing artist DB; E03 shared catalog UI/playlist/history and hierarchy; E04 Player and overview; E05 DR; E06 performance/consistency; E07 migration/regression/CI/Thor ZIP and owner acceptance. A GPT-6.3 Astra High: architecture/functional implementation and tested dev checkpoint, explicit stop. B GPT-6.2 Sol High after owner's manual switch in the same chat: remaining work and verified candidate. [Handoff](docs/ALPHA18_HANDOFF.md). No production deployment by assistant, no main merge or release.
+
+
+## Alpha.18 B · candidate handoff
+
+[Audit 46 ID and AT-01–14](docs/ALPHA18_B.md). Block B follows the verified A checkpoint. Canonical person keys in catalog preserve legacy raw name links; playlist filter and selected item IDs share selection across copy and playback. Exact-head CI and archive evidence are supplied with the pinned candidate, not inferred from documentation. Owner-only migration and practical acceptance; no deployment, merge, tag or release.

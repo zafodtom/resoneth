@@ -445,3 +445,8 @@ Nové R-01 (lokální overflow Player), R-02 (přechodný placeholder při pozas
 ## 2026-12-29 · Alpha.18 A · izolované ověření / isolated verification
 
 [Stav všech 46 ID, měření, omezení a přechod A → B](ALPHA18_A.md). [c9b477a31008886a2567313dba46d780df6b3e9d](https://github.com/zafodtom/resoneth/commit/c9b477a31008886a2567313dba46d780df6b3e9d) prošel [Checks](https://github.com/zafodtom/resoneth/actions/runs/52576100125) i [Windows Player](https://github.com/zafodtom/resoneth/actions/runs/52576100194). Po tomto mezikroku prošlo lokální cílené ověření včetně migrace s vynucenou chybou a importu syntetického FLAC přes osm kroků, F5, potvrzení publikace a ponechání originálů. Na předávacím SHA zkontrolovat znovu oba běhy. AT-01–14 jako celek, praktická akceptace NAS a zařízení a retest Dot zůstávají otevřené. No production migration or release.
+
+
+## Alpha.18 B · candidate handoff
+
+[Audit 46 ID and AT-01–14](ALPHA18_B.md). Block B follows the verified A checkpoint. Canonical person keys in catalog preserve legacy raw name links; playlist filter and selected item IDs share selection across copy and playback. Exact-head CI and archive evidence are supplied with the pinned candidate, not inferred from documentation. Owner-only migration and practical acceptance; no deployment, merge, tag or release.
