@@ -487,7 +487,7 @@ export default function Studio(props:Props){
           "Album interpret":detail.album_artist,"Disk / skladba":[detail.disc||"—",detail.track||"—"].join(" / "),
           "Žánr":detail.genres.map(g=>[g.main,g.sub].filter(Boolean).join(" / ")).join(", "),
           "Formát":[detail.codec,detail.sample_rate&&num(detail.sample_rate/1000)+" kHz",detail.bits&&detail.bits+" bit",detail.channels&&detail.channels+" kan."].filter(Boolean).join(" · "),
-          "DR skladby / vydání":dr(detail.dr)+" / "+dr(detail.album_dr),
+          "DR skladby / alba":dr(detail.dr)+" / "+dr(detail.album_dr),
           "Původ DR":(detail.dr_source==="tag"?"Tag":detail.dr_source?"Měření Resoneth":"—")+" / "+(detail.album_dr_source==="tag"?"Tag":detail.album_dr_source?"Měření Resoneth":"—"),
           "Délka":clock(detail.duration),"Soubor":detail.path,"Velikost":num(detail.size/1e6)+" MB","Kontrola":reason(detail.issues||""),
           "Poslech":detail.events+"× · "+duration(detail.listened),"Naposledy":detail.last&&date(detail.last)

@@ -21,7 +21,7 @@ export function Editor({ids,done,edition=false,expanded=false,artworkOnly=false}
       setPreview(undefined);done();
     }catch(e){setPreview(undefined);setError(String(e));}finally{setBusy(false);}
   }
-  return <details className="studio-panel" open={expanded||artworkOnly}><summary>{artworkOnly?"Obal a předvolba vydání":"Upravit v knihovně · "+ids.length}</summary>
+  return <details className="studio-panel" open={expanded||artworkOnly}><summary>{artworkOnly?"Obal alba":"Upravit v knihovně · "+ids.length}</summary>
     {artworkOnly?null:ids.length>200?<p>Vyberte nejvýše 200 skladeb.</p>:<>
     <div className="s-tools"><select aria-label="Pole" disabled={busy} value={field} onChange={e=>{setField(e.target.value);setPreview(undefined);}}>
       {Object.entries(labels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
@@ -29,11 +29,9 @@ export function Editor({ids,done,edition=false,expanded=false,artworkOnly=false}
       <label><input type="checkbox" checked={reset} disabled={busy} onChange={e=>{setReset(e.target.checked);setPreview(undefined);}}/> Obnovit ze souboru</label>
       <button disabled={busy||(!reset&&!value.trim()&&["title","artist","album","album_artist"].includes(field))} onClick={()=>submit()}>{preview?"Potvrdit změny":"Náhled"}</button></div>
       {preview&&<div style={{maxHeight:240,overflow:"auto"}}>{preview.rows.map(r=><p key={r.id}>{r.title} · {r.manual[field]?"ručně":"zdroj"} · {r.before[field]} → <b>{r.after[field]}</b></p>)}</div>}</>}
-    {edition&&<div className="s-tools"><button disabled={busy} onClick={()=>submit("prefer")}>Preferovat vydání</button>
-      <button disabled={busy} onClick={()=>submit("unprefer")}>Zrušit preferenci vydání</button>
-      <button disabled={busy} onClick={()=>submit("cover")}>Použít obal skladby pro vydání</button>
+    {edition&&<div className="s-tools"><button disabled={busy} onClick={()=>submit("cover")}>Použít obal skladby pro album</button>
       <button disabled={busy} onClick={()=>submit("reset")}>Obnovit obaly</button></div>}
-    {edition&&<div><label>Vlastní obal vydání · do 4 MiB
+    {edition&&<div><label>Vlastní obal alba · do 4 MiB
       <input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={e=>{
         const file=e.target.files?.[0];choose("");setError("");
         if(!file)return;
@@ -109,7 +107,7 @@ export function Management({duplicates,edit,swap}:{duplicates:boolean;edit:(rows
   return <section className="panel studio-panel review">
     <div className="s-tools"><h2>{duplicates?"Shodné otisky":"Kontrola knihovny"}</h2>
       <button onClick={swap}>{duplicates?"Zkontrolovat knihovnu":"Prověřit duplicity"}</button></div>
-    {stats&&<p>Vydání · {stats.editions}  /  Jeden disk · {stats.editions-stats.multi}  /  Více disků · {stats.multi}  /  Bez obalu · {stats.missing}</p>}
+    {stats&&<p>Alba · {stats.editions}  /  Jeden disk · {stats.editions-stats.multi}  /  Více disků · {stats.multi}  /  Bez obalu · {stats.missing}</p>}
     <div className="s-tools"><input type="search" maxLength={200} placeholder="Hledat skladbu, album, interpreta nebo cestu" value={q} onChange={e=>change({q:e.target.value})}/>
       {duplicates?<select value={status} aria-label="Stav rozhodnutí" onChange={e=>change({status:e.target.value})}>
         {Object.entries(states).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select>:
@@ -130,7 +128,7 @@ export function Management({duplicates,edit,swap}:{duplicates:boolean;edit:(rows
         <small>{r.path}</small>
       </div>;
     })}
-    {groups&&<><p>Shodný otisk může patřit více vydáním. Rozhodnutí lze vrátit. Soubory zůstávají beze změny.</p>
+    {groups&&<><p>Shodný otisk může patřit více albům. Rozhodnutí lze vrátit. Soubory zůstávají beze změny.</p>
       <div className="s-tools"><button onClick={()=>mark(groups.items.map(g=>g.digest))}>Vybrat stránku</button>
         <button disabled={busy||!selected.length} onClick={()=>decide(selected,true)}>Ponechat vybrané ({selected.length})</button>
         <button disabled={busy||!selected.length} onClick={()=>decide(selected,false)}>Vrátit vybrané ke kontrole</button></div>

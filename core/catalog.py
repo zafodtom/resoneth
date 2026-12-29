@@ -216,7 +216,8 @@ def roles(c,t,tags):
     c.execute('DELETE FROM roles WHERE track_id=?',(t['id'],))
     bindings=t.get('credit_bindings',{})
     manual={}
-    if c.execute('PRAGMA user_version').fetchone()[0]==8:
+    modern=c.execute('PRAGMA user_version').fetchone()[0]==8
+    if modern:
         manual={(role,pos,name):person for role,pos,name,person in c.execute(
             'SELECT role,position,name,person FROM credit_bindings WHERE track_id=?',(t['id'],))}
 
@@ -248,11 +249,15 @@ def roles(c,t,tags):
                     raise ValueError('Artist changed')
                 if mbid and c.execute('SELECT 1 FROM contributor_links WHERE (mbid=? AND person<>?) OR (person=? AND mbid<>?)',(mbid,ident,ident,mbid)).fetchone():
                     mbid=''
-            elif not mbid and not known:
-                matches=c.execute('SELECT DISTINCT person FROM aliases WHERE sort_text(name)=sort_text(?) LIMIT 2',(name,)).fetchall()
+            elif modern and not mbid and not known and not reserved:
+                matches=c.execute('SELECT person FROM credit_names WHERE folded=sort_text(?) LIMIT 2',(name,)).fetchall()
                 if len(matches)==1:ident=matches[0][0]
-            c.execute('INSERT OR IGNORE INTO artist_names VALUES(?,?)',(name,ident))
+            if not saved and (not choice or choice['new'] or choice['alias']):
+                c.execute('INSERT OR IGNORE INTO artist_names VALUES(?,?)',(name,ident))
             c.execute('INSERT OR IGNORE INTO contributors VALUES(?,?)',(ident,person))
+            if role=='artist' and known and known[0]==ident and reserved is None and not saved and not choice:
+                c.execute('UPDATE contributors SET name=? WHERE id=? AND name<>? AND NOT EXISTS(SELECT 1 FROM artist_names WHERE artist_id=? AND name<>?)',
+                          (person,ident,person,ident,name))
             if choice:
                 c.execute('INSERT OR REPLACE INTO credit_bindings VALUES(?,?,?,?,?)',(t['id'],role,pos,name,ident))
             if mbid:

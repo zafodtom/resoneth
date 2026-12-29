@@ -64,6 +64,22 @@ class ImportFixture(unittest.TestCase):
         return d,p
     def confirm(self,d,p):
         return self.ingest.confirm(d['id'],Confirm(revision=d['revision'],hash=p['hash'],confirm=True))
+    def test_pre_v8_preview_requires_refresh_before_first_publication(self):
+        from core.ingest_shared import signature
+        from fastapi import HTTPException
+        draft,plan=self.ready()
+        store=self.ingest.store
+        old=json.loads(store.one('SELECT payload FROM import_plans')['payload'])
+        del old['people']
+        digest=signature(old)
+        store.execute('UPDATE import_plans SET hash=?,payload=?',(digest,json.dumps(old)))
+        with self.assertRaises(HTTPException) as error:self.confirm(draft,dict(hash=digest))
+        self.assertEqual(error.exception.status_code,409)
+        self.assertFalse(store.one('SELECT 1 FROM import_jobs'))
+        fresh=self.ingest.preview(draft['id'],Preview(revision=draft['revision']))
+        job=self.confirm(draft,fresh)
+        self.assertEqual(job['id'],self.confirm(draft,fresh)['id'])
+
     def step_publish(self):
         self.ingest.tick();worker.run_once(self.music,self.requests,self.results)
         self.ingest.tick()

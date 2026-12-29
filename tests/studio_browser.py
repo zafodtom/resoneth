@@ -261,7 +261,7 @@ def check(page):
     tab('Dynamický rozsah')
     page.get_by_role('heading',name='Měření dynamického rozsahu').wait_for()
     page.get_by_text('Import Worker není dostupný. Uložené výsledky lze prohlížet.',exact=True).wait_for()
-    assert page.get_by_role('button',name='Změřit vydání').is_disabled()
+    assert page.get_by_role('button',name='Změřit chybějící DR v celé knihovně').is_disabled()
     nav.get_by_role('link',name='Studio',exact=True).click()
     page.wait_for_url(re.compile(r'/studio(?:\?.*)?$'))
     assert page.get_by_role('button',name='Import alb',exact=True).count()==0
@@ -270,7 +270,7 @@ def check(page):
     page.get_by_role('button',name='Vyhledat nová alba',exact=True).wait_for()
     page.get_by_text('Import Worker není povolený',exact=True).wait_for()
     nav.get_by_role('link',name='Systém',exact=True).click()
-    page.get_by_text('SQLite v7',exact=False).wait_for()
+    page.get_by_text('SQLite v8',exact=False).wait_for()
     tab('Zařízení')
     assert not page.locator('.ambient-options').count()
     hit('Vytvořit párovací kód')
@@ -496,14 +496,20 @@ def main(root):
             modal=center.get_by_role('dialog',name='Získat údaje')
             modal.get_by_label('Vyhledávací dotaz').wait_for()
             assert modal.get_by_label('Vyhledávací dotaz').input_value()=='Album 98'
+            assert not calls
+            modal.get_by_label('Poskytovatel').select_option('Discogs')
             modal.locator('.source-list summary').filter(has_text='Discogs').first.wait_for()
+            assert len(calls)==1
+            modal.get_by_label('Poskytovatel').select_option('iTunes')
             modal.locator('.source-list summary').filter(has_text='iTunes').first.wait_for()
+            assert not modal.locator('.source-list summary').filter(has_text='Discogs').count()
             modal.get_by_role('button',name='Ruční zápis').click()
             modal.get_by_label("Historie",exact=True).fill("Private fixture")
             modal.get_by_role("button",name="Uložit 1 změn").wait_for()
             modal.get_by_role("button",name="Zavřít").click()
             assert not app.state.store.one("SELECT 1 FROM articles WHERE data LIKE '%Private fixture%'")
             center.get_by_role("button",name="Získat údaje",exact=True).click()
+            modal.get_by_label('Poskytovatel').select_option('iTunes')
             buttons=center.get_by_role("button",name="Potvrdit ID",exact=True)
             center.get_by_text("Edition fixture",exact=True).wait_for()
             genre=modal.get_by_role("button",name="Jazz fixture",exact=True)
@@ -513,12 +519,15 @@ def main(root):
             modal.get_by_role("button",name="Uložit vybrané údaje (1)",exact=True).click()
             modal.get_by_text("Uloženo do knihovny. Výběr byl potvrzen.",exact=True).wait_for()
             assert selections==[dict(token="edition-preview",fields=["genres"],titles=[])]
+            modal.get_by_label('Poskytovatel').select_option('Discogs')
             modal.locator(".source-list summary").filter(has_text="Discogs").first.click()
             buttons.first.click()
             center.get_by_text("Discogs · Propojeno",exact=True).wait_for()
+            assert len(calls)==4
+            modal.get_by_label('Poskytovatel').select_option('iTunes')
             modal.locator(".source-list summary").filter(has_text="iTunes").first.click()
-            assert buttons.count()==1 and len(calls)==4
-            assert modal.locator('.candidate').count()==2
+            assert buttons.count()==1 and len(calls)==5
+            assert modal.locator('.candidate').count()==1
             page.keyboard.press('Escape')
             modal.wait_for(state='detached')
             center.get_by_role('heading',name='Album 98',exact=True).wait_for()
@@ -585,12 +594,13 @@ def main(root):
             items=page.locator('.playlist-rows tbody tr')
             items.nth(1).wait_for()
             assert items.count()==3
-            first=items.first.locator('td').nth(1).inner_text()
-            page.get_by_role('button',name='Dolů',exact=True).first.click()
-            assert items.nth(1).locator('td').nth(1).inner_text()==first
-            with page.expect_response(lambda r:r.url.endswith('/batch') and r.status==200):
-                page.get_by_role('button',name='Uložit pořadí').click()
-            page.get_by_role('button',name='Vrátit pořadí',exact=True).wait_for(state='hidden')
+            before=items.locator('td:nth-child(2)').all_inner_texts()
+            assert not page.get_by_role('button',name='Uložit pořadí').count()
+            assert not page.locator('.playlist-rows tr[draggable=true]').count()
+            with page.expect_response(lambda r:'/studio/playlists/' in r.url and 'desc=true' in r.url and r.status==200):
+                page.locator('.playlist-rows thead').get_by_text('Skladba').click()
+            items.nth(2).wait_for()
+            assert items.locator('td:nth-child(2)').all_inner_texts()==before[::-1]
             # Playlist menu action from the listening catalog, independent of player availability.
             page.get_by_role('link',name='Knihovna',exact=True).click()
             page.locator('aside').get_by_text('Skladby',exact=True).click()

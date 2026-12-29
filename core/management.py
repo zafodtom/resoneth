@@ -18,15 +18,13 @@ def project(c, t):
     if 'year' in t:
         c.execute('UPDATE catalog SET year=? WHERE track_id=?',(t['year'],t['id']))
     album=c.execute('SELECT album_id FROM catalog WHERE track_id=?',(t['id'],)).fetchone()[0]
-    name = key(t['artist'])
-    reserved=c.execute('SELECT value FROM settings WHERE key=?',('artist-key:'+name,)).fetchone()
-    c.execute('INSERT OR IGNORE INTO artist_names VALUES(?,?)',(name,reserved[0] if reserved else identity('artist',name)))
-    artist = c.execute('SELECT artist_id FROM artist_names WHERE name=?',(name,)).fetchone()[0]
     roles(c,t,t.get('raw_tags') or {})
-    if ';' not in t['artist']:
-        linked=c.execute("SELECT person FROM roles WHERE role='artist' AND track_id=?",(t['id'],)).fetchone()
-        if linked:
-            artist=linked[0]
+    name=key(t['artist'])
+    linked=c.execute("SELECT person FROM roles WHERE role='artist' AND position=0 AND track_id=?",(t['id'],)).fetchone()
+    artist=linked[0] if linked else identity('artist',name)
+    if ';' in t['artist']:
+        c.execute('INSERT OR IGNORE INTO artist_names VALUES(?,?)',(name,identity('artist',name)))
+        artist=c.execute('SELECT artist_id FROM artist_names WHERE name=?',(name,)).fetchone()[0]
     c.execute('INSERT OR REPLACE INTO identities VALUES(?,?,?)',(t['id'],artist,album))
 
 

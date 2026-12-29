@@ -15,7 +15,7 @@ import "./workspace.css";
 const roots={artists:"Interpreti",albums:"Alba",tracks:"Skladby",genres:"Žánry"};
 type Root=keyof typeof roots;
 type Kind="artist"|"album"|"release"|"genre";
-type Row={album_type?:string;folder?:string;discs?:number;medium?:string;catalog_number?:string;label?:string;compilation?:number;bits?:number;sample_rate?:number;id:string;name:string;artist?:string;album?:string;cover?:string;covers?:string;duration:number;n?:number;editions?:number;
+type Row={albums?:number;album_type?:string;folder?:string;discs?:number;medium?:string;catalog_number?:string;label?:string;compilation?:number;bits?:number;sample_rate?:number;id:string;name:string;artist?:string;album?:string;cover?:string;covers?:string;duration:number;n?:number;editions?:number;
   default_release?:string;year?:string;edition?:string;track?:number;disc?:number;genre?:string;codec?:string;dr?:string;album_dr?:string;sub?:string};
 type Item=Row&{kind:Kind};
 type Place={scope?:Scope;root:Root;path:Item[];q:string;letter:string;offset:number;sort:string;desc:boolean;focus:string};
@@ -26,7 +26,7 @@ const start=(root:Root,path:Item[]=[]):Place=>({root,path,q:"",letter:"",offset:
 const limit=50;
 const count=(n:number)=>n.toLocaleString("cs-CZ");
 const title=(r:Row)=>[r.year?.slice(0,4),r.edition||r.folder?.split("/").at(-1),r.codec,r.discs?disks(r.discs):""].filter(Boolean).join(" · ")||r.name;
-const names={artist:"Interpret",album:"Album",release:"Vydání",genre:"Žánr",year:"Rok vydání"};
+const names={artist:"Interpret",album:"Album",release:"Nosič",genre:"Žánr",year:"Rok vydání"};
 function useRead<T>(url:string,revision:number){
   const key=url+"|"+revision;
   const [result,set]=useState<{key:string;value?:T;error?:string}>();
@@ -392,12 +392,13 @@ export function Workspace({entry,overview,index,revision,update,leave,reviewAt,b
       <div className="ws-bar ws-crumb"><button aria-label="Zpět v editoru" disabled={!past.length} onClick={()=>move(past.at(-1)!,"back")}><Icon name="left"/></button>
         <button aria-label="Vpřed v editoru" disabled={!future.length} onClick={()=>move(future.at(-1)!,"forward")}><Icon name="right"/></button>
         <button onClick={()=>move(start(root))}>{roots[root]}</button>
-        {path.map((r,i)=><button key={r.kind} onClick={()=>move(start(root,path.slice(0,i+1)))}>› {r.kind==="release"?title(r):r.name}</button>)}</div>
+        {path.map((r,i)=><button key={r.kind} onClick={()=>move(start(root,path.slice(0,i+1)))}>› {r.kind==="release"?title(r):r.name}</button>)}{focus&&detail.value&&<span>› {detail.value.title}</span>}</div>
       {current&&<div className="ws-hero">
         <Art src={kind==="artist"&&track?"/api/v1/info/"+track+"/photo/local":artwork(header||current)}/>
         <div><small>{names[current.kind]}</small><h1>{current.name}</h1>
           {kind==="artist"?<><p>{[bio.origin,bio.activity].filter(Boolean).join(" · ")}</p><p className="ws-bio">{bio.biography}</p></>:<p>{[current.artist,header?.year?.slice(0,4),header?.genre].filter(Boolean).join(" · ")}</p>}
           <span>{[header?.n!=null?trackCount(header.n):"Načítám souhrn…",releaseId&&disks(header?.discs),albumTime(header?.duration),header?.codec,header?.bits&&header.bits+" bit",header?.sample_rate&&decimal(header.sample_rate/1000,3)+" kHz",header?.album_dr&&"DR "+header.album_dr].filter(Boolean).join(" · ")}</span>
+          {kind==="album"&&releaseId&&<button onClick={()=>void api<{pending?:unknown[]}>("/import/dr/"+releaseId+"/remeasure","POST",{}).then(job=>say(job.pending?.length?"Album čeká na měření.":"Měření alba spuštěno.")).catch(e=>say(String(e)))}>Změřit DR</button>}
           {kind==="album"&&header?.album_type&&<label>Typ alba <select value={header.album_type} onChange={e=>{
             if(!allow())return;
             void api("/studio/albums/"+current.id+"/type?kind="+e.target.value,"PUT",{}).then(saved).catch(e=>say(String(e)));
@@ -435,6 +436,7 @@ export function Workspace({entry,overview,index,revision,update,leave,reviewAt,b
           <th>{changeSort("name","Název")}</th>{view!=="genres"&&view!=="artists"&&<th>{changeSort("artist","Interpret")}</th>}
           {view==="albums"&&tab!=="editions"&&<th>{changeSort("year","Rok")}</th>}
           {tableTracks&&<th>{changeSort("album","Album")}</th>}
+          {view==="artists"&&<th>{changeSort("albums","Alb")}</th>}
           <th>{tableTracks?changeSort("duration","Délka"):changeSort("count","Skladby")}</th>
           {view!=="genres"&&<th>{tableTracks?"Žánr":changeSort("duration","Délka")}</th>}
           {tableTracks&&<th>{changeSort("dr","DR")}</th>}</tr></thead>
@@ -450,6 +452,7 @@ export function Workspace({entry,overview,index,revision,update,leave,reviewAt,b
             {view!=="genres"&&view!=="artists"&&<td>{r.artist}</td>}
             {view==="albums"&&tab!=="editions"&&<td>{r.year?.slice(0,4)||"—"}</td>}
             {tableTracks&&<td>{r.album}</td>}
+            {view==="artists"&&<td>{r.albums}</td>}
             <td>{tableTracks?clock(r.duration):r.n}</td>{view!=="genres"&&<td>{tableTracks?<input list="studio-genres" className="genre-edit" aria-label={"Žánr · "+r.name} key={r.id+r.genre} defaultValue={r.genre||""} placeholder="—" maxLength={300}
               onClick={e=>e.stopPropagation()} onKeyDown={e=>{
                 if(e.key==="Enter"){e.preventDefault();void genreEdit(r,e.currentTarget.value);e.currentTarget.blur();}
@@ -509,7 +512,7 @@ export function Workspace({entry,overview,index,revision,update,leave,reviewAt,b
           {kind==="album"&&track&&current.artist&&<details><summary>Interpret alba · {current.artist}</summary>
             <button onClick={()=>{if(allow())setPerson({track:"credit-"+track,name:current.artist!});}}>Získat údaje pro interpreta · {current.artist}</button>
             <Article track={"credit-"+track} direct reading initialKind="artist" reload={articleVersion}/></details>}
-        {kind==="album"&&activeRelease&&<button onClick={()=>getData(true)}>Vyhledat konkrétní edici</button>}
+        {kind==="album"&&activeRelease&&<button onClick={()=>getData(true)}>Údaje o nosiči</button>}
         <Article track={track} key={current.id} initialKind={current.kind} direct edit manualOnly
           reload={articleVersion} onDirty={v=>articleDirty.current=v} onSaved={()=>{articleDirty.current=false;say("Uloženo v Core");refreshArticle(n=>n+1);}}/>
       </>}

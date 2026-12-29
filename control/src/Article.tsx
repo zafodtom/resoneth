@@ -7,7 +7,7 @@ function excerpt(text:string){
   const end=text.slice(350).search(/[.!?](?=\s)/);
   return text.length<=420||end<0?text.length:351+end;
 }
-const kinds={track:"Skladba",artist:"Interpret",album:"Album",release:"Vydání"};
+const kinds={track:"Skladba",artist:"Interpret",album:"Album",release:"Nosič"};
 type Kind=keyof typeof kinds;
 export const fields={track:["authors","performers","versions","lyrics","translation","line_map","history","meaning","date","genres","credits"],artist:["biography","origin","members","activity","discography","dates","genres","relationships","website","facts"],album:["history","date","credits","description","genres","producer","label","awards"],release:["history","date","label","producer","credits","country","catalogue","barcode","edition","remaster","mastering"]};
 export const labels:Record<string,string>={styles:"Styly",line_map:"Řádky originálu pro překlad (např. 1,2,0,3 · 0 bez času)",translation:"Český překlad / LRC",photo:"Fotografie",dates:"Důležitá data",genres:"Žánry",relationships:"Vztahy",website:"Web",facts:"Zajímavosti",description:"Popis",awards:"Ocenění",country:"Země",catalogue:"Katalogové číslo",barcode:"Čárový kód",edition:"Edice",remaster:"Remaster",mastering:"Mastering",meaning:"Význam",listing:"Skladby",matched:"Propojení",authors:"Autoři",performers:"Účinkující",versions:"Verze",lyrics:"Text / LRC",biography:"Životopis",origin:"Původ",members:"Členové",activity:"Aktivita",discography:"Diskografie",history:"Historie",date:"Rok vydání",credits:"Spolupracovali",label:"Vydavatel",producer:"Producent",notes:"Osobní poznámky",external:"Externí ID",name:"Název",realname:"Jméno",mbid:"MusicBrainz ID"};
@@ -127,7 +127,7 @@ function Page({reading,notesOnly,track,elapsed,edit,kind,onMatched,reload,manual
     {variants.length>1&&<select aria-label="Jazyk článku" value={variant} onChange={e=>selectVariant(e.target.value)}>
       <option value="">Preferovat češtinu</option>{variants.map(l=><option key={l}>{l}</option>)}</select>}
     {kind==="artist"&&result&&<img key={credit?.updated||0} src={"/api/v1/info/"+track+"/photo/local?v="+(credit?.updated||0)} style={{maxWidth:"100%",maxHeight:180}} alt="" onError={e=>e.currentTarget.hidden=true}/>}
-    {kind==="release"&&credit&&<img src={"/api/v1/tracks/"+track+"/artwork?v="+credit.updated} style={{maxWidth:"100%",maxHeight:180}} alt="Obal vydání"/>}
+    {kind==="release"&&credit&&<img src={"/api/v1/tracks/"+track+"/artwork?v="+credit.updated} style={{maxWidth:"100%",maxHeight:180}} alt="Obal alba"/>}
     {Object.entries(merged).filter(([k,v])=>typeof v==="string"&&v.trim()&&(fields[kind].includes(k)||["name","styles","genres","realname"].includes(k))&&!["lyrics","translation","line_map","wiki","listing"].includes(k)&&(!reading||!["mbid","external","notes","matched"].includes(k))).map(([k,v])=>
       ["members","discography"].includes(k)?<details key={k}><summary>{labels[k]}</summary><p style={{whiteSpace:"pre-line"}}>{v}</p></details>:
       <section key={k}><b>{labels[k]||k}</b><p style={{whiteSpace:"pre-wrap"}}>{shown(k,v).slice(0,excerpt(v))}</p>

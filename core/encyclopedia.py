@@ -133,8 +133,12 @@ def router(store,music,manager=None):
                 FROM tracks t JOIN identities i ON i.track_id=t.id
                 WHERE t.artist=? OR t.album_artist=? ORDER BY t.artist=? DESC,t.id LIMIT 1""",(value,)*4)
         else:
-            field='album_id' if kind=='album' else 'release_id'
-            row=store.one(f"SELECT track_id track,release_id FROM identities WHERE {field}=? ORDER BY track_id LIMIT 1",(value,))
+            row=store.one("SELECT track_id track,release_id FROM identities WHERE album_id=? ORDER BY track_id LIMIT 1",(value,))
+            if not row:
+                ids=store.all('''SELECT DISTINCT m.album_id FROM album_migration m JOIN albums a ON a.id=m.album_id
+                    WHERE m.old_album=? OR m.old_release=? LIMIT 2''',(value,value))
+                if len(ids)>1:raise HTTPException(409,'Původní odkaz zahrnuje více alb. Vyberte konkrétní složku.')
+                if ids:row=store.one('SELECT track_id track,release_id FROM identities WHERE album_id=? ORDER BY track_id LIMIT 1',(ids[0]['album_id'],))
         if not row:
             raise HTTPException(409,'Pro tento záznam je potřeba dokončit indexaci.')
         return row

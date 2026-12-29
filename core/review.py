@@ -20,7 +20,7 @@ RULES={
     'title':(2,'Doplňte název.',"trim(title)='' OR instr(','||issues||',',',title,')>0"),
     'artist':(2,'Doplňte interpreta.',"trim(artist)=''"),
     'album':(2,'Doplňte album.',"trim(album)=''"),
-    'cover':(3,'Chybí obal vydání. Vyberte obrázek.',"has_art=0 AND pos=0")
+    'cover':(3,'Chybí obal alba. Vyberte obrázek.',"has_art=0 AND pos=0")
 }
 SOURCE="""WITH sets AS (
  SELECT x.release_id,count(DISTINCT t.disc) FILTER(WHERE t.disc>0) distinct_discs,

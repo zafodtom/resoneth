@@ -9,6 +9,7 @@ import {sourceFormat,outputFormat,progressAt,trackDuration} from "./audio";
 import {followTarget,followIndex,type FollowSample} from "./queueFollow";
 
 const SourceDialog=React.lazy(()=>import("./SourcePanel").then(m=>({default:m.SourceDialog})));
+const lastState=new Map<string,Now>();
 const blankNow:Now={online:false,track:null,cursor:0,total:0,mode:"sequential"};
 const tabs=["artist","album","track","lyrics","search"] as const;
 type Tab=typeof tabs[number];
@@ -23,7 +24,8 @@ const size=30;
 export function Playback({studio,player,players,run,busy,onTransferred,onStatus}:{studio:(id:string,kind:"artist"|"album"|"track")=>void;player:Player;players:Player[];run:Action;busy:boolean;onTransferred:(player:Player,warning?:string|null)=>void;onStatus:(id:string,status:Pick<Player,"online"|"state"|"mpd">)=>void}){
   const base=endpoint(player.id);
   const [stateRefresh,setStateRefresh]=useState(0);
-  const {value:now,error,receivedAt,accept}=usePolling(useCallback(()=>api<Now>(base+"/now-playing"),[base]),500,blankNow,stateRefresh);
+  const {value:now,error,receivedAt,accept}=usePolling(useCallback(()=>api<Now>(base+"/now-playing"),[base]),500,lastState.get(player.id)??blankNow,stateRefresh);
+  useLayoutEffect(()=>{if(receivedAt&&!error)lastState.set(player.id,now);},[player.id,receivedAt,now,error]);
   const [transition,setTransition]=useState(false);
   const [queueLoading,setQueueLoading]=useState(true);
   const [queueKnown,setQueueKnown]=useState(false);
@@ -354,7 +356,7 @@ export function Playback({studio,player,players,run,busy,onTransferred,onStatus}
           <details><summary>Technické údaje</summary><dl><dt>Formát souboru</dt><dd>{sourceFormat(track)}</dd><dt>Délka</dt><dd>{clock(track.duration)}</dd><dt>Žánr</dt><dd>{track.genre||"—"}</dd><dt>Disk / skladba</dt><dd>{track.disc||"—"} / {track.track||"—"}</dd><dt>Dynamický rozsah</dt><dd>{track.dr||"—"}{track.dr_source&&track.dr_source!=="tag"?" (měření Resoneth)":""}</dd><dt>Výstup ALSA</dt><dd>{format||"—"}</dd></dl></details>
         </div>:<div className="rows info-content">
           <div className="info-title"><h2>{tab==="artist"?artist:album}</h2>{actions}</div><Article reload={revision} reading key={track.id+tab} track={track.id} direct initialKind={tab}/>
-          {tab==="album"&&<details><summary>Vydání</summary><Article reload={revision} track={track.id} direct reading initialKind="release"/></details>}
+          {tab==="album"&&<details><summary>Údaje o nosiči</summary><Article reload={revision} track={track.id} direct reading initialKind="release"/></details>}
           <details className="related"><summary>{tab==="artist"?"Alba v knihovně":"Skladby alba"}</summary>
           <div className="panel-head info-head"><Pager page={infoPage} total={tab==="artist"?albums.total:albumTracks.total} size={size} onChange={setInfoPage}/></div>
           <div className="rows">{infoError?<p className="warning">{infoError}</p>:infoLoading?<p className="placeholder muted">Načítání…</p>:tab==="artist"?albums.items.map(a=><div className="track-row" key={a.anchor||a.album+"\u0000"+a.album_artist}><div className="track-main"><span><b>{a.album||"Bez názvu"}</b><small>{a.album_artist} {[String(a.year??"").slice(0,4),a.edition].filter(Boolean).join(" · ")} · {a.tracks} skladeb interpreta</small></span></div><button title="Přidat album do fronty" aria-label={"Přidat album "+a.album} disabled={disabled||!a.album} onClick={()=>openQuick({scope:"album",value:a.album,artist:a.album_artist,anchor:a.anchor},true)}><Icon name="plus"/></button></div>):albumTracks.items.map(searchRow)}</div></details>

@@ -45,14 +45,14 @@ def suggestions(c,data):
         linked=external.get(mbid,set()) if mbid else set()
         pool=exact|linked
         auto=next(iter(linked or exact),'') if len(linked or exact)==1 else ''
-        if auto and mbid and (links[auto]-{mbid} or linked and exact and auto not in exact):
+        if auto and (auto not in labels or mbid and (links[auto]-{mbid} or linked and exact and auto not in exact)):
             auto=''
         if not pool:
             for label in get_close_matches(fold(name),names,n=4,cutoff=.82):
                 pool.update(names[label])
         chosen=decisions.get(token,{})
         selected=chosen.get('id',auto or ('' if pool else 'new'))
-        if selected!='new' and selected not in pool:selected=''
+        if selected!='new' and (selected not in pool or selected not in labels):selected=''
         output.append(dict(token=token,name=name,mbid=mbid,selected=selected,
             alias=bool(chosen.get('alias')),options=[dict(id=p,name=labels[p],mbid=sorted(links[p])) for p in sorted(pool) if p in labels]))
     return output
@@ -67,6 +67,9 @@ def bindings(c,data):
             raise ValueError('Rozhodněte o identitě interpreta: '+name)
         person=row['selected']
         if person=='new':
-            person=identity('new-credit',data['draft_key'],row['token']) if row['options'] else identity('artist',key(name))
+            if row['options']:
+                person=identity('new-credit',data['draft_key'],row['token'])
+            else:
+                person=identity('artist-mbid',mbid) if mbid else identity('artist',fold(name))
         bound[path][field+':'+str(pos)]=dict(person=person,name=name,alias=row['alias'],new=row['selected']=='new')
     return dict(bound)

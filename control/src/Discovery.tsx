@@ -12,7 +12,7 @@ type Provider={name:string;configured:boolean;enabled:boolean;configuration:stri
 type Completeness={provider:string;total:number;ready:number;missing:number;failed:number};
 type Probe={provider:string;state:string;retry:number};
 type EntityKind='artist'|'album'|'release';
-const entityLabels:Record<EntityKind,string>={artist:'Interpret',album:'Album',release:'Vydání'};
+const entityLabels:Record<EntityKind,string>={artist:'Interpret',album:'Album',release:'Nosič'};
 const providerStates:Record<string,string>={ready:"Dostupný",waiting:"Čeká na limit",temporary:"Dočasná chyba",invalid:"Neplatná odpověď",auth:"Chyba přihlášení",disabled:"Vypnuto",missing:"Bez odpovědi"};
 export function ProviderCandidates({release,onConfirmed,subject,request=0,artist="",pending=false,query="",provider=""}:{
   release:string;onConfirmed:()=>void;subject?:EntityKind;request?:number;query?:string;provider?:string;artist?:string;pending?:boolean
@@ -87,7 +87,7 @@ export function ProviderCandidates({release,onConfirmed,subject,request=0,artist
   </fieldset>;
   return <section><h4>Porovnání externích zdrojů</h4>
     <select value={kind} disabled={busy} onChange={e=>{setKind(e.target.value);setSources([]);}}>
-      <option value="release">Vydání</option><option value="album">Album</option><option value="artist">Interpret</option>
+      <option value="release">Údaje o nosiči</option><option value="album">Album</option><option value="artist">Interpret</option>
     </select>
     <button disabled={busy} onClick={()=>void search()}>{busy?"Vyhledávám…":"Vyhledat u poskytovatelů"}</button>
     <button disabled={busy} onClick={async()=>{setBusy(true);setError("");try{const result=await api<{sources:Omit<SourceResult,"candidates">[]}>("/discovery/verify-links/"+encodeURIComponent(release)+"/"+kind,"POST");setSources(result.sources.map(s=>({...s,candidates:[]})));if(!result.sources.length)setError("Žádné aktivní alternativní propojení.");}catch(e){setError(displayError(e));}finally{setBusy(false);}}}>Ověřit uložená ID</button>
@@ -218,8 +218,8 @@ export function Discovery({mode:area="both"}:{mode?:"settings"|"batch"|"both"}){
   }
   const mb=providers.some(p=>p.name==="MusicBrainz"&&p.enabled);
   return <section className="panel studio-panel">
-    {area!=="settings"&&<><h2>Identifikace vydání</h2>
-    <p>Core odešle zapnutým zdrojům názvy alb a interpretů u nepropojených vydání. Skladby porovná místně. Pozastavení dokončí rozpracované vydání.</p></>}
+    {area!=="settings"&&<><h2>Identifikace alb</h2>
+    <p>Core odešle zapnutým zdrojům názvy alb a interpretů u nepropojených alb. Skladby porovná místně. Pozastavení dokončí rozpracované vydání.</p></>}
     {area!=="batch"&&<section className="provider-settings">
       <h3>Nastavení poskytovatelů</h3>
       <p className="muted">Přístupové údaje zůstávají v konfiguraci Core. Test odešle pouze pevný kontrolní dotaz, ne údaje z knihovny.</p>
@@ -253,7 +253,7 @@ export function Discovery({mode:area="both"}:{mode?:"settings"|"batch"|"both"}){
           <button disabled={busy} onClick={()=>change(automatic?"start":"suggest")}>{automatic?"Spustit automatické propojení":"Vyhledat k potvrzení"}</button>
           <button disabled={busy||!mb} onClick={()=>change("recheck")}>Prověřit automatická propojení</button>
           <select aria-label="Rozsah obohacování" value={scope} onChange={e=>setScope(e.target.value)}>
-            <option value="all">Celá knihovna</option><option value="artist">Interpreti</option><option value="album">Alba</option><option value="release">Vydání</option>
+            <option value="all">Celá knihovna</option><option value="artist">Interpreti</option><option value="album">Alba</option><option value="release">Údaje o nosiči</option>
           </select>
           <select aria-label="Režim obohacování" value={mode} onChange={e=>setMode(e.target.value)}>
             <option value="incremental">Inkrementální</option><option value="missing">Pouze chybějící</option><option value="retry">Opakovat chyby a nenalezené</option><option value="expired">Obnovit po platnosti</option><option value="refresh">Úplná obnova externích údajů</option>

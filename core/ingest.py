@@ -42,7 +42,7 @@ def read_metadata(file,relative):
     # Do not use the incoming folder as the artist/album identity.
     effective={k:tags.get(k) or '' for k in FIELDS_EDIT}
     return dict(effective=effective,original=effective.copy(),
-                credits={k:tags.get('musicbrainz_'+k+'id','') for k in ('artist','albumartist','composer')},
+                credits={k:tags.get('musicbrainz_'+k+'id','') for k in ('artist','albumartist','composer','lyricist','conductor','producer','orchestra','soloist')},
                 technical=dict({k:value.get(k) for k in ('duration','sample_rate','bits','channels','codec','dr','album_dr','embedded')},compilation=tags.get('compilation')))
 
 def number(value):
@@ -101,7 +101,8 @@ class TrackChoice(BaseModel):
     confirm_id:bool=False
 
 class ProviderSelect(ProviderDetail):
-    fields:list[Literal["album","albumartist","date","label","catalognumber"]]=Field(default_factory=list,max_length=5)
+    fields:list[Literal["album","albumartist","date","label","catalognumber","genre"]]=Field(default_factory=list,max_length=6)
+    replace_manual:bool=False
     tracks:dict[str,TrackChoice]=Field(default_factory=dict,max_length=MAX_FILES)
     missing_only:bool=True
     confirm_id:bool=True
@@ -588,6 +589,8 @@ class Ingest:
                 return dict(state=result.state,retry=result.retry)
             raw=result.value
             record={k:ext.clean(raw.get(k)) for k in ('name','credit','year','label','country','catalog_number','release_type')}
+            genres=raw.get('genres') or raw.get('genre') or ''
+            record['genre']=ext.clean('; '.join(map(str,genres)) if isinstance(genres,list) else genres)
             positions=[]
             for r in (raw.get('positions') or [])[:500]:
                 if not isinstance(r,dict):continue
@@ -631,13 +634,13 @@ class Ingest:
             value=str(value or '').strip()
             if not value or len(value)>300 or any(ord(ch)<32 for ch in value):
                 return
-            if item.get('provenance',{}).get(k,{}).get('source')=='manual':return
+            if item.get('provenance',{}).get(k,{}).get('source')=='manual' and not body.replace_manual:return
             if body.missing_only and item.get('effective',{}).get(k) and item.get('provenance',{}).get(k,{}).get('source')!='inferred':return
             if k=='date' and year(item.get('effective',{}).get(k,''))==value:return
             item.setdefault('effective',{})[k]=value
             item.setdefault('provenance',{})[k]=dict(source=provider,external_id=external_id,at=self.clock())
         values=dict(album=detail.get('name') or hit['name'],albumartist=detail.get('credit') or hit['credit'],
-                    date=year(detail.get('year') or hit['year']),label=detail.get('label'),catalognumber=detail.get('catalog_number'))
+                    date=year(detail.get('year') or hit['year']),label=detail.get('label'),catalognumber=detail.get('catalog_number'),genre=detail.get('genre'))
         audio={f['path']:f for f in data['files'] if f['role']=='audio' and f['selected']}
         remote=detail.get('tracks',[])
         if set(body.tracks)-set(audio) or len({t.index for t in body.tracks.values()})!=len(body.tracks):
@@ -864,6 +867,7 @@ class Ingest:
         try:
             if not materials:
                 with self.store.connect() as c:
+                    c.execute('BEGIN')
                     decisions=artist_match.bindings(c,dict(data,draft_key=id))
             if not audio:raise ValueError('Vyberte zvukové soubory.')
             for profile in data.get('profiles',[]):
@@ -1081,7 +1085,7 @@ class Ingest:
         saved=self.store.one('SELECT * FROM import_plans WHERE draft_id=? AND revision=?',(id,body.revision))
         if not saved or saved['hash']!=body.hash:raise HTTPException(409,'Neaktuální náhled.')
         plan=json.loads(saved['payload'])
-        if row['state']!='draft' or signature(plan)!=body.hash:raise HTTPException(409,'Neaktuální náhled.')
+        if 'people' not in plan or row['state']!='draft' or signature(plan)!=body.hash:raise HTTPException(409,'Neaktuální náhled.')
         if plan['blockers'] or not plan['target']:raise HTTPException(409,'Náhled obsahuje blokátory.')
         self.revalidate(plan)
         job=uid();epoch=uid()
@@ -1669,10 +1673,14 @@ def router(ingest):
             WHERE (sort_text(r.title) LIKE sort_text(?) OR sort_text(r.artist) LIKE sort_text(?))
             AND EXISTS (SELECT 1 FROM catalog c WHERE c.release_id=r.id)
             ORDER BY sort_text(r.artist),sort_text(r.title),r.id LIMIT 31 OFFSET ?''',(pattern,pattern,max(0,offset)))
+        return dict(items=rows[:30],more=len(rows)>30,job=dr_catalog.status(ingest),online=ingest.online())
+    @api.get('/dr/status')
+    def dr_status():
         coverage=ingest.store.one('''SELECT count(*) total,count(*) FILTER (WHERE coalesce(t.dr,'')<>'' OR EXISTS
             (SELECT 1 FROM import_analysis a WHERE a.audio_identity=s.digest AND a.method='resoneth-dr-v2'
             AND json_extract(a.result,'$.value') IS NOT NULL)) measured FROM tracks t LEFT JOIN sources s ON s.track_id=t.id''')
-        return dict(coverage=coverage,items=rows[:30],more=len(rows)>30,job=dr_catalog.status(ingest),online=ingest.online())
+        return dict(coverage=coverage,job=dr_catalog.status(ingest),online=ingest.online())
+
     @api.get('/dr/{release}')
     def dr_results(release:str):return dr_catalog.results(ingest,release)
     @api.post('/dr/{release}/{action}')

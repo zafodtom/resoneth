@@ -10,6 +10,13 @@ type Info={stamp?:string;selected_fields?:{field:string;value:string}[];release_
   rows:{language:string;updated:number;source:string;data:Record<string,string>}[]};
 type Pair={id:string;disc:number;track:number;before:string;after:string;delta:number|null;similarity:number;edited:number|null;strong:boolean};
 type Preview={missing?:string[];unsupported?:string[];tracks?:Pair[];token?:string;eligible?:string[];edition?:boolean;provider:string;url?:string;state:string;retry?:number;data?:Record<string,string>};
+export const albumProviders=["Discogs","iTunes","TheAudioDB"];
+export function ProviderPicker({value,choose,disabled=false,includeMB=false}:{value:string;choose:(v:string)=>void;disabled?:boolean;includeMB?:boolean}){
+  return <select disabled={disabled} aria-label="Poskytovatel" value={value} onChange={e=>choose(e.target.value)}>
+    {!value&&<option value="">Vybrat zdroj</option>}
+    {[...albumProviders,...(includeMB?["MusicBrainz"]:[])].map(p=><option key={p}>{p}</option>)}
+  </select>;
+}
 type Props={query:string;provider:string;track:string;editionTrack?:string;release?:string;kind:Kind;name:string;request:number;onArticle:()=>void};
 
 function readable(text:string){
@@ -63,14 +70,14 @@ export function SourcePanel({query,provider,track,editionTrack,release,kind,name
             const detail=await api<Info>(editionUrl);
             if(!valid()||!detail.external_ids.length)return;
             setEditionInfo(detail);
-            await Promise.all(detail.external_ids.filter(x=>["Discogs","iTunes","TheAudioDB"].includes(x.provider)).map(async x=>{
+            await Promise.all(detail.external_ids.filter(x=>x.provider===provider&&albumProviders.includes(x.provider)).map(async x=>{
               const preview=await details(editionUrl+"/external",x.provider);
               if(valid())setEdition(old=>[...old.filter(r=>r.provider!==x.provider),...preview.map(r=>({...r,edition:true}))]);
             }));
           })());
         }
       }
-      for(const x of data.external_ids.filter(x=>["Discogs","iTunes","TheAudioDB"].includes(x.provider))){
+      for(const x of data.external_ids.filter(x=>x.provider===provider&&albumProviders.includes(x.provider))){
         jobs.push(details(url+"/external",x.provider).then(rows=>{if(valid())show(old=>[...old.filter(r=>r.provider!==x.provider),...rows]);}));
       }
       const outcomes=await Promise.allSettled(jobs);
@@ -94,12 +101,12 @@ export function SourcePanel({query,provider,track,editionTrack,release,kind,name
     return ()=>clearTimeout(timer);
   },[edition]);
   return <div className="sources">
-    <h3>{kind==="artist"?"Interpret":kind==="album"?"Album":"Konkrétní vydání"} · {name}</h3>
+    <h3>{kind==="artist"?"Interpret":kind==="album"?"Album":"Údaje alba"} · {name}</h3>
     {busy&&<p role="status">Načítám informace…</p>}
     {notice&&<p role="status">{notice}</p>}
     {linked.length>0&&<p>{linked.map(x=>x.provider+" · "+x.external_id).join("  /  ")}</p>}
     {[...results,...edition].map(r=><details key={r.provider+String(r.edition)} open={!!r.data}>
-      <summary>{r.edition?"Edice · ":""}{r.provider} · {r.data?"Dočasný náhled":r.state==="disabled"?"Vypnuto":r.state==="waiting"?"Čeká na limit":"Údaje nejsou dostupné"}</summary>
+      <summary>{r.edition?"Album · ":""}{r.provider} · {r.data?"Dočasný náhled":r.state==="disabled"?"Vypnuto":r.state==="waiting"?"Čeká na limit":"Údaje nejsou dostupné"}</summary>
       {r.data&&<Comparison key={r.token||r.provider} source={r} info={r.edition?editionInfo:info} name={name}
         url={r.edition?"/info/"+encodeURIComponent(editionTrack!)+"/release":url} updated={onArticle}/>}
       {r.url&&<a href={r.url} target="_blank" rel="noreferrer">{r.provider==="Discogs"?"Data provided by Discogs":"Zdroj"}</a>}
@@ -170,7 +177,7 @@ export function SourceDialog({close,kind,...props}:DialogProps){
   const [hits,list]=useState<Hit[]>([]);
   const [draft,setDraft]=useState<Draft>();
   const [picked,pick]=useState<string[]>([]);
-  const [automatic,results]=useState<Record<string,Hit[]|string>>({});
+
   const [busy,wait]=useState(false),[error,say]=useState("");
   const [language,lang]=useState("cs");
   const [attempt,retry]=useState(1);
@@ -207,17 +214,6 @@ export function SourceDialog({close,kind,...props}:DialogProps){
     api<Info>(endpoint).then(r=>{
       if(!live)return;
       setInfo(r);
-      for(const src of [...(kind!=="release"?["Wikidata"]:[]),...(r.musicbrainz?["MusicBrainz"]:[])]){
-        const id=r.external_ids.find(x=>x.provider===src)?.external_id;
-        const publish=(value:Hit[]|string)=>{if(live)results(prev=>({...prev,[src]:value}));};
-        publish("Hledám…");
-        if(id){
-          api<Draft>(endpoint+"/preview","POST",{provider:src,external_id:id}).then(d=>{
-            if(live){previews.current[src]=d;publish([{id,name:"Propojeno · porovnat"}]);}
-          }).catch(e=>publish(displayError(e)));
-        }else api<Hit[]>(endpoint+(src==="MusicBrainz"?"/search":"/wikidata-search")+"?q="+encodeURIComponent(query),"POST")
-          .then(rows=>publish(rows.length?rows:"Bez shody")).catch(e=>publish(displayError(e)));
-      }
     }).catch(e=>{if(live)say(displayError(e));});
     return ()=>{live=false;epoch.current++;dialog.close();};
   },[endpoint]);
@@ -253,19 +249,18 @@ export function SourceDialog({close,kind,...props}:DialogProps){
       {!draft&&info&&<>
         <div className="ws-bar">
           <input aria-label="Vyhledávací dotaz" maxLength={200} value={query} onChange={e=>{change(e.target.value);list([]);}}/>
-          {kind!=="release"&&<button disabled={!query.trim()} onClick={()=>load("Wikidata")}>Wikidata</button>}
-          {info.musicbrainz&&<button disabled={!query.trim()} onClick={()=>load("MusicBrainz")}>MusicBrainz</button>}
-          {kind!=="track"&&<button onClick={()=>{reset();searchOther(query===props.name?"":query.trim());select("other");retry(n=>n+1);}}>Další zdroje</button>}
+          {kind!=="release"&&<button disabled={!query.trim()} onClick={()=>{reset();void load("Wikidata");}}>Wikidata</button>}
+          {info.musicbrainz&&<button disabled={!query.trim()} onClick={()=>{reset();void load("MusicBrainz");}}>MusicBrainz</button>}
+          <ProviderPicker disabled={busy} value={albumProviders.includes(provider)?provider:""} choose={p=>{reset();searchOther(query===props.name?"":query.trim());select(p);retry(n=>n+1);}}/>
+          {albumProviders.includes(provider)&&<button disabled={busy} onClick={()=>{searchOther(query.trim());retry(n=>n+1);}}>Hledat znovu</button>}
           <select aria-label="Jazyk zápisu" value={language} onChange={e=>lang(e.target.value)}>
             {["cs","und","en","de","fr","es","it","pl","sk","ja"].map(l=><option key={l}>{l}</option>)}</select>
           <button onClick={()=>{reset();write();}}>Ruční zápis</button>
         </div>
-        {!provider&&Object.entries(automatic).map(([src,items])=><div key={src}><strong>{src}</strong> · {typeof items==="string"?items:items.map(h=>
-          <button key={h.id||h.mbid} onClick={()=>load(src,h.id||h.mbid)}>{h.name} · {h.description||h.detail||h.id}</button>)}</div>)}
         {!!hits.length&&<details open><summary>{provider} · {hits.length}</summary>{hits.map(h=>
           <button key={h.id||h.mbid} onClick={()=>load(provider,h.id||h.mbid)}>{h.name} · {h.description||h.detail} · {h.id||h.mbid}</button>)}</details>}
-        {kind==="track"&&info.release_id&&<SourcePanel key={attempt} {...props} name="Vydání skladby" release={info.release_id} request={attempt} kind="release" provider="" query=""/>}
-        {kind!=="track"&&<SourcePanel key={attempt} {...props} release={props.release||info.release_id} request={attempt} kind={kind} provider="" query={otherQuery}/>}
+        {albumProviders.includes(provider)&&kind==="track"&&info.release_id&&<SourcePanel key={attempt} {...props} name="Album skladby" release={info.release_id} request={attempt} kind="release" provider={provider} query={otherQuery}/>}
+        {albumProviders.includes(provider)&&kind!=="track"&&<SourcePanel key={attempt} {...props} release={props.release||info.release_id} request={attempt} kind={kind} provider={provider} query={otherQuery}/>}
       </>}
       {draft&&<>
         {draft.warnings?.map(w=><p key={w}>{w}</p>)}

@@ -33,19 +33,19 @@ export function DiscJoin({target,allow,done}:{target:string;allow:()=>boolean;do
   }
   const dest=rows.find(r=>r.id===target);
   return <details className="disc-join" onToggle={e=>{if(e.currentTarget.open&&!busy)void load();}}>
-    <summary>Připojit další CD k tomuto vydání</summary>
-    {dest&&<p>Cílové vydání · {label(dest)}</p>}
-    {dest&&rows.length===1&&<p>Žádné další vydání tohoto alba.</p>}
+    <summary>Připojit další CD k tomuto albu</summary>
+    {dest&&<p>Cílové album · {label(dest)}</p>}
+    {dest&&rows.length===1&&<p>Žádná další shoda.</p>}
     {dest&&rows.length>1&&<>
-      <label>Připojit celé vydání<select disabled={busy} value={source} onChange={e=>{reset();select(e.target.value);}}>
+      <label>Připojit celé album<select disabled={busy} value={source} onChange={e=>{reset();select(e.target.value);}}>
         <option value="">Vyberte jedno CD</option>
         {rows.filter(r=>r.id!==target).map(r=><option key={r.id} disabled={r.first_disc!==r.last_disc} value={r.id}>{label(r)}</option>)}
       </select></label>
       <label>Nové číslo disku<input type="number" disabled={busy} min={1} max={9999} value={disc||""} onChange={e=>{reset();number(Number(e.target.value));}}/></label>
       {preview&&<>
         <p>{label(preview.source)} → CD {preview.disc} · {preview.source.n+preview.target.n} skladeb celkem</p>
-        {preview.target.first_disc===0&&<p>Skladby bez čísla disku v cílovém vydání dostanou číslo 1.</p>}
-        <p>Zdrojové vydání se sloučí s cílovým. Skladby převezmou číslo disku a název cílového alba. Údaje bez konfliktu se přenesou. Core před zápisem zálohuje databázi. Hudební soubory se nezmění.</p>
+        {preview.target.first_disc===0&&<p>Skladby bez čísla disku v cílovém albu dostanou číslo 1.</p>}
+        <p>Zdrojové album se sloučí s cílovým. Skladby převezmou číslo disku a název cílového alba. Údaje bez konfliktu se přenesou. Core před zápisem zálohuje databázi. Hudební soubory se nezmění.</p>
         {preview.conflicts.map(f=><fieldset key={f.name}><legend>{f.name}</legend>
           {(["target","source"] as const).map(side=><label key={side}>
             <input type="radio" name={f.name} disabled={busy} checked={choices[f.name]===side} onChange={()=>choose({...choices,[f.name]:side})}/>
