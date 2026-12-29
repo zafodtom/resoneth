@@ -1,6 +1,6 @@
 # Current approved roadmap
 
-**Aktuální rozsah / Current scope** · [0.9.0-alpha.17 · GUI Quality & Performance Refinement](docs/ALPHA17.md) · dev candidate · [výsledky / results](docs/ALPHA17_RESULTS.md) · owner acceptance pending.
+**Aktuální rozsah / Current scope** · [0.9.0-alpha.18 · Library & Workflow Simplification](docs/ALPHA18.md) · E01–E07 approved, implementation pending. [Astra High → Sol High handoff](docs/ALPHA18_HANDOFF.md). Executable baseline alpha.17 e8c2b65b, deployed by owner, partial practical acceptance.
 
 
 **Historical alpha.11 baseline** · SQLite v6, identity a role, multidisk, encyklopedie, Studio, kontrola, historie, vyhledávání a Player. Po FIX-06/07/22/79 zbývají částečné FIX-14/18/20/42. Další krok je [praktická akceptace](docs/ACCEPTANCE_0.7-0.9.md) na kopii knihovny. / Development candidate, owner validation pending.
@@ -129,5 +129,9 @@ Second checkpoint: E01–E03 further implemented (quick/deep, DR, metadata infer
 ## Alpha.16 — Import Workflow Refactoring (dev)
 [Audit, progress and remaining gates](docs/ALPHA16_IMPORT_REFACTORING.md). Verify synthetic recovery and actual NAS performance before deployment. / Vývoj na dev, praktické ověření otevřené. Ověřit obnovu po přerušení a upozornění na podobné obaly. / Retest interrupted cleanup and artwork hints.
 
-## Alpha.17 — GUI Quality & Performance Refinement (approved; pending implementation)
-[Authoritative scope E01–E08](docs/ALPHA17.md): 72 requirements based on independent GUI audit, 20 findings and owner review. Measure baseline, optimize Core/API/import, fix state/navigation, improve catalogue/discs, source decisions and playlists, unify Czech UI and responsive Control, regressions and NAS handoff. Alpha.16 remains executable baseline. Owner deployed alpha.16 and reported one successful real album import. Full physical acceptance remains open. No deploy/main/tag/release by assistant. / Koncepce schválena, implementace nezahájena.
+## Alpha.17 — GUI Quality & Performance Refinement (historical implemented baseline)
+[Authoritative scope E01–E08](docs/ALPHA17.md): 72 requirements based on independent GUI audit, 20 findings and owner review. Measure baseline, optimize Core/API/import, fix state/navigation, improve catalogue/discs, source decisions and playlists, unify Czech UI and responsive Control, regressions and NAS handoff. Alpha.17 e8c2b65b is the executable baseline, Checks and Windows PASS, owner deployed and reported basic functionality, Dot retest partially accepted. [Evidence](docs/ACCEPTANCE_0.7-0.9.md#2026-12-29--alpha17-praktická-akceptace). No deploy/main/tag/release by assistant.
+
+
+## Alpha.18 — Library & Workflow Simplification (approved 2026-12-29)
+[Authoritative E01–E07](docs/ALPHA18.md) · 46 requirements, all approved, implementation pending. E01 physical album identity/multidisc and SQLite v8 migration; E02 resumable single-album wizard and disambiguation against the existing artist DB; E03 shared catalog UI/playlist/history and hierarchy; E04 Player and overview; E05 DR; E06 performance/consistency; E07 migration/regression/CI/Thor ZIP and owner acceptance. A GPT-6.3 Astra High: architecture/functional implementation and tested dev checkpoint, explicit stop. B GPT-6.2 Sol High after owner's manual switch in the same chat: remaining work and verified candidate. [Handoff](docs/ALPHA18_HANDOFF.md). No production deployment by assistant, no main merge or release.

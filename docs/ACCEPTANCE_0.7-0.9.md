@@ -419,9 +419,25 @@ Report 2026-12-27: 44 PASS, 2 FAIL, 9 PARTIAL, 4 BLOCKED, 7 N/A; version and phy
 ## Alpha.16 — current candidate and independent GUI audit (2026-12-28)
 Exact code base 9f2a96f8823359f156e0f0f7397018e1698f6c91: [Checks 52168909052](https://github.com/zafodtom/resoneth/actions/runs/52168909052) PASS, 288 Python + 11 frontend, build, browser smoke and isolated Compose recovery. Owner reported NAS deployment and one successful album import; deployment SHA not independently verified. Dot observed Core/Control alpha.16: 95/115 consolidated groups practically or partly checked (62 functional, 26 with reservations, 7 error, 20 unchecked), 20 findings, no P0 observed. No final import, destructive cleanup, real metadata save or physical audio check by Dot. See [sanitized audit inventory and RT-01–14](ALPHA17.md). This does not close remaining AC-01–20 or prior physical tests.
 
-## Alpha.17 — acceptance pending
+## Alpha.17 — initial acceptance plan (historical)
 [Approved E01–E08](ALPHA17.md) not implemented at documentation handoff. Baseline/benchmark, exact-head CI and targeted Dot retest pending. Owner performs NAS deployment and practical acceptance.
 
 ## 2026-12-28 · Alpha.17
 
 [Evidence RT a omezení / test evidence](ALPHA17_RESULTS.md) · [Dot](ALPHA17_DOT.md) · [Thor](ALPHA17_THOR.md). Fyzická akceptace otevřena / owner acceptance pending.
+
+
+## 2026-12-29 — Alpha.17 praktická akceptace
+Alpha.17 e8c2b65b: [Checks PASS](https://github.com/zafodtom/resoneth/actions/runs/52324909102), [Windows PASS](https://github.com/zafodtom/resoneth/actions/runs/52324909181). 297 Python / 13 frontend, build, browser, isolated Compose recovery. Vlastník potvrdil aktualizaci NAS a základní funkčnost. Nezávislý Dot retest 29.12.2026 ověřil Core/Control alpha.17, protocol 1, DB v7, dostupný Worker, základní online/offline pohledy, reálný SHA instalace neověřen. Read-only GUI včetně 7 viewportů, bez zápisu, řízeného výpadku/zátěže, skutečné publikace/mazání a fyzického poslechu. Nejde o kompletní akceptaci všech 72 požadavků.
+
+| Stav | Původní ID |
+|---|---|
+| Opraveno (11) | BUG-002, BUG-003, BUG-004, UX-002, UX-003, UI-001, UI-002, UX-004, UX-005, UX-007, IMP-001 |
+| Částečně (7) | BUG-001, PERF-001, UX-001, CONS-001, CONS-002, DATA-001, TEXT-001 |
+| Trvá beze změny (0) | — |
+| Neověřeno (2) | UX-006, MISS-001 |
+
+Nové R-01 (lokální overflow Player), R-02 (přechodný placeholder při pozastaveném Playeru), zbývá český formát a datové otázky disků. Odezva prakticky výrazně lepší, některé první/kolísavé časy katalogu a správy > cíle. Nereprodukovaný 504 bez řízené simulace není potvrzená příčina ani oprava pod zátěží. Vlastník přidal 11 praktických požadavků, schválil nové E01–E07 [alpha.18](ALPHA18.md) včetně revize importu/DB. Soukromá zpráva a screenshoty nekopírovány. Release alpha.17 nebyl schválen, plná fyzická akceptace otevřena. / Partial practical acceptance only, no release authorization.
+
+## Alpha.18 — approved scope, acceptance pending (2026-12-29)
+[46 requirements and acceptance matrix AT-01–14](ALPHA18.md), [two-block handoff](ALPHA18_HANDOFF.md). Base alpha.17 e8c2b65b, current documentation-only approval. A and B not started. At A gate record exact SHA, CI, v7→v8 migration and key fixture evidence, pending IDs before owner model switch. At B gate record all IDs and AT, benchmark and exact-head CI, pinned Thor ZIP and separate owner/Dot practical acceptance. No physical deployment, main merge, tag or release.

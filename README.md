@@ -1,6 +1,6 @@
 # Resoneth — Open High Fidelity
 
-**Aktuální rozsah / Current scope** · [0.9.0-alpha.17 · GUI Quality & Performance Refinement](docs/ALPHA17.md) · dev candidate · [výsledky / results](docs/ALPHA17_RESULTS.md) · owner acceptance pending.
+**Aktuální rozsah / Current scope** · [0.9.0-alpha.18 · Library & Workflow Simplification](docs/ALPHA18.md) · E01–E07 approved, implementation pending. [Astra High → Sol High handoff](docs/ALPHA18_HANDOFF.md). Executable baseline alpha.17 e8c2b65b, deployed by owner, partial practical acceptance.
 
 
 Personal-first, local-first high-fidelity music system. Architecture approved 2026-12-19; Audio Foundation manual baseline verified; installer re-run verified on reference player. No dependency on Volumio. Public source is a convenience, not a commitment to support third parties.
@@ -19,11 +19,15 @@ Previous version 0.5.0 · [Sokar Touch and optional Ambient](docs/SOKAR_TOUCH.md
 
 Stable baseline 0.6.0 · [Windows Player](docs/WINDOWS.md) — Windows x64. Functional acceptance completed; see [acceptance and deferred tests](docs/ACCEPTANCE_0.6.md).
 
-Vývoj / Development · [alpha.17 approved scope](docs/ALPHA17.md) · alpha.16 executable baseline, one owner-reported successful NAS album import; [Roadmap](ROADMAP.md)
+Vývoj / Development · [alpha.18 approved scope](docs/ALPHA18.md) · alpha.17 executable baseline, basic owner deployment confirmed, [partial practical acceptance](docs/ACCEPTANCE_0.7-0.9.md#2026-12-29--alpha17-praktická-akceptace). [Roadmap](ROADMAP.md)
 
 Před prvním otevřením v6 vytvořte úplnou zálohu dat Core a ověřte obnovu do nového adresáře. Po migraci proveďte úplnou indexaci. / Take and verify an independent snapshot before upgrading. Keep media read-only and rescan all tags once after migration.
 
 
 ### Import workflow
 
-The dev build prepares stable incoming folders, edits tracks and manages pending source decisions separately from active jobs. See [implementation status and limits](docs/ALPHA16_IMPORT_REFACTORING.md#14-audit-a-průběh--implementation-evidence). One owner-reported album import succeeded on NAS; full physical acceptance remains open. See [alpha.17 audit summary](docs/ALPHA17.md#2-výchozí-evidence--audit-evidence).
+The alpha.17 baseline prepares stable incoming folders, edits tracks and manages pending source decisions separately from active jobs. See [implementation status and limits](docs/ALPHA16_IMPORT_REFACTORING.md#14-audit-a-průběh--implementation-evidence). One owner-reported album import succeeded on NAS; full physical acceptance remains open. See [alpha.17 audit summary](docs/ALPHA17.md#2-výchozí-evidence--audit-evidence).
+
+
+### Approved next architecture (alpha.18)
+A physical album has a stable ID and root directory, including its discs. The separate Release entity and standalone Compilations view will be removed. A resumable modal import wizard and shared catalog GUI are planned. [Specification and migration boundaries](docs/ALPHA18.md). Alpha.18 is not yet implemented.

@@ -1,5 +1,7 @@
 # Resoneth 0.9.0-alpha.17 — GUI Quality & Performance Refinement
 
+Historický implementovaný baseline / historical implemented baseline. Alpha.17 e8c2b65b deployed by owner, partial practical acceptance on 2026-12-29. Approved next scope [ALPHA18](ALPHA18.md) supersedes conflicting decisions. [Acceptance](ACCEPTANCE_0.7-0.9.md#2026-12-29--alpha17-praktická-akceptace).
+
 **Stav / Status (2026-12-28):** schválená koncepce E01–E08 (72 požadavků), kandidát na dev / implementation candidate, owner acceptance pending.
 **Výchozí kód:** dev `9f2a96f8823359f156e0f0f7397018e1698f6c91`, Core/Control 0.9.0-alpha.16, protocol 1, SQLite v7. [Checks 52168909052](https://github.com/zafodtom/resoneth/actions/runs/52168909052) PASS: 288 Python tests, 11 frontend tests, frontend build, Studio/Import browser smoke, isolated Compose FLAC/restart recovery. Windows workflow was not run for this exact head.
 **Podklady:** nezávislý GUI audit Dot z 28.12.2026 (25 minut praktické práce, soukromá zpráva RESONETH_ALPHA16_GUI_AUDIT.md), následná uživatelská revize E01–E08. Relevantní reprodukce a kritéria jsou konsolidována níže; soukromý originál se do veřejného repozitáře nekopíruje.
