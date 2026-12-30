@@ -42,14 +42,16 @@ def compare(files,remote):
             # A position is a suggestion, not identity proof. Without position require
             # both title and duration. Contradictory durations never auto-suggest.
             if delta is not None and delta>10:continue
-            if pos or (sim>=.9 and close):
-                ranked.append((int(pos)*4+int(close)*2+int(sim>=.9)*2+int(bool(artist and artist==credit)),i))
+            identity=bool(f.get('recording_id') and f['recording_id']==r.get('external_id'))
+            if f.get('recording_id') and r.get('external_id') and not identity:continue
+            if identity or pos or (sim>=.9 and close):
+                ranked.append((int(identity)*16+int(pos)*4+int(close)*2+int(sim>=.9)*2+int(bool(artist and artist==credit)),i,identity or (sim>=.9 and (pos or close) and (delta is None or close) and not (artist and credit and artist!=credit))))
         ranked.sort(reverse=True)
         index=ranked[0][1] if ranked and (len(ranked)==1 or ranked[0][0]>ranked[1][0]) else None
-        suggestions.append(dict(path=f['path'],title=t.get('title',''),disc=p[0],track=p[1],seconds=duration,index=index))
+        suggestions.append(dict(path=f['path'],title=t.get('title',''),disc=p[0],track=p[1],seconds=duration,index=index,strong=bool(index is not None and ranked[0][2])))
     used=Counter(s['index'] for s in suggestions if s['index'] is not None)
     for s in suggestions:
-        if used[s['index']]>1:s['index']=None
+        if used[s['index']]>1:s.update(index=None,strong=False)
     return suggestions
 
 

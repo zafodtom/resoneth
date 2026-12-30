@@ -136,13 +136,13 @@ def scan(store, root, job_id, read=read_tags, full=False):
             for t in batch:
                 locked=[r[0] for r in c.execute('SELECT field FROM edits WHERE track_id=?',(t['id'],))]
                 if locked:
-                    row=c.execute('SELECT t.*,x.year,x.raw_tags FROM tracks t JOIN catalog x ON t.id=x.track_id WHERE t.id=?',(t['id'],)).fetchone()
+                    row=c.execute('SELECT t.*,x.year,x.edition,x.raw_tags FROM tracks t JOIN catalog x ON t.id=x.track_id WHERE t.id=?',(t['id'],)).fetchone()
                     extra=json.loads(row['raw_tags'] or '{}')
                     tags=t.get('raw_tags')
                     for k in locked:
                         if tags is not None:
                             tags.pop('musicbrainz_'+k.replace('_','')+'id',None)
-                        if k in CREDITS:
+                        if k in (*CREDITS,'label','catalognumber','originaldate','isrc'):
                             if tags is None:
                                 t['raw_tags']=tags={}
                             tags[k]=extra.get(k,'')

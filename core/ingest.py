@@ -101,6 +101,10 @@ class TrackChoice(BaseModel):
     confirm_id:bool=False
 
 class ProviderSelect(ProviderDetail):
+    # Fine-grained choices are validated against the server preview.
+    per_file:dict[str,list[str]]=Field(default_factory=dict,max_length=MAX_FILES)
+    manual:dict[str,dict[str,str]]=Field(default_factory=dict,max_length=MAX_FILES)
+    replace_link:bool=False
     fields:list[Literal["album","albumartist","date","label","catalognumber","genre"]]=Field(default_factory=list,max_length=6)
     replace_manual:bool=False
     tracks:dict[str,TrackChoice]=Field(default_factory=dict,max_length=MAX_FILES)
@@ -543,8 +547,17 @@ class Ingest:
             WHERE t.album_artist=? OR t.artist=?
             ORDER BY t.album=? DESC,t.album,t.disc,t.track LIMIT 200""",(artist,artist,album))
 
+    def comparison_row(self,id,revision):
+        if not isinstance(id,tuple):return self.check(id,revision)
+        from .album_editor import snapshot
+        with self.store.connect() as c:
+            c.execute('BEGIN')
+            row=snapshot(c,id[1])[0]
+        if row['revision']!=revision:raise HTTPException(409,'Album se změnilo.')
+        return row
+
     def provider_search(self,id,body):
-        row=self.check(id,body.revision)
+        row=self.comparison_row(id,body.revision)
         if row['state']!='draft' or self.manager is None:
             raise HTTPException(409,'Návrh není připraven.')
         audio=next((x for x in row['payload']['files'] if x['role']=='audio' and x['selected']),None)
@@ -566,10 +579,10 @@ class Ingest:
                         if str(UUID(key))!=key:continue
                     except ValueError:continue
                 elif not key.isascii() or not key.isdigit():continue
-                hits.append(dict(external_id=key,**{k:str(hit.get(k) or '')[:300] for k in ('name','year','credit','detail')}))
+                hits.append(dict(external_id=key,**{k:str(hit.get(k) or '')[:300] for k in ('name','year','credit','detail','country','label','catalog_number','count','format')}))
         if body.year:hits=[h for h in hits if not h['year'] or year(h['year'])==body.year]
         with self.lock:
-            self.check(id,body.revision)
+            self.comparison_row(id,body.revision)
             return self.remember_hits(id,body,hits,result)
 
     def remember_hits(self,id,body,hits,result):
@@ -582,7 +595,7 @@ class Ingest:
 
     def provider_detail(self,id,body):
         from . import ingest_external as ext
-        row=self.check(id,body.revision)
+        row=self.comparison_row(id,body.revision)
         preview=self.provider_previews.get(body.token)
         if not preview or preview[0]<=self.clock() or preview[1:3]!=(id,body.revision) or body.external_id not in preview[4]:
             raise HTTPException(409,'Obnovte externí náhled.')
@@ -616,7 +629,7 @@ class Ingest:
             record.update(count=number(raw.get('count')) or len(positions),url=ext.link(preview[3],body.external_id),
                           tracks=positions,local=ext.compare(row['payload']['files'],positions))
             with self.lock:
-                self.check(id,body.revision)
+                self.comparison_row(id,body.revision)
                 if self.provider_previews.get(body.token) is not preview:
                     raise HTTPException(409,'Obnovte externí náhled.')
                 hit['comparison']=record
@@ -652,8 +665,13 @@ class Ingest:
         if set(body.tracks)-set(audio) or len({t.index for t in body.tracks.values()})!=len(body.tracks):
             raise HTTPException(422,'Párování musí být jednoznačné.')
         if any(t.index>=len(remote) for t in body.tracks.values()):raise HTTPException(422,'Neznámá externí skladba.')
-        for item in audio.values():
-            for k in body.fields:apply(item,k,values[k])
+        if (set(body.manual)|set(body.per_file))-set(audio):raise HTTPException(422,'Neznámá skladba.')
+        if body.per_file and (not detail or provider not in ('MusicBrainz','Discogs','iTunes')):
+            raise HTTPException(422,'Zdroj povoluje pouze identitu.')
+        for path,item in audio.items():
+            for k in body.fields+body.per_file.get(path,[]):
+                if k not in values:raise HTTPException(422,'Neplatný výběr údajů.')
+                apply(item,k,values[k])
         for path,choice in body.tracks.items():
             item=audio[path];r=remote[choice.index]
             fields=dict(title=r['title'],artist=r['artist'],tracknumber=r['track'],discnumber=r['disc'],
@@ -661,8 +679,19 @@ class Ingest:
             for k in choice.fields:apply(item,k,fields[k],r['external_id'] or body.external_id)
             if choice.confirm_id and r['external_id'] and provider=='MusicBrainz':
                 item['recording_id']=r['external_id']
+        for path,patch in body.manual.items():
+            from .album_editor import clean
+            for field,value in patch.items():
+                if field not in FIELDS_EDIT:raise HTTPException(422,'Nepodporovaný údaj.')
+                item=audio[path]
+                value=str(clean(field,value))
+                if value!=item['effective'].get(field,''):
+                    item['effective'][field]=value
+                    item.setdefault('provenance',{})[field]=dict(source='manual',at=self.clock())
         if body.confirm_id:
             links={x['provider']:x for x in data.get('links',[])}
+            if provider in links and links[provider]['external_id']!=body.external_id and not body.replace_link:
+                raise HTTPException(409,'Potvrďte změnu propojení.')
             links[provider]=dict(provider=provider,external_id=body.external_id)
             data['links']=list(links.values())
         self.save(row,data,'draft',row['revision']+1)

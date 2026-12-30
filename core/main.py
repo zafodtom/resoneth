@@ -122,6 +122,8 @@ def create_app(db_path=None,music_root=None,web_root=None):
     ingest=Ingest(store,music,os.environ.get("RESONETH_IMPORT_REQUESTS"),os.environ.get("RESONETH_IMPORT_RESULTS"),manager=metadata_manager)
     app.state.ingest=ingest
     app.include_router(ingest_router(ingest))
+    from .album_editor import router as editor_router
+    app.include_router(editor_router(ingest))
     async def import_loop():
         last=0.0
         while True:
@@ -688,4 +690,3 @@ def create_app(db_path=None,music_root=None,web_root=None):
     # Outermost: resolve the trusted public scheme/authority before LAN checks and routing.
     app.add_middleware(TrustedProxyMiddleware, trusted_ips=proxy_ips)
     return app
-
