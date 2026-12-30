@@ -1,4 +1,5 @@
-import React,{useEffect,useRef,useState} from "react";
+import React,{useEffect,useId,useRef,useState} from "react";
+import {decimal,tracks} from "./format";
 import {api,clock} from "./api";
 import {Article} from "./Article";
 import {ProviderPicker} from "./SourcePanel";
@@ -15,13 +16,19 @@ const basic=["discnumber","tracknumber","title","artist"];
 const credits=["composer","lyricist","conductor","orchestra","soloist","producer","isrc"];
 const show=(k:string,v?:string)=>["date","originaldate"].includes(k)?(v||"").slice(0,4):v||"";
 const value=(s:Song,k:string)=>show(k,s.effective?.[k]);
+const origin=(source?:string)=>source==="manual"?"Ruční úprava":source==="catalog"?"Katalog":source==="tag"||source==="original"?"Původní tag":source||"";
+function useGenreOptions(){
+ const id=useId(),[genres,setGenres]=useState<{main:string;sub:string}[]>([]);
+ useEffect(()=>{let active=true;void api<typeof genres>("/studio/genres").then(x=>{if(active)setGenres(x)}).catch(()=>{});return()=>{active=false}},[]);
+ return {id,list:<datalist id={id}>{genres.map(g=><option key={g.main+"/"+g.sub} value={g.sub||g.main}>{g.main}</option>)}</datalist>};
+}
 const manual=(s:Song,k:string)=>s.provenance?.[k]?.source==="manual";
 const summary=(rows:Song[],k:string)=>{const a=new Set(rows.map(s=>value(s,k)));return a.size>1?"Různé hodnoty":value(rows[0],k)};
 const title=(s:Song)=>[value(s,"discnumber"),value(s,"tracknumber"),value(s,"title")||s.path.split("/").at(-1)].filter(Boolean).join(" · ");
 
 export function Modal({label,close,children}:{label:string;close:()=>void;children:React.ReactNode}){
  const ref=useRef<HTMLDialogElement>(null);
- useEffect(()=>{const d=ref.current!;d.showModal();return()=>d.close()},[]);
+ useEffect(()=>{const d=ref.current!,previous=document.activeElement as HTMLElement|null;d.showModal();return()=>{d.close();if(previous?.isConnected)previous.focus({preventScroll:true});}},[]);
  return <dialog className="metadata-dialog" ref={ref} aria-label={label} onCancel={e=>{e.preventDefault();close()}}><h2>{label}</h2>{children}</dialog>;
 }
 
@@ -161,6 +168,7 @@ export function Compare({path,revision,rows,links,apply,close,changes}:ComparePr
 
 type GridProps={loadTags?:(ids:string[])=>Promise<Changes>;rows:Song[];change:(patch:Changes)=>void;disabled?:boolean;extras?:(s:Song)=>React.ReactNode};
 export function TrackGrid({rows,change,disabled,extras,loadTags}:GridProps){
+ const genre=useGenreOptions();
  const [marked,mark]=useState<string[]>([]),[key,field]=useState("artist"),[text,edit]=useState("");
  const [focus,open]=useState(""),[work,draft]=useState<Changes>({});
  const index=rows.findIndex(s=>s.path===focus),song=rows[index];
@@ -195,13 +203,13 @@ export function TrackGrid({rows,change,disabled,extras,loadTags}:GridProps){
   change(patch);mark([]);edit("")
  }
  function close(){open("");draft({})}
- return <div className="metadata">
+ return <div className="metadata">{genre.list}
  <fieldset disabled={disabled||reading}>
  <div className="s-tools"><button onClick={()=>mark(targets.length===rows.length?[]:rows.map(s=>s.path))}>{targets.length===rows.length?"Zrušit označení":"Označit všechny pro úpravy"}</button>
  {!!targets.length&&<><span>Vybráno {targets.length}</span>
  <select aria-label="Hromadná úprava" value={key} onChange={e=>{field(e.target.value);edit("")}}>
  {["artist","genre","date","discnumber","tracknumber",...credits].map(k=><option key={k} value={k}>{k==="tracknumber"?"Přečíslovat po discích od":names[k]}</option>)}</select>
- <input aria-label="Nová hodnota" value={text} onChange={e=>edit(e.target.value)}/>
+ <input aria-label="Nová hodnota" list={key==="genre"?genre.id:undefined} maxLength={key==="date"?4:300} inputMode={key==="date"||key.endsWith("number")?"numeric":"text"} value={text} onChange={e=>{if(key==="date"&&/\D/.test(e.target.value))return;edit(e.target.value)}}/>
  <button disabled={!text.trim()||key==="tracknumber"&&(!/^\d+$/.test(text)||Number(text)<1||Number(text)+targets.length>10000)} onClick={bulk}>Použít</button>
  <button onClick={()=>void originals(targets,key)}>Obnovit pole z tagů</button></>}
  </div>
@@ -212,9 +220,9 @@ export function TrackGrid({rows,change,disabled,extras,loadTags}:GridProps){
  </fieldset>
  {message&&!song&&<p role="status">{message}</p>}
  {song&&<Modal label="Detail skladby" close={close}><p>{value(song,"albumartist")} › {value(song,"album")} › {title(song)}</p>
- <div className="metadata-fields">{[...basic,"genre","date",...credits,...(song.original?["tracktotal","disctotal"]:[])].map(k=><label key={k}>{names[k]} <small>{song.provenance?.[k]?.source}</small>
- <input aria-label={names[k]} value={work[focus]?.[k]??value(song,k)} onChange={e=>draft({...work,[focus]:{...work[focus],[k]:e.target.value}})}/></label>)}</div>
- <p>{[song.technical?.path||song.path,song.technical?.codec,song.technical?.bits&&song.technical.bits+" bit",song.technical?.sample_rate&&Number(song.technical.sample_rate)/1000+" kHz",clock(Number(song.technical?.duration)||0),"DR "+(song.technical?.dr||"—")].filter(Boolean).join(" · ")}</p>
+ <div className="metadata-fields">{[...basic,"genre","date",...credits,...(song.original?["tracktotal","disctotal"]:[])].map(k=><label key={k}>{names[k]} <small>{origin(song.provenance?.[k]?.source)}</small>
+ <input aria-label={names[k]} list={k==="genre"?genre.id:undefined} maxLength={k==="date"?4:300} inputMode={k==="date"?"numeric":"text"} value={work[focus]?.[k]??value(song,k)} onChange={e=>{if(k==="date"&&/\D/.test(e.target.value))return;draft({...work,[focus]:{...work[focus],[k]:e.target.value}})}}/></label>)}</div>
+ <p>{[song.technical?.path||song.path,song.technical?.codec,song.technical?.bits&&song.technical.bits+" bit",song.technical?.sample_rate&&decimal(Number(song.technical.sample_rate)/1000,3)+" kHz",clock(Number(song.technical?.duration)||0),"DR "+(song.technical?.dr||"—")].filter(Boolean).join(" · ")}</p>
  {message&&<p role="status">{message}</p>}
  {loadTags&&!tags[song.path]&&<button disabled={reading} onClick={()=>void originals([song])}>Načíst původní tagy</button>}
  {(tags[song.path]||song.original)&&<details><summary>Původní tagy</summary>{Object.entries(tags[song.path]||song.original||{}).map(([k,v])=><p key={k}>{names[k]||k} · {show(k,v)||"—"}</p>)}</details>}
@@ -232,6 +240,7 @@ function SongNotes({id}:{id:string}){
 
 type Album={revision:number;payload:{files:Song[];kind:string;links:Binding[]}};
 export function AlbumEditor({album,close,saved,compare=false}:{album:string;close:()=>void;saved:(a:Values)=>void;compare?:boolean}){
+ const genre=useGenreOptions();
  const path="/studio/editor/"+encodeURIComponent(album);
  const [base,load]=useState<Album>(),[changes,set]=useState<Changes>({}),[error,say]=useState("");
  const [links,bind]=useState<Binding[]>([]),[busy,wait]=useState(false),[comparing,open]=useState(compare);
@@ -268,12 +277,12 @@ export function AlbumEditor({album,close,saved,compare=false}:{album:string;clos
  <label>Typ alba <select value={kind} onChange={e=>type(e.target.value)}>{["album","compilation","various","soundtrack"].map((k,i)=><option key={k} value={k}>{["Album","Kompilace","Various Artists","Soundtrack / OST"][i]}</option>)}</select></label></div>
  <div className="metadata-fields">{[...common,"originaldate","edition"].map(k=>{
   const v=summary(rows,k);
-  return <label key={k}>{names[k]}<input maxLength={k.endsWith("date")?4:300} placeholder={v==="Různé hodnoty"?v:""} value={v==="Různé hodnoty"?"":v} onFocus={()=>edit(k)} onBlur={()=>edit("")} onChange={e=>change(Object.fromEntries(rows.map(s=>[s.path,{[k]:e.target.value}])))} /></label>
+  return <label key={k}>{names[k]}<input list={k==="genre"?genre.id:undefined} inputMode={k.endsWith("date")?"numeric":"text"} maxLength={k.endsWith("date")?4:300} placeholder={v==="Různé hodnoty"?v:""} value={v==="Různé hodnoty"?"":v} onFocus={()=>edit(k)} onBlur={()=>edit("")} onChange={e=>{if(k.endsWith("date")&&/\D/.test(e.target.value))return;change(Object.fromEntries(rows.map(s=>[s.path,{[k]:e.target.value}])));}} /></label>
  })}</div>
- {editing&&<small>Společná změna pro celé album · {rows.length} skladeb</small>}
- <TrackGrid rows={rows} change={change} loadTags={ids=>api<Changes>(path+"/originals","POST",{ids,revision:base.revision})} extras={song=><details key={song.path}><summary>Text a encyklopedie skladby</summary>
+ {editing&&<small>Společná změna pro celé album · {tracks(rows.length)}</small>}
+ {genre.list}<TrackGrid rows={rows} change={change} loadTags={ids=>api<Changes>(path+"/originals","POST",{ids,revision:base.revision})} extras={song=><details key={song.path}><summary>Text a encyklopedie skladby</summary>
  <SongNotes id={song.path}/></details>}/>
- {dirty&&<details><summary>Neuložené změny · {Object.keys(changes).length} skladeb · {links.length} propojení</summary>
+ {dirty&&<details><summary>Neuložené změny · {tracks(Object.keys(changes).length)} · {links.length} propojení</summary>
  {rows.map((s,i)=>Object.entries(changes[s.path]||{}).map(([k,v])=><p key={s.path+k}>{title(s)} · {names[k]} · {value(original[i],k)||"—"} → {v||"—"}</p>))}
  {links.map(l=><p key={l.provider}>{l.provider} · {l.external_id} <button onClick={()=>bind(links.filter(x=>x!==l))}>Zrušit návrh propojení</button></p>)}</details>}
  {comparing&&<Compare changes={changes} path={path} revision={base.revision} rows={rows} links={[...links,...base.payload.links]} close={()=>open(false)} apply={async(patch,link)=>{

@@ -28,14 +28,16 @@ with tempfile.TemporaryDirectory() as tmp:
         page.goto(base+'/library?section=tracks')
         page.locator('.s-table tbody tr').first.wait_for()
         for kind,selector in [('tracks','.s-table tbody tr'),('albums','.s-tiles article'),('artists','.s-tiles article')]:
-            times=[]
+            times=[];ttfb=[]
             for _ in range(4):
                 a=time.perf_counter()
                 page.goto(base+'/library?section='+kind)
                 page.locator(selector).first.wait_for()
                 times.append((time.perf_counter()-a)*1000)
-            print(kind,'navigate+first rendered row/card ms',[round(v,1) for v in times],'p50 warm',round(statistics.median(times[1:]),1),flush=True)
-        for width,height in ((360,844),(390,844),(768,1024),(1024,768),(1280,720),(1366,768),(1600,900),(1920,1080)):
+                timing=page.evaluate('''() => performance.getEntriesByType("resource").find(r=>r.name.includes("/studio/catalog?") && r.name.includes("view="+new URLSearchParams(location.search).get("section")))?.toJSON()''')
+                if timing:ttfb.append(round(timing["responseStart"]-timing["requestStart"],1))
+            print(kind,'navigate+first rendered row/card ms',[round(v,1) for v in times],'p50 warm',round(statistics.median(times[1:]),1),'catalog HTTP TTFB ms',ttfb,flush=True)
+        for width,height in ((360,844),(390,844),(768,1024),(1024,768),(1280,720),(1366,768),(1440,900),(1600,900),(1920,1080)):
             page.set_viewport_size(dict(width=width,height=height))
             for route in ('/overview','/library?section=albums','/'):
                 page.goto(base+route)

@@ -785,8 +785,19 @@ def main(root):
             original=page.viewport_size
             for width in (360,390):
                 page.set_viewport_size(dict(width=width,height=844))
-                assert page.locator(".transport").evaluate("el=>el.scrollWidth<=el.clientWidth+1"),width
+                for selector in (".transport",".timeline",".playback"):
+                    assert page.locator(selector).evaluate("el=>el.scrollWidth<=el.clientWidth+1"),(selector,width)
+                assert page.locator(".timeline input").evaluate("el=>el.getBoundingClientRect().right<=el.parentElement.getBoundingClientRect().right+1"),width
             page.set_viewport_size(original)
+            # Errors and explicit offline responses cannot enable transport.
+            route_pattern="**/players/save-fixture/now-playing"
+            page.route(route_pattern,lambda r:r.fulfill(status=504,json={"detail":"synthetic timeout"}))
+            expect(page.locator(".statusline")).to_contain_text("Stav se nepodařilo obnovit")
+            page.unroute(route_pattern)
+            page.route(route_pattern,lambda r:r.fulfill(json={**paused,"online":False,"track":None,"state":"stop"}))
+            expect(page.locator(".now h1")).to_have_text("Přehrávač offline")
+            page.unroute(route_pattern)
+            expect(page.locator(".statusline")).to_contain_text("Pozastaveno")
             # Player->Studio must follow the actual artist identity, not the
             # shared displayed text. The fixture never contacts a real player.
             with app.state.store.connect() as c:

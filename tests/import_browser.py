@@ -17,6 +17,9 @@ def check(root):
     from PIL import Image
     for name,color in [('front',68),('copy',68),('variant',69),('back',170)]:
         Image.new('RGB',(100,100),(color,color,color)).save(incoming/(name+'.jpg'))
+    # More than a screenful of attachments, with variable source aspect ratios.
+    for i in range(20):
+        (incoming/f'booklet-{i:02}.pdf').write_bytes(b'%PDF-1.4 synthetic booklet')
     app=create_app(root/'core.sqlite',music,Path.cwd()/'control/dist')
     engine=app.state.ingest
     engine.discover()
@@ -72,13 +75,24 @@ def check(root):
             assert table.get_by_role('checkbox',name='Importovat').count()==0
             table.get_by_role('button',name='Detail').click()
             detail=page.get_by_role('dialog',name='Detail skladby')
+            page.set_viewport_size(dict(width=390,height=844))
+            assert detail.evaluate('e=>e.scrollWidth<=e.clientWidth+1')
             detail.get_by_label('Název',exact=True).fill('Cancelled name')
             detail.get_by_role('button',name='Zrušit',exact=True).click()
             assert table.get_by_role('textbox',name='Název').input_value()=='Tone'
+            assert table.get_by_role('button',name='Detail').evaluate('e=>document.activeElement===e')
             step.click()
             page.get_by_text('Obaly a doprovodné materiály',exact=True).wait_for()
             assert page.locator('summary').filter(has_text='Možná duplicita').count()==1
             assert page.locator('summary').filter(has_text='2×').count()==1
+            cards=page.locator('.import-artwork article')
+            assert cards.count()>=24
+            for width in (360,390,768,1440):
+                page.set_viewport_size(dict(width=width,height=844))
+                sizes=cards.locator('.import-thumb').evaluate_all('els=>els.map(e=>[e.clientWidth,e.clientHeight])')
+                assert all(abs(w-h)<=2 and abs(w-sizes[0][0])<=2 for w,h in sizes), (width,sizes)
+                assert dialog.evaluate('e=>e.scrollWidth<=e.clientWidth+1'),width
+            page.set_viewport_size(dict(width=1200,height=800))
             dialog.get_by_role('button',name='Zavřít',exact=True).click()
             page.get_by_role('button',name='Chybové úlohy').click()
             page.get_by_role('heading',name='Chybové úlohy').wait_for()

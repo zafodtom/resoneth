@@ -261,19 +261,19 @@ progress{accent-color:var(--gold)}
   .s-content :is(.s-tools,.s-head,.s-alpha){flex-wrap:wrap;max-width:100%}
   .s-content :is(button,input,select,textarea){min-width:0;max-width:100%}
   .s-content .s-stream{min-height:45dvh;overflow:auto}
-  .s-content .s-table table{min-width:0;width:100%;table-layout:fixed}
-  .s-content .s-table :is(td,th){padding:4px;white-space:normal;overflow-wrap:anywhere}
-  .s-content .s-table col{width:auto!important}
-  .s-content .s-table :is(td,th):last-child,.s-content .s-table col:last-child{width:75px!important}
-  .s-content .s-table :is(td,th):first-child,.s-content .s-table col:first-child{width:32px!important}
-  .s-content .s-table:has(.s-track-number) :is(td,th,col):nth-last-child(2),
-  .s-content .s-table:has(.s-track-number) :is(td,th,col):nth-last-child(3){display:none}
+  .s-content .s-table:not(.catalog-table) table{min-width:0;width:100%;table-layout:fixed}
+  .s-content .s-table:not(.catalog-table) :is(td,th){padding:4px;white-space:normal;overflow-wrap:anywhere}
+  .s-content .s-table:not(.catalog-table) col{width:auto!important}
+  .s-content .s-table:not(.catalog-table) :is(td,th):last-child,.s-content .s-table:not(.catalog-table) col:last-child{width:75px!important}
+  .s-content .s-table:not(.catalog-table) :is(td,th):first-child,.s-content .s-table:not(.catalog-table) col:first-child{width:32px!important}
+  .s-content .s-table:not(.catalog-table):has(.s-track-number) :is(td,th,col):nth-last-child(2),
+  .s-content .s-table:not(.catalog-table):has(.s-track-number) :is(td,th,col):nth-last-child(3){display:none}
 }
 @media(max-width:600px){
-  .s-content .s-table:has(.s-track-number) :is(td,th,col):nth-last-child(4),
-  .s-content .s-table:has(.s-track-number) :is(td,th,col):nth-last-child(5),
-  .s-content .s-table:not(:has(.s-track-number)) :is(td,th,col):nth-last-child(2){display:none}
-  .s-content .s-table:not(.s-history-table):has(.s-track-number) :is(td,th,col):nth-child(2){width:27px!important}
+  .s-content .s-table:not(.catalog-table):has(.s-track-number) :is(td,th,col):nth-last-child(4),
+  .s-content .s-table:not(.catalog-table):has(.s-track-number) :is(td,th,col):nth-last-child(5),
+  .s-content .s-table:not(.catalog-table):not(:has(.s-track-number)) :is(td,th,col):nth-last-child(2){display:none}
+  .s-content .s-table:not(.catalog-table):not(.s-history-table):has(.s-track-number) :is(td,th,col):nth-child(2){width:27px!important}
 }
 .s-stream .s-table .day-row td:last-child{width:auto;text-align:left;position:static;color:var(--gold);background:var(--panel)}
 .area-library .s-stream .s-table tr:not(.day-row) td:has(.s-title)+td+td,.s-shell .s-tiles article button small{white-space:normal;overflow-wrap:anywhere}
@@ -309,3 +309,32 @@ progress{accent-color:var(--gold)}
 .playlist-rows .data-grid .s-title:hover{text-decoration:underline}
 .playlist-rows .data-grid td{overflow-wrap:anywhere}
 .s-content td.catalog-dr{white-space:nowrap;overflow-wrap:normal}
+
+/* Alpha.19: a single contained horizontal scroll surface, and identical catalog/playlist geometry. */
+.s-content .s-stream .catalog-table table,.playlist-rows .data-grid{min-width:780px;table-layout:fixed;width:100%}
+.s-content .s-stream .catalog-table :is(td,th),.playlist-rows .data-grid :is(td,th){padding:4px 8px;max-width:none;box-sizing:border-box}
+.s-content .s-stream .catalog-table th,.playlist-rows .data-grid th{white-space:nowrap;overflow-wrap:normal}
+.s-content .s-stream .catalog-table th button,.playlist-rows .data-grid th button{white-space:nowrap;overflow-wrap:normal;font-size:13px}
+.s-content .s-stream .catalog-table td,.playlist-rows .data-grid td{white-space:normal;overflow-wrap:break-word;word-break:normal;height:38px}
+.s-content .s-stream .catalog-table td:last-child,.playlist-rows .data-grid td:last-child{padding:3px;white-space:nowrap;overflow:visible}
+.s-content .s-stream .catalog-table .s-title,.playlist-rows .data-grid .s-title{height:auto;min-height:0;white-space:normal;overflow-wrap:break-word;line-height:1.25;text-align:left;background:none;border:0;padding:2px 0}
+:is(.catalog-table,.playlist-rows) .catalog-actions{gap:4px}
+:is(.catalog-table,.playlist-rows) .catalog-actions button{margin:0;width:32px;height:32px;min-width:32px;flex:none}
+.catalog-controls{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.catalog-controls :is(input,select,button){min-height:34px;height:34px;box-sizing:border-box;padding:4px 6px;font-size:13px}
+.catalog-controls>select{flex:1 1 92px;width:0;min-width:76px}
+.catalog-controls>select.catalog-technical{flex:0 1 65px;min-width:58px}
+.catalog-controls>input[type=search]:not([inputmode]){flex:2 1 130px;min-width:125px}
+.catalog-controls>input[inputmode=numeric]{flex:0 1 82px;min-width:78px}
+.catalog-order{flex:0 1 auto;min-width:0;margin-inline-start:0}
+.catalog-order select{max-width:132px}
+.catalog-reset{flex:none}
+
+@media(max-width:1023px){
+ .s-content .s-stream .catalog-table :is(td,th):last-child{position:static}
+}
+@media(max-width:600px){
+ .catalog-controls>input[type=search]:not([inputmode]){flex:1 0 100%;width:100%;max-width:100%}
+ .catalog-controls>select{min-width:84px;max-width:none!important}
+ .catalog-order{margin-inline-start:auto}
+}

@@ -64,6 +64,7 @@ def snapshot(c,album):
             value=tags.get(k) if k in EXTRA else t[k]
             values[field]=str(value or '')[:4] if field in ('date','originaldate') else str(value or '')
             if k in edits.get(t['id'],{}):provenance[field]=dict(source='manual')
+            elif values[field]:provenance[field]=dict(source='catalog')
         files.append(dict(path=t['id'],recording_id=recordings.get(t['id']),role='audio',selected=True,effective=values,provenance=provenance,
             technical={k:t.get(k) for k in ('duration','dr','codec','bits','sample_rate','size','channels','path')}))
     stamp=json.dumps([dict(meta),[dict(r) for r in rows],edits,links,recordings],sort_keys=True)

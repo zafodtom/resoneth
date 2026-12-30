@@ -2,7 +2,7 @@ import {AlbumEditor,type Song} from "./MetadataEditor";
 import {DynamicRange} from "./DynamicRange";
 import {CatalogSort} from "./CatalogSort";
 import {readView,saveView,updateRoute,pushView} from "./context";
-import {tracks as trackCount,decimal,albumTime,disks} from "./format";
+import {tracks as trackCount,albums as albumCount,artists as artistCount,decimal,albumTime,disks} from "./format";
 import {confirmGenres} from "./confirm";
 import {confirmAction} from "./confirm";
 import type {Context} from "./Studio";
@@ -77,7 +77,7 @@ function TrackForm({row,done,dirty,highlight}:{highlight?:string;row:Detail;done
     <div className="ws-bar"><button className="ws-primary" disabled={busy||!Object.keys(changes).length}>Uložit změny</button>
       <button type="button" disabled={busy} onClick={()=>{change({});dirty(false);say("");}}>Vrátit úpravy</button></div>
     <h3>Technické údaje</h3>
-    <dl>{Object.entries({"Formát":row.codec,"Délka":clock(row.duration),"Rozlišení":row.bits&&row.bits+" bit","Vzorkování":row.sample_rate&&row.sample_rate/1000+" kHz",
+    <dl>{Object.entries({"Formát":row.codec,"Délka":clock(row.duration),"Rozlišení":row.bits&&row.bits+" bit","Vzorkování":row.sample_rate&&decimal(row.sample_rate/1000,3)+" kHz",
       "Kanály":row.channels,"DR":row.dr,"Původ DR":row.dr_source==="tag"?"Tag":row.dr_source?"Měření Resoneth":"—","Velikost":row.size&&decimal(row.size/1048576)+" MiB"}).map(([k,v])=><div key={k} className={highlight==="duration"&&k==="Délka"?"finding":""}><dt>{k}</dt><dd>{v||"—"}</dd></div>)}</dl>
     <small>Zdroj obalu · {row.cover_source||"nezjištěn"}</small>
     {row.issues&&<p>{row.issues}</p>}
@@ -496,6 +496,6 @@ export function Workspace({rowActions,bulkActions,entry,overview,index,revision,
           reload={articleVersion} onDirty={v=>articleDirty.current=v} onSaved={()=>{articleDirty.current=false;say("Uloženo v Core");refreshArticle(n=>n+1);}}/>
       </>}
     </div>
-    <div className="ws-bar ws-status"><strong role="status">{notice||index}</strong>{overview&&<span>{count(overview.tracks)} skladeb · {count(overview.albums)} alb · {count(overview.artists)} interpretů</span>}</div>
+    <div className="ws-bar ws-status"><strong role="status">{notice||index}</strong>{overview&&<span>{trackCount(overview.tracks)} · {albumCount(overview.albums)} · {artistCount(overview.artists)}</span>}</div>
   </section>;
 }

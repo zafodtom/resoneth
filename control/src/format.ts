@@ -3,6 +3,8 @@ export function quantity(n:number|undefined,forms:[string,string,string]){
   return n==null?"—":decimal(n)+" "+forms[n===1?0:n>=2&&n<=4?1:2];
 }
 export const tracks=(n?:number)=>quantity(n,["skladba","skladby","skladeb"]);
+export const albums=(n?:number)=>quantity(n,["album","alba","alb"]);
+export const artists=(n?:number)=>quantity(n,["interpret","interpreti","interpretů"]);
 export const filesCount=(n?:number)=>quantity(n,["soubor","soubory","souborů"]);
 export const disks=(n?:number)=>n?quantity(n,["disk","disky","disků"]):"Disk neurčen";
 export function albumTime(n?:number|null){

@@ -42,3 +42,20 @@ dialog.import-wizard{width:min(90vw,1420px)}
 .import-wizard .import-table td{padding:.35rem}
 .import-artwork img{height:160px;object-fit:contain}
 .import-wizard .album-brief summary{overflow-wrap:anywhere}
+
+/* Stable artwork cards: one square preview area, independent of file dimensions. */
+.import-workspace .import-artwork{grid-template-columns:repeat(auto-fill,minmax(min(100%,184px),1fr));gap:10px;align-items:stretch}
+.import-artwork article{padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);gap:7px;min-width:0}
+.import-thumb{display:grid;place-items:center;aspect-ratio:1;min-width:0;background:#111419;border-radius:5px;overflow:hidden;color:var(--muted)}
+.import-thumb img{width:100%;height:100%;max-height:none;object-fit:contain}
+.import-thumb img[hidden]{display:none}
+.import-artwork article strong{overflow-wrap:anywhere;line-height:1.3}
+.import-artwork label.import-choice{display:flex;align-items:center;gap:6px;line-height:1.3}
+.import-artwork :is(select,input:not([type=checkbox]):not([type=radio]),button){width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+dialog.import-wizard{box-sizing:border-box;max-width:96vw;max-height:92dvh;overscroll-behavior:contain}
+.import-wizard .import-table{max-height:50dvh}
+@media(max-width:600px){
+ dialog.import-wizard{width:96vw;padding:8px}
+ .import-wizard>header{top:-8px}.import-wizard>footer{bottom:-8px}
+ .import-workspace .import-artwork{grid-template-columns:repeat(auto-fill,minmax(min(100%,140px),1fr));gap:6px}
+}

@@ -188,3 +188,8 @@
 .ws .album-branch .ws-bar{display:grid;grid-template-columns:26px minmax(0,1fr);gap:2px}
 .ws .album-branch section{padding-left:12px}
 .ws .album-branch section>button{display:block;width:100%;overflow-wrap:anywhere}
+
+.ws .ws-hero .dr-album button .icon{width:17px;height:17px;flex:none}
+.ws .ws-hero h1{overflow-wrap:break-word;word-break:normal}
+.ws .ws-hero>div{flex:1;min-width:0}
+.ws .ws-hero>.ws-art{flex:0 0 auto}

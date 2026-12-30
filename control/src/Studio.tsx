@@ -1,8 +1,8 @@
-import {TechnicalFilters} from "./TechnicalFilters";
+import {TechnicalFilters,FormatFilter} from "./TechnicalFilters";
 import {TipCard} from "./Tips";
 import {CatalogSort,SortControls,TrackHead,TrackCols,trackFields} from "./CatalogSort";
 import {readView,saveView,pushView,updateRoute} from "./context";
-import {tracks,disks,decimal,reason,albumTime} from "./format";
+import {tracks,albums,disks,decimal,reason,albumTime} from "./format";
 import {SourceDialog} from "./SourcePanel";
 import {DynamicRange} from "./DynamicRange";
 import {ImportWorkspace} from "./Import";
@@ -160,7 +160,7 @@ export default function Studio(props:Props){
     const timer=setTimeout(()=>filter("q",query),260);
     return ()=>clearTimeout(timer);
   },[query,loc]);
-  const {value:info,error:infoError,accept:acceptInfo}=usePolling(useCallback(()=>api<Overview>("/studio/overview"),[]),["workspace","tools","jobs","home","history","dr","albums","tracks","artists"].includes(section)?30000:0,lastOverview,refresh);
+  const {value:info,error:infoError,accept:acceptInfo}=usePolling(useCallback(()=>api<Overview>("/studio/overview"),[]),["workspace","tools","jobs","home","history","dr","albums","tracks","artists","playlists"].includes(section)?30000:0,lastOverview,refresh);
   useEffect(()=>{if(info)lastOverview=info;},[info]);
   const {value:jobs,error:jobError}=usePolling(useCallback(()=>api<(Job&{started:number})[]>("/studio/jobs"),[]),section==="jobs"?2000:["workspace","tools"].includes(section)?15000:0,[],refresh);
   const recent=jobs[0];
@@ -264,7 +264,7 @@ export default function Studio(props:Props){
       await api("/studio/playlists/"+dest.id+"/batch","PUT",{revision:dest.revision,action:"add",ids:[...new Set(tracks)]});
     },"Přidáno do playlistu "+dest.name);
   };
-  if(props.area==="playlists"&&playlist)return <Playlists loaded={!!listsAt} lists={lists} busy={busy} run={run} refresh={update} error={listError}
+  if(props.area==="playlists"&&playlist)return <Playlists formats={info?.formats} formatsError={!!infoError} loaded={!!listsAt} lists={lists} busy={busy} run={run} refresh={update} error={listError}
     open={id=>props.onEdit(id,"track")} rowActions={row=>add(row.name,(op,target)=>enqueue("selection","",{track_ids:[row.id]},op,target),!!row.since,undefined,true)}
     queue={(l,order)=><QueueMenu direct name={l.name} players={props.players} selected={selected}
       disabled={busy||!l.n||!props.players.some(p=>p.online)} random={l.id!=="disliked"}
@@ -404,7 +404,6 @@ export default function Studio(props:Props){
         {info.listening.map((r,i)=><p key={i}>{r.name} · {reasons[r.reason]||r.reason} · {num(r.n)}× · {num(Math.round(r.seconds/60))} minut</p>)}
       </details>}
       {url&&!playlist&&<div className="s-tools catalog-controls">
-        {Object.keys(params).some(k=>!["release","album","artist","person"].includes(k))&&<button onClick={()=>{search("");setLoc({...loc,params:Object.fromEntries(Object.entries(params).filter(([k])=>["release","album","artist","person"].includes(k))),mark:bookmark()});}}>Zrušit filtry</button>}
         <input type="search" placeholder="Hledat v knihovně" aria-label="Hledat" maxLength={200} value={query} onChange={e=>search(e.target.value)}/>
         {history&&<>
           <select aria-label="Období" value={params.period||""} onChange={e=>{
@@ -428,13 +427,12 @@ export default function Studio(props:Props){
         {params.genre&&genres.some(g=>g.main===params.genre&&g.sub)&&<select aria-label="Podžánr" value={params.sub||""} onChange={e=>filter("sub",e.target.value)}>
           <option value="">Všechny podžánry</option>{Array.from(new Set(genres.filter(g=>g.main===params.genre&&g.sub).map(g=>g.sub))).map(g=><option key={g}>{g}</option>)}
         </select>}
-        <select aria-label="Formát" disabled={!info?.formats.length} value={params.codec||""} onChange={e=>filter("codec",e.target.value)}>
-          <option value="">{!info?infoError?"Formáty nedostupné":"Načítám formáty…":info.formats.length?"Formáty":"Bez formátů"}</option>{info?.formats.map(f=><option key={f.codec}>{f.codec}</option>)}
-        </select>
+        <FormatFilter formats={info?.formats} loading={!info&&!infoError} error={!!infoError} value={params.codec||""} change={v=>filter("codec",v)}/>
         {section==="albums"&&<select aria-label="Typ alba" value={params.album_type||""} onChange={e=>filter("album_type",e.target.value)}>
           <option value="">Všechny typy</option><option value="album">Album</option><option value="compilation">Kompilace</option><option value="various">Various Artists</option><option value="soundtrack">Soundtrack / OST</option></select>}
         {section==="albums"&&<input type="search" inputMode="numeric" aria-label="Rok alba" placeholder="Rok (YYYY)" maxLength={4} value={params.year||""} onChange={e=>filter("year",e.target.value.replace(/\D/g,""))}/>}
         {!history&&section!=="artists"&&<TechnicalFilters values={params} change={filter}/>}
+        <button className="catalog-reset" disabled={!query&&!Object.keys(params).some(k=>!["release","album","artist","person","sort","desc"].includes(k))} onClick={()=>{search("");setLoc({...loc,params:Object.fromEntries(Object.entries(params).filter(([k])=>["release","album","artist","person","sort","desc"].includes(k))),mark:bookmark()});}}>Zrušit filtry</button>
         <SortControls fields={sortOptions} {...ordering}/>
         {grouped&&<button onClick={()=>{localStorage.setItem("studio.layout",tiles?"list":"tiles");setTiles(!tiles);}}><Icon name={tiles?"rows":"grid"}/> {tiles?"Seznam":"Dlaždice"}</button>}
       </div>}
@@ -453,7 +451,7 @@ export default function Studio(props:Props){
         <Article reload={articleVersion} track={entity.track} initialKind={entity.kind} direct reading/>
         <button onClick={()=>props.onEdit(entity.track,entity.kind,entity.row)}>Upravit ve Studiu</button>
       </Modal>}
-      {url&&<Stream<Row> key={url+":"+refresh+":"+grid} url={url} mark={loc.mark} header={!grid?<div className={"s-table"+(history?" s-history-table":"")}><table>{columns}<thead><tr>{bulkTracks&&<th aria-label="Výběr"/>}{showNumber&&<th className="s-track-number">{sortHead("disc","#")}</th>}
+      {url&&<Stream<Row> key={url+":"+refresh+":"+grid} url={url} mark={loc.mark} header={!grid?<div className={"s-table"+(history?" s-history-table":" catalog-table")}><table>{columns}<thead><tr>{bulkTracks&&<th aria-label="Výběr"/>}{showNumber&&<th className="s-track-number">{sortHead("disc","#")}</th>}
             {globalTracks?<TrackHead {...ordering}/>:<>
               <th>{sortHead("name",grouped?"Název":"Skladba")}</th>
               {section!=="artists"&&<th>{sortHead("artist","Interpret")}</th>}
@@ -471,7 +469,7 @@ export default function Studio(props:Props){
             {r.covers?<span className={"s-mosaic s-mosaic-"+r.covers.split(",").length}>{r.covers.split(",").map(id=><React.Fragment key={id}>{cover(id)}</React.Fragment>)}</span>:r.cover?cover(r.cover):<span className="s-initial">{r.name[0]}</span>}
             <b title={r.folder||r.name}>{r.name}</b>{r.cover&&<small>{r.artist}</small>}<small>{summary(r)}</small>{r.identity_hint&&<small>{r.identity_hint}</small>}
           </button>{queueRow(r)}</article>)}
-        </div>:<div className={"s-table"+(history?" s-history-table":"")}><table>{columns}
+        </div>:<div className={"s-table"+(history?" s-history-table":" catalog-table")}><table>{columns}
 
           <tbody>{data.items.map((r,i)=><React.Fragment key={r.event_id||r.item_id||r.id}>
             {params.release&&sort==="disc"&&(!i||data.items[i-1].disc!==r.disc)&&<tr className="day-row"><td colSpan={9}>{r.disc?"Disk "+r.disc:"Disk neurčen · ke kontrole"}</td></tr>}
@@ -488,7 +486,7 @@ export default function Studio(props:Props){
             {!!r.duration&&<progress aria-label="Poslechnuto" max={r.duration} value={Math.min(r.elapsed||0,r.duration)}/>}<small>{r.player} · {reasons[r.reason!]||r.reason} · {clock(r.elapsed)}</small></></td>}
             <td>{grouped?albumTime(r.duration):clock(r.duration)}</td>
             {!grouped&&<td>{playlist?(r.position??0)+1:r.codec}</td>}{!grouped&&!playlist&&<td className="catalog-dr">{dr(r.dr)}</td>}
-            <td>{queueRow(r)}</td>
+            <td><div className="catalog-actions">{queueRow(r)}</div></td>
           </tr></React.Fragment>)}</tbody>
         </table></div>}
       </>}/>}
@@ -522,7 +520,7 @@ export default function Studio(props:Props){
 }
 
 function summary(r:Row){
-  return [r.edition,r.folder?.split("/").at(-1)!==r.edition&&r.folder?.split("/").at(-1),String(r.year??"").slice(0,4),tracks(r.n),r.albums!=null&&"Alb "+r.albums,r.folder&&disks(r.discs),!!r.unknown_disc&&"Ověřit disk",r.codec,r.bits&&r.bits+" bit",r.sample_rate&&decimal(r.sample_rate/1000,3)+" kHz",
+  return [r.edition,r.folder?.split("/").at(-1)!==r.edition&&r.folder?.split("/").at(-1),String(r.year??"").slice(0,4),tracks(r.n),r.albums!=null&&albums(r.albums),r.folder&&disks(r.discs),!!r.unknown_disc&&"Ověřit disk",r.codec,r.bits&&r.bits+" bit",r.sample_rate&&decimal(r.sample_rate/1000,3)+" kHz",
     r.album_type==="various"&&"Various Artists",!!r.compilation&&"Kompilace",!!r.soundtrack&&"Soundtrack",!!r.tag_conflict&&"Rozpor roku nebo edice",r.dr_conflict?"Rozpor DR":r.album_dr&&dr(r.album_dr)].filter(Boolean).join(" · ");
 }
 

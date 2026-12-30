@@ -29,7 +29,7 @@ export function DynamicRange({album,onMeasured}:{album?:string;onMeasured?:()=>v
  const status=job?.release&&<div className="dr-progress">
   <strong role="status">{labels[job.state]||job.state} · {job.release==="all"?"Celá knihovna":"Album"}</strong>
   <progress aria-label="Průběh měření DR" value={job.index??0} max={Math.max(1,job.total??1)}/>
-  <small>{decimal(job.index,0)} / {decimal(job.total,0)} · úspěšně {decimal(job.success,0)} · chyby {decimal(job.errors,0)} · {duration(job.elapsed??0)}</small>
+  <small>{decimal(job.index,0)} / {decimal(job.total,0)} · změřeno {job.success==null?"dosud bez výsledku":decimal(job.success,0)} · chyby {job.errors==null?"dosud bez výsledku":decimal(job.errors,0)} · {duration(job.elapsed??0)}</small>
   {job.current&&<small title={job.current}>{job.current.split("/").at(-1)}</small>}
   {!!job.pending?.length&&<small>Čekající úlohy: {decimal(job.pending.length,0)}</small>}{job.queued_error&&<small role="alert">Čekající album nelze změřit. Zkontrolujte dostupnost a formát.</small>}
   {active&&(!album||mine)&&<div className="s-tools"><button disabled={busy||!list?.online} onClick={()=>void run(job.state==="paused"?"resume":"pause",job.release!)}>{job.state==="paused"?"Pokračovat":"Pozastavit po skladbě"}</button>

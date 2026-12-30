@@ -1,4 +1,4 @@
-import {TechnicalFilters} from "./TechnicalFilters";
+import {TechnicalFilters,FormatFilter} from "./TechnicalFilters";
 import type {Genre} from "./Genres";
 import {SortControls,TrackHead,TrackCols,trackFields} from "./CatalogSort";
 import {readView,saveView,updateRoute} from "./context";
@@ -11,7 +11,7 @@ import type {Action} from "./ui";
 
 export type List={system?:boolean;id:string;name:string;n:number;revision:number;description:string;custom_cover?:number;covers?:string};
 type Item={id:string;item_id:string;artist:string;album:string;name:string;duration:number;codec?:string;dr?:string;bits?:number;sample_rate?:number;since?:number};
-type Props={loaded:boolean;lists:List[];run:Action;busy:boolean;refresh:()=>void;error:string;queue:(list:List,order:Order)=>ReactNode;open:(id:string)=>void;rowActions:(row:Item)=>ReactNode};
+type Props={formats?:{codec:string}[];formatsError?:boolean;loaded:boolean;lists:List[];run:Action;busy:boolean;refresh:()=>void;error:string;queue:(list:List,order:Order)=>ReactNode;open:(id:string)=>void;rowActions:(row:Item)=>ReactNode};
 type Order={values?:string[];playlist_sort:string;playlist_desc:boolean;playlist_query:string;playlist_codec:string;playlist_bits:number;playlist_rate:number;playlist_dr:string;playlist_genre:string;playlist_sub:string};
 const orderMemory=new Map<string,Order>();
 const initial:Order={playlist_sort:"name",playlist_desc:false,playlist_query:"",playlist_codec:"",playlist_bits:0,playlist_rate:0,playlist_dr:"",playlist_genre:"",playlist_sub:""};
@@ -19,7 +19,7 @@ const base="/studio/playlists";
 const fold=(s:string)=>s.toLocaleLowerCase().normalize("NFD").replace(/\p{M}/gu,"");
 let last=sessionStorage.getItem("resoneth.playlist")||"";
 export function selectPlaylist(id:string){last=id;}
-export function Playlists({loaded,lists,run,busy,refresh,error,queue,open,rowActions}:Props){
+export function Playlists({formats,formatsError,loaded,lists,run,busy,refresh,error,queue,open,rowActions}:Props){
   const [id,select]=useState(()=>new URLSearchParams(location.search).get("playlist")||last),[q,search]=useState("");
   const [ratings,setRatings]=useState<List[]>([]),[order,sort]=useState(initial);
   useEffect(()=>{let active=true;void api<List[]>("/studio/rating-playlists").then(r=>{if(active)setRatings(r);}).catch(e=>{if(active)warn(String(e));});return()=>{active=false;};},[lists]);
@@ -73,7 +73,7 @@ export function Playlists({loaded,lists,run,busy,refresh,error,queue,open,rowAct
           <button disabled={busy} onClick={()=>start("copy",list)}>Duplikovat</button>
           {!list.system&&<button disabled={busy} onClick={async()=>{if(await confirmAction("Smazat playlist „"+list.name+"“?"))void write("delete",{},list);}}>Smazat</button>}
         </div>
-        <Contents rowActions={rowActions} queue={queue} open={open} order={order} sort={setOrder} copy={ids=>start("copy",list,ids)} key={list.id+":"+list.revision} list={list} busy={busy} save={(action,ids)=>void write(action,{ids},list)}/>
+        <Contents formats={formats} formatsError={formatsError} rowActions={rowActions} queue={queue} open={open} order={order} sort={setOrder} copy={ids=>start("copy",list,ids)} key={list.id+":"+list.revision} list={list} busy={busy} save={(action,ids)=>void write(action,{ids},list)}/>
       </>:<p>Vytvořte nebo vyberte playlist.</p>}
     </div>
     {edit&&<dialog ref={dialog} className="entity-dialog" aria-label="Playlist" onCancel={e=>{if(busy||pending)e.preventDefault();else form(undefined);}}>
@@ -97,7 +97,7 @@ export function Playlists({loaded,lists,run,busy,refresh,error,queue,open,rowAct
   </div>;
 }
 
-function Contents({list,busy,save,open,order,sort,queue,rowActions,copy}:{copy:(ids:string[])=>void;rowActions:Props["rowActions"];queue:Props["queue"];list:List;busy:boolean;save:(action:string,ids:string[])=>void;open:Props["open"];order:Order;sort:(v:Order)=>void}){
+function Contents({formats,formatsError,list,busy,save,open,order,sort,queue,rowActions,copy}:{formats?:{codec:string}[];formatsError?:boolean;copy:(ids:string[])=>void;rowActions:Props["rowActions"];queue:Props["queue"];list:List;busy:boolean;save:(action:string,ids:string[])=>void;open:Props["open"];order:Order;sort:(v:Order)=>void}){
  const [genres,setGenres]=useState<Genre[]>([]);
  useEffect(()=>{let live=true;void api<Genre[]>("/studio/genres").then(x=>{if(live)setGenres(x);}).catch(()=>{});return()=>{live=false;};},[]);
  const [rows,set]=useState<Item[]>([]),[error,warn]=useState(""),[total,count]=useState(0);
@@ -121,11 +121,11 @@ function Contents({list,busy,save,open,order,sort,queue,rowActions,copy}:{copy:(
   <div className="s-tools catalog-controls"><input type="search" maxLength={200} aria-label="Hledat skladby" placeholder="Hledat skladby" value={order.playlist_query} onChange={e=>sort({...order,playlist_query:e.target.value})}/>
 
   <select aria-label="Žánr" value={order.playlist_genre} onChange={e=>sort({...order,playlist_genre:e.target.value,playlist_sub:""})}><option value="">Všechny žánry</option>{[...new Set(genres.map(g=>g.main).filter(Boolean))].map(g=><option key={g}>{g}</option>)}</select>
-  {order.playlist_genre&&<select aria-label="Podžánr" value={order.playlist_sub} onChange={e=>sort({...order,playlist_sub:e.target.value})}><option value="">Všechny podžánry</option>{[...new Set(genres.filter(g=>g.main===order.playlist_genre&&g.sub).map(g=>g.sub))].map(g=><option key={g}>{g}</option>)}</select>}
-  <select aria-label="Formát" value={order.playlist_codec} onChange={e=>sort({...order,playlist_codec:e.target.value})}><option value="">Formáty</option>{["FLAC","DSF","DFF","MP3","WAV","ALAC","AAC","OGG"].map(codec=><option key={codec}>{codec}</option>)}</select>
+  {order.playlist_genre&&genres.some(g=>g.main===order.playlist_genre&&g.sub)&&<select aria-label="Podžánr" value={order.playlist_sub} onChange={e=>sort({...order,playlist_sub:e.target.value})}><option value="">Všechny podžánry</option>{[...new Set(genres.filter(g=>g.main===order.playlist_genre&&g.sub).map(g=>g.sub))].map(g=><option key={g}>{g}</option>)}</select>}
+  <FormatFilter formats={formats} error={formatsError} loading={!formats&&!formatsError} value={order.playlist_codec} change={playlist_codec=>sort({...order,playlist_codec})}/>
   <TechnicalFilters values={{bits:order.playlist_bits?String(order.playlist_bits):"",rate:order.playlist_rate?String(order.playlist_rate):"",dr:order.playlist_dr}} change={(field,value)=>sort({...order,["playlist_"+field]:field==="dr"?value:Number(value)})}/>
+  <button className="catalog-reset" disabled={!order.playlist_query&&!order.playlist_codec&&!order.playlist_bits&&!order.playlist_rate&&!order.playlist_dr&&!order.playlist_genre&&!order.playlist_sub} onClick={()=>sort({...initial,playlist_sort:order.playlist_sort,playlist_desc:order.playlist_desc})}>Zrušit filtry</button>
   <SortControls fields={trackFields} {...ordering}/>
-  <button onClick={()=>sort({...initial,playlist_sort:order.playlist_sort,playlist_desc:order.playlist_desc})}>Zrušit filtry</button>
   </div><div className="s-tools">
   {!!rows.length&&<button onClick={()=>pick(picked.length===rows.length?[]:rows.map(r=>r.item_id))}>{picked.length===rows.length?"Zrušit výběr":"Vybrat načtené"}</button>}
   {!!picked.length&&<div role="group" aria-label="Vybrané skladby">Výběr ({picked.length}) {queue({...list,n:picked.length,name:"Výběr"},{...order,values:picked})}<button disabled={busy} onClick={()=>copy(picked)}>Kopie výběru</button></div>}

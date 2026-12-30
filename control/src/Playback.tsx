@@ -9,7 +9,6 @@ import {sourceFormat,outputFormat,progressAt,trackDuration} from "./audio";
 import {followTarget,followIndex,type FollowSample} from "./queueFollow";
 
 const SourceDialog=React.lazy(()=>import("./SourcePanel").then(m=>({default:m.SourceDialog})));
-const lastState=new Map<string,Now>();
 const blankNow:Now={online:false,track:null,cursor:0,total:0,mode:"sequential"};
 const tabs=["artist","album","track","lyrics","search"] as const;
 type Tab=typeof tabs[number];
@@ -24,8 +23,7 @@ const size=30;
 export function Playback({studio,player,players,run,busy,onTransferred,onStatus}:{studio:(id:string,kind:"artist"|"album"|"track")=>void;player:Player;players:Player[];run:Action;busy:boolean;onTransferred:(player:Player,warning?:string|null)=>void;onStatus:(id:string,status:Pick<Player,"online"|"state"|"mpd">)=>void}){
   const base=endpoint(player.id);
   const [stateRefresh,setStateRefresh]=useState(0);
-  const {value:now,error,receivedAt,accept}=usePolling(useCallback(()=>api<Now>(base+"/now-playing"),[base]),500,lastState.get(player.id)??blankNow,stateRefresh);
-  useLayoutEffect(()=>{if(receivedAt&&!error)lastState.set(player.id,now);},[player.id,receivedAt,now,error]);
+  const {value:now,error,receivedAt,accept}=usePolling(useCallback(()=>api<Now>(base+"/now-playing"),[base]),500,blankNow,stateRefresh);
   const [transition,setTransition]=useState(false);
   const [queueLoading,setQueueLoading]=useState(true);
   const [queueKnown,setQueueKnown]=useState(false);
@@ -130,7 +128,7 @@ export function Playback({studio,player,players,run,busy,onTransferred,onStatus}
     document.title=[!now.online?"Nedostupný":now.state==="play"?"▶":now.state==="pause"?"Ⅱ":"■",now.track?.title,now.track?.artist,"Resoneth"].filter(Boolean).join(" · ");
   },[receivedAt,now]);
   const degraded=online&&now.mpd!=="ok";
-  useLayoutEffect(()=>{if(receivedAt&&!error)onStatus(player.id,{online,state:now.state,mpd:now.mpd});},[player.id,online,now.state,now.mpd,onStatus,!!receivedAt,error]);
+  useLayoutEffect(()=>{if(error)onStatus(player.id,{online:false,state:undefined,mpd:undefined});else if(receivedAt)onStatus(player.id,{online,state:now.state,mpd:now.mpd});},[player.id,online,now.state,now.mpd,onStatus,!!receivedAt,error]);
   const moveDisabled=busy||!online||degraded||queueLoading||settling;
   const disabled=busy||!online||degraded||moving;
   const queueDisabled=disabled||queueLoading;
