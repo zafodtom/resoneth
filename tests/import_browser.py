@@ -141,8 +141,21 @@ def publication():
                 publish=dialog.get_by_role('button',name='Importovat',exact=True)
                 expect(publish).to_be_enabled(timeout=15000)
                 assert not engine.store.one('SELECT 1 FROM import_jobs')
+                # The workspace summary may straddle registration. A missing list
+                # entry must never close a known job while its detail is available.
+                gaps=[]
+                def omit_from_summary(route):
+                    response=route.fetch()
+                    data=response.json()
+                    gaps.append(True)
+                    route.fulfill(response=response,json=dict(data,jobs=[],sources=[]))
+                page.route('**/api/v1/import/workspace',omit_from_summary)
                 publish.dblclick()
                 dialog.get_by_text('7 / 7 · Dokončení').wait_for(timeout=45000)
+                assert gaps
+                page.unroute('**/api/v1/import/workspace',omit_from_summary)
+                page.reload()
+                dialog.get_by_text('7 / 7 · Dokončení').wait_for()
                 assert engine.store.one('SELECT count(*) n FROM tracks')['n']==1
                 assert file_hash(case.source)==original and len(engine.pending_sources())==1
                 page.once('dialog',lambda d:d.accept())

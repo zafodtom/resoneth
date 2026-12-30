@@ -27,6 +27,24 @@ class CatalogEditor(unittest.TestCase):
     def save(self,changes,**kwargs):
         return self.api.put(self.url,json=dict(changes=changes,revision=self.rev,**kwargs))
 
+    def test_original_metadata_only_for_verified_members(self):
+        from pathlib import Path
+        import test_ingest
+        def read(id):
+            return self.api.post(self.url+'/originals',json=dict(ids=[id],revision=self.rev))
+        self.assertEqual(read('2').status_code,409)
+        self.assertEqual(read('0').status_code,409)
+        file=Path(self.app.state.ingest.root)/self.store.one("SELECT path FROM tracks WHERE id='0'")['path']
+        file.parent.mkdir(parents=True,exist_ok=True)
+        file.write_bytes(b'fixture')
+        self.store.execute("UPDATE tracks SET size=?,mtime_ns=? WHERE id='0'",(file.stat().st_size,file.stat().st_mtime_ns))
+        self.rev=self.api.get(self.url).json()['revision']
+        with patch('core.library.read_tags',test_ingest.tags):
+            self.assertEqual(read('0').json()['0']['title'],'Tone')
+            file.write_bytes(b'changed size')
+            self.assertEqual(read('0').status_code,409)
+        self.assertEqual(self.store.one("SELECT title FROM tracks WHERE id='0'")['title'],'Z')
+
     def test_scoped_transaction_and_stale(self):
         before=[self.store.all('SELECT * FROM '+table) for table in ('history','preferences','playlist_items','queue_entries')]
         r=self.save({'0':{'title':'New','label':'Test'},'1':{'artist':'Guest'}})
@@ -54,6 +72,10 @@ class CatalogEditor(unittest.TestCase):
             info=self.api.post(self.url+'/external/detail',json=dict(revision=self.rev,**link)).json()
             self.assertEqual(len(info['local']),2)
             self.assertTrue(info['local'][0]['strong'])
+            draft=self.api.post(self.url+'/external/detail',json=dict(revision=self.rev,**link,
+                draft_values={'0':{'title':'Other'}})).json()
+            self.assertFalse(draft['local'][0]['strong'])
+            self.assertEqual(self.api.post(self.url+'/external/detail',json=dict(revision=self.rev,**link)).json(),info)
             self.assertEqual(self.save({},links=[link]).status_code,409)
             self.assertEqual(self.save({},links=[dict(link,replace=True)]).status_code,200)
             self.assertEqual(self.store.one("SELECT title FROM tracks WHERE id='0'")['title'],'Z')
@@ -132,6 +154,14 @@ class Singles(unittest.TestCase):
         self.assertEqual(self.other.read_bytes(),b'preserve')
         self.assertTrue(f.source.exists())
         self.assertEqual(len(f.store.all('SELECT id FROM tracks')),1)
+        later=self.target/'future.flac'
+        later.write_bytes(b'later addition')
+        f.ingest.finish_imports()
+        f.heartbeat()
+        f.decision(job,'standard')
+        self.assertFalse(f.source.exists())
+        self.assertEqual(later.read_bytes(),b'later addition')
+        self.assertEqual(self.other.read_bytes(),b'preserve')
 
     def test_rollback_only_own_file(self):
         from worker import ingest

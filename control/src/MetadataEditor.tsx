@@ -30,9 +30,9 @@ type Result={hits:Hit[];token:string;state:string;retry:number};
 type Remote=Values & {disc:string;track:string;seconds:string};
 type Detail=Hit&{state:string;genre:string;tracks:Remote[];local:{path:string;index:number|null;strong:boolean}[];count:string;url?:string};
 type Picks=Record<string,Record<string,{v:string;edited:boolean}>>;
-type CompareProps={path:string;revision:number;rows:Song[];links?:{provider:string;external_id:string}[];close:()=>void;
+type CompareProps={changes?:Changes;path:string;revision:number;rows:Song[];links?:{provider:string;external_id:string}[];close:()=>void;
  apply:(patch:Changes,link:Binding|undefined,selection:object)=>Promise<void>};
-export function Compare({path,revision,rows,links,apply,close}:CompareProps){
+export function Compare({path,revision,rows,links,apply,close,changes}:CompareProps){
  const [provider,select]=useState(readView<string>("metadata.album.provider","Discogs"));
  const [query,edit]=useState({artist:value(rows[0],"albumartist")||value(rows[0],"artist"),album:value(rows[0],"album"),year:value(rows[0],"date")});
  const [result,list]=useState<Result>(),[detail,view]=useState<Detail>(),[pairs,map]=useState<Record<string,number>>({});
@@ -59,7 +59,7 @@ export function Compare({path,revision,rows,links,apply,close}:CompareProps){
  })}
  function choose(h:Hit){void run(()=>inspect(h,result!.token))}
  async function inspect(h:Hit,token:string){
-  const d=await api<Detail>(path+"/external/detail","POST",{revision,token,external_id:h.external_id});
+  const d=await api<Detail>(path+"/external/detail","POST",{revision,token,external_id:h.external_id,draft_values:changes});
   if(d.state!=="ready"){say("Náhled není dostupný · "+d.state);return}
   reset();view({...h,...d,external_id:h.external_id});
   map(Object.fromEntries(d.local.filter(r=>r.index!==null).map(r=>[r.path,r.index!])));
@@ -159,12 +159,32 @@ export function Compare({path,revision,rows,links,apply,close}:CompareProps){
  </fieldset></Modal>
 }
 
-type GridProps={rows:Song[];change:(patch:Changes)=>void;disabled?:boolean;extras?:(s:Song)=>React.ReactNode};
-export function TrackGrid({rows,change,disabled,extras}:GridProps){
+type GridProps={loadTags?:(ids:string[])=>Promise<Changes>;rows:Song[];change:(patch:Changes)=>void;disabled?:boolean;extras?:(s:Song)=>React.ReactNode};
+export function TrackGrid({rows,change,disabled,extras,loadTags}:GridProps){
  const [marked,mark]=useState<string[]>([]),[key,field]=useState("artist"),[text,edit]=useState("");
  const [focus,open]=useState(""),[work,draft]=useState<Changes>({});
  const index=rows.findIndex(s=>s.path===focus),song=rows[index];
  const targets=rows.filter(s=>marked.includes(s.path));
+ const [reading,wait]=useState(false),[message,notify]=useState("");
+ const [tags,cache]=useState<Changes>({});
+ async function originals(group:Song[],restore?:string){
+  wait(true);notify("");
+  try{
+   const fresh=loadTags?await loadTags(group.map(s=>s.path)):Object.fromEntries(group.map(s=>[s.path,s.original||{}]));
+   cache(old=>({...old,...fresh}));
+   if(restore){
+    const patch:Changes={};
+    for(const s of group){
+      let v=show(restore,fresh[s.path]?.[restore]);
+      if(restore.endsWith("number"))v=v.split("/")[0];
+      if(v)patch[s.path]={[restore]:v}
+    }
+    const n=Object.keys(patch).length;
+    if(n&&window.confirm("Převzít z tagů do návrhu · "+names[restore]+" · "+n+" skladeb?"))change(patch);
+    if(n<group.length)notify("Chybějící údaje přeskočeny · "+(group.length-n));
+   }
+  }catch(e){notify(String(e))}finally{wait(false)}
+ }
  function bulk(){
   const discs=new Map<string,number>(),patch:Changes={};
   for(const s of targets){
@@ -176,24 +196,28 @@ export function TrackGrid({rows,change,disabled,extras}:GridProps){
  }
  function close(){open("");draft({})}
  return <div className="metadata">
- <fieldset disabled={disabled}>
+ <fieldset disabled={disabled||reading}>
  <div className="s-tools"><button onClick={()=>mark(targets.length===rows.length?[]:rows.map(s=>s.path))}>{targets.length===rows.length?"Zrušit označení":"Označit všechny pro úpravy"}</button>
  {!!targets.length&&<><span>Vybráno {targets.length}</span>
  <select aria-label="Hromadná úprava" value={key} onChange={e=>{field(e.target.value);edit("")}}>
  {["artist","genre","date","discnumber","tracknumber",...credits].map(k=><option key={k} value={k}>{k==="tracknumber"?"Přečíslovat po discích od":names[k]}</option>)}</select>
  <input aria-label="Nová hodnota" value={text} onChange={e=>edit(e.target.value)}/>
  <button disabled={!text.trim()||key==="tracknumber"&&(!/^\d+$/.test(text)||Number(text)<1||Number(text)+targets.length>10000)} onClick={bulk}>Použít</button>
- {targets.every(s=>s.original)&&<button onClick={()=>change(Object.fromEntries(targets.map(s=>[s.path,{[key]:s.original?.[key]||""}])))}>Obnovit pole z tagů</button>}</>}
+ <button onClick={()=>void originals(targets,key)}>Obnovit pole z tagů</button></>}
  </div>
  <div className="import-table"><table><thead><tr><th>Úpravy</th><th>Disk</th><th>Č.</th><th>Název</th><th>Interpret</th><th>Délka</th><th>DR</th><th>Detail</th></tr></thead>
  <tbody>{rows.map(s=><tr key={s.path}><td><input type="checkbox" aria-label={"Upravit "+title(s)} checked={marked.includes(s.path)} onChange={e=>mark(e.target.checked?[...marked,s.path]:marked.filter(id=>id!==s.path))}/></td>
  {basic.map(k=><td key={k}><input aria-label={names[k]+" "+s.path} value={value(s,k)} maxLength={k.endsWith("number")?4:300} onChange={e=>change({[s.path]:{[k]:e.target.value}})}/></td>)}
  <td>{clock(Number(s.technical?.duration)||0)}</td><td>{String(s.technical?.dr||s.analysis?.dynamic_range?.value||"—")}</td><td><button onClick={()=>open(s.path)}>Detail</button></td></tr>)}</tbody></table></div>
  </fieldset>
+ {message&&!song&&<p role="status">{message}</p>}
  {song&&<Modal label="Detail skladby" close={close}><p>{value(song,"albumartist")} › {value(song,"album")} › {title(song)}</p>
  <div className="metadata-fields">{[...basic,"genre","date",...credits,...(song.original?["tracktotal","disctotal"]:[])].map(k=><label key={k}>{names[k]} <small>{song.provenance?.[k]?.source}</small>
  <input aria-label={names[k]} value={work[focus]?.[k]??value(song,k)} onChange={e=>draft({...work,[focus]:{...work[focus],[k]:e.target.value}})}/></label>)}</div>
  <p>{[song.technical?.path||song.path,song.technical?.codec,song.technical?.bits&&song.technical.bits+" bit",song.technical?.sample_rate&&Number(song.technical.sample_rate)/1000+" kHz",clock(Number(song.technical?.duration)||0),"DR "+(song.technical?.dr||"—")].filter(Boolean).join(" · ")}</p>
+ {message&&<p role="status">{message}</p>}
+ {loadTags&&!tags[song.path]&&<button disabled={reading} onClick={()=>void originals([song])}>Načíst původní tagy</button>}
+ {(tags[song.path]||song.original)&&<details><summary>Původní tagy</summary>{Object.entries(tags[song.path]||song.original||{}).map(([k,v])=><p key={k}>{names[k]||k} · {show(k,v)||"—"}</p>)}</details>}
  {extras?.(song)}
  <footer className="s-tools"><button disabled={index<=0} onClick={()=>open(rows[index-1].path)}>Předchozí skladba</button>
  <button disabled={index===rows.length-1} onClick={()=>open(rows[index+1].path)}>Další skladba</button>
@@ -247,12 +271,12 @@ export function AlbumEditor({album,close,saved,compare=false}:{album:string;clos
   return <label key={k}>{names[k]}<input maxLength={k.endsWith("date")?4:300} placeholder={v==="Různé hodnoty"?v:""} value={v==="Různé hodnoty"?"":v} onFocus={()=>edit(k)} onBlur={()=>edit("")} onChange={e=>change(Object.fromEntries(rows.map(s=>[s.path,{[k]:e.target.value}])))} /></label>
  })}</div>
  {editing&&<small>Společná změna pro celé album · {rows.length} skladeb</small>}
- <TrackGrid rows={rows} change={change} extras={song=><details key={song.path}><summary>Text a encyklopedie skladby</summary>
+ <TrackGrid rows={rows} change={change} loadTags={ids=>api<Changes>(path+"/originals","POST",{ids,revision:base.revision})} extras={song=><details key={song.path}><summary>Text a encyklopedie skladby</summary>
  <SongNotes id={song.path}/></details>}/>
  {dirty&&<details><summary>Neuložené změny · {Object.keys(changes).length} skladeb · {links.length} propojení</summary>
  {rows.map((s,i)=>Object.entries(changes[s.path]||{}).map(([k,v])=><p key={s.path+k}>{title(s)} · {names[k]} · {value(original[i],k)||"—"} → {v||"—"}</p>))}
  {links.map(l=><p key={l.provider}>{l.provider} · {l.external_id} <button onClick={()=>bind(links.filter(x=>x!==l))}>Zrušit návrh propojení</button></p>)}</details>}
- {comparing&&<Compare path={path} revision={base.revision} rows={rows} links={[...links,...base.payload.links]} close={()=>open(false)} apply={async(patch,link)=>{
+ {comparing&&<Compare changes={changes} path={path} revision={base.revision} rows={rows} links={[...links,...base.payload.links]} close={()=>open(false)} apply={async(patch,link)=>{
   change(patch);if(link)bind([...links.filter(l=>l.provider!==link.provider),link])
  }}/>}</fieldset>:!error&&<p>Načítám skladby alba…</p>}
  <footer className="s-tools">{error&&<span role="alert">{error}</span>}<button disabled={busy} onClick={cancel}>{dirty?"Zahodit změny":"Zrušit"}</button>

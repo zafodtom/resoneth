@@ -20,6 +20,11 @@ class Link(BaseModel):
     replace:bool=False
 
 
+class Originals(BaseModel):
+    revision:int
+    ids:list[str]=Field(min_length=1,max_length=2000)
+
+
 class Change(BaseModel):
     model_config=ConfigDict(extra='forbid')
     revision:int
@@ -42,6 +47,10 @@ def snapshot(c,album):
         edits.setdefault(tid,{})[field]=at
     links=[dict(r) for r in c.execute("""SELECT provider,external_id,state,updated FROM external_links
         WHERE kind='release' AND entity=? ORDER BY provider,external_id""",(album,))]
+    recordings={tid:external for tid,external in c.execute("""SELECT l.entity,min(l.external_id)
+        FROM external_links l JOIN catalog x ON x.track_id=l.entity WHERE x.album_id=?
+        AND l.kind='track' AND l.provider='MusicBrainz' AND l.state IN ('manual','automatic')
+        GROUP BY l.entity HAVING count(DISTINCT l.external_id)=1""",(album,))}
     files=[]
     for row in rows:
         t=dict(row)
@@ -53,9 +62,9 @@ def snapshot(c,album):
             value=tags.get(k) if k in EXTRA else t[k]
             values[field]=str(value or '')[:4] if field in ('date','originaldate') else str(value or '')
             if k in edits.get(t['id'],{}):provenance[field]=dict(source='manual')
-        files.append(dict(path=t['id'],role='audio',selected=True,effective=values,provenance=provenance,
+        files.append(dict(path=t['id'],recording_id=recordings.get(t['id']),role='audio',selected=True,effective=values,provenance=provenance,
             technical={k:t.get(k) for k in ('duration','dr','codec','bits','sample_rate','size','channels','path')}))
-    stamp=json.dumps([dict(meta),[dict(r) for r in rows],edits,links],sort_keys=True)
+    stamp=json.dumps([dict(meta),[dict(r) for r in rows],edits,links,recordings],sort_keys=True)
     revision=int(hashlib.sha256(stamp.encode()).hexdigest()[:13],16)+1
     return dict(revision=revision,state='draft',payload=dict(files=files,kind=meta['kind'],
         links=[x for x in links if x['state'] in ('manual','automatic')])),rows
@@ -141,6 +150,34 @@ def router(engine):
         with engine.store.connect() as c:
             c.execute('BEGIN')
             return snapshot(c,album)[0]
+
+    @api.post('/{album}/originals')
+    def originals(album:str,body:Originals,response:Response):
+        from .library import read_tags
+        from .ingest_shared import safe_path
+        response.headers['Cache-Control']='no-store'
+        with engine.store.connect() as c:
+            c.execute('BEGIN')
+            current,rows=snapshot(c,album)
+        by_id={r['id']:r for r in rows}
+        if current['revision']!=body.revision or not set(body.ids)<=by_id.keys():
+            raise HTTPException(409,'Změnila se identita nebo obsah alba.')
+        result={}
+        for tid in dict.fromkeys(body.ids):
+            r=by_id[tid]
+            try:
+                file=safe_path(engine.root,r['path'],file=True)
+                st=file.stat()
+                if not r['present'] or (st.st_size,st.st_mtime_ns)!=(r['size'],r['mtime_ns']):
+                    raise ValueError()
+                raw=read_tags(file,r['path']).get('raw_tags') or {}
+                after=file.stat()
+                if (st.st_dev,st.st_ino,st.st_ctime_ns)!=(after.st_dev,after.st_ino,after.st_ctime_ns):raise ValueError()
+            except Exception:
+                raise HTTPException(409,'Nelze ověřit soubor. Obnovte indexaci.') from None
+            result[tid]={k:str(raw[k])[:300] for k in ALLOWED if raw.get(k)}
+        engine.comparison_row(('studio',album),body.revision)
+        return result
 
     @api.post('/{album}/external')
     def search(album:str,body:ProviderSearch):

@@ -92,6 +92,7 @@ class ProviderSearch(Revision):
     provider:Literal['MusicBrainz','Discogs','iTunes','TheAudioDB']
 
 class ProviderDetail(Revision):
+    draft_values:dict[str,dict[str,str]]=Field(default_factory=dict,max_length=2000)
     token:str=Field(max_length=64)
     external_id:str=Field(max_length=80)
 
@@ -651,7 +652,17 @@ class Ingest:
                 if self.provider_previews.get(body.token) is not preview:
                     raise HTTPException(409,'Obnovte externí náhled.')
                 hit['comparison']=record
-        return dict(state='ready',retry=0,**hit['comparison'])
+        result=dict(state='ready',retry=0,**hit['comparison'])
+        if isinstance(id,tuple) and body.draft_values:
+            # Suggestions use the current Studio draft. Never persist these hints or
+            # replace the immutable provider evidence in the shared preview cache.
+            local=row['payload']['files']
+            if set(body.draft_values)-{f['path'] for f in local}:raise HTTPException(409,'Cizí skladba.')
+            for f in local:
+                for k,v in body.draft_values.get(f['path'],{}).items():
+                    if k in ('discnumber','tracknumber','title','artist'):f['effective'][k]=v[:300]
+            result['local']=ext.compare(local,result['tracks'])
+        return result
 
     def provider_select(self,id,body):
         row=self.check(id,body.revision);preview=self.provider_previews.get(body.token)

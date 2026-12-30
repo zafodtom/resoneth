@@ -160,8 +160,16 @@ export function ImportWorkspace({openRelease,openStudio}:{openStudio?:(id:string
   loaded(true);failed("");
   if(!live.current)return;setSources(s);setList(l);setJobs(j);setWorker(w);
   if(requestedDraft.current){if(l.some(x=>x.id===requestedDraft.current))lastDraft=requestedDraft.current;requestedDraft.current=null;}
-  if(jobId.current&&!j.some(x=>x.id===jobId.current)&&!s.some(x=>x.id===jobId.current)){saveView("import.job","");jobId.current="";setJob(null);}
-  if(jobId.current){const id=jobId.current;const current=await api<JobDetail>("/import/jobs/"+id);if(live.current&&seq===refreshSeq.current&&jobId.current===id){if(current.state==="closed"){saveView("import.job","");jobId.current="";setJob(null);}else setJob(current);}}
+  // The job and pending source lists are paged and may straddle registration.
+  // Only the detail endpoint can confirm that a persisted job has closed.
+  if(jobId.current){
+   const id=jobId.current;
+   const current=await api<JobDetail>("/import/jobs/"+encodeURIComponent(id));
+   if(live.current&&seq===refreshSeq.current&&jobId.current===id){
+    if(current.state==="closed"){saveView("import.job","");jobId.current="";setJob(null)}
+    else setJob(current)
+   }
+  }
   const old=selected.current,next=l.find(x=>x.id===old?.id);
   if(old&&!next&&!old.dirty&&!busyRef.current){setDraft(null);setPlan(null);lastDraft="";saveView("import.id","");}
   if(!old&&lastDraft&&l.some(x=>x.id===lastDraft)&&!busyRef.current){
