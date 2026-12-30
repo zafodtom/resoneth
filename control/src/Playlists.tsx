@@ -1,6 +1,6 @@
 import {TechnicalFilters} from "./TechnicalFilters";
 import type {Genre} from "./Genres";
-import {CatalogSort} from "./CatalogSort";
+import {SortControls,TrackHead,TrackCols,trackFields} from "./CatalogSort";
 import {readView,saveView,updateRoute} from "./context";
 import {tracks} from "./format";
 import {confirmAction} from "./confirm";
@@ -116,21 +116,24 @@ function Contents({list,busy,save,open,order,sort,queue,rowActions,copy}:{copy:(
   },100);
   return()=>{live=false;clearTimeout(timer);};
  },[order,offset,list.id,list.revision]);
+ const ordering={sort:order.playlist_sort,desc:order.playlist_desc,change:(playlist_sort:string,playlist_desc:boolean)=>sort({...order,playlist_sort,playlist_desc})};
  return <>
-  <div className="s-tools"><input type="search" maxLength={200} aria-label="Hledat skladby" placeholder="Hledat skladby" value={order.playlist_query} onChange={e=>sort({...order,playlist_query:e.target.value})}/>
-  <select aria-label="Formát" value={order.playlist_codec} onChange={e=>sort({...order,playlist_codec:e.target.value})}><option value="">Formáty</option>{["FLAC","DSF","DFF","MP3","WAV","ALAC","AAC","OGG"].map(codec=><option key={codec}>{codec}</option>)}</select>
+  <div className="s-tools catalog-controls"><input type="search" maxLength={200} aria-label="Hledat skladby" placeholder="Hledat skladby" value={order.playlist_query} onChange={e=>sort({...order,playlist_query:e.target.value})}/>
+
   <select aria-label="Žánr" value={order.playlist_genre} onChange={e=>sort({...order,playlist_genre:e.target.value,playlist_sub:""})}><option value="">Všechny žánry</option>{[...new Set(genres.map(g=>g.main).filter(Boolean))].map(g=><option key={g}>{g}</option>)}</select>
   {order.playlist_genre&&<select aria-label="Podžánr" value={order.playlist_sub} onChange={e=>sort({...order,playlist_sub:e.target.value})}><option value="">Všechny podžánry</option>{[...new Set(genres.filter(g=>g.main===order.playlist_genre&&g.sub).map(g=>g.sub))].map(g=><option key={g}>{g}</option>)}</select>}
+  <select aria-label="Formát" value={order.playlist_codec} onChange={e=>sort({...order,playlist_codec:e.target.value})}><option value="">Formáty</option>{["FLAC","DSF","DFF","MP3","WAV","ALAC","AAC","OGG"].map(codec=><option key={codec}>{codec}</option>)}</select>
   <TechnicalFilters values={{bits:order.playlist_bits?String(order.playlist_bits):"",rate:order.playlist_rate?String(order.playlist_rate):"",dr:order.playlist_dr}} change={(field,value)=>sort({...order,["playlist_"+field]:field==="dr"?value:Number(value)})}/>
+  <SortControls fields={trackFields} {...ordering}/>
   <button onClick={()=>sort({...initial,playlist_sort:order.playlist_sort,playlist_desc:order.playlist_desc})}>Zrušit filtry</button>
+  </div><div className="s-tools">
   {!!rows.length&&<button onClick={()=>pick(picked.length===rows.length?[]:rows.map(r=>r.item_id))}>{picked.length===rows.length?"Zrušit výběr":"Vybrat načtené"}</button>}
   {!!picked.length&&<div role="group" aria-label="Vybrané skladby">Výběr ({picked.length}) {queue({...list,n:picked.length,name:"Výběr"},{...order,values:picked})}<button disabled={busy} onClick={()=>copy(picked)}>Kopie výběru</button></div>}
   {!list.system&&<button disabled={busy||!picked.length} onClick={()=>save("remove",picked)}>Odebrat výběr ({picked.length})</button>}</div>
   {error?<p role="alert">{error}</p>:loading?<p role="status">Načítám skladby…</p>:!total&&<p>Žádné položky.</p>}
-  <div className="data-wrap playlist-rows"><table className="data-grid"><thead><tr><th>#</th>
-  {Object.entries({name:"Skladba",artist:"Interpret",album:"Album",duration:"Délka",codec:"Formát",dr:"DR"}).map(([field,label])=><th key={field}><CatalogSort field={field} label={label} sort={order.playlist_sort} desc={order.playlist_desc} change={(playlist_sort,playlist_desc)=>sort({...order,playlist_sort,playlist_desc})}/></th>)}<th>Fronta</th></tr></thead>
-  <tbody>{rows.map((r,i)=><tr key={r.item_id}><td><input type="checkbox" aria-label={"Vybrat "+r.name} checked={picked.includes(r.item_id)} onChange={e=>pick(e.target.checked?[...picked,r.item_id]:picked.filter(k=>k!==r.item_id))}/> {i+1}</td>
-  <td><button onClick={()=>open(r.id)}>{r.name}{r.since&&" · Nedostupné"}</button></td><td>{r.artist}</td><td>{r.album}</td><td>{clock(r.duration)}</td><td>{r.codec||"—"}</td><td>{r.dr?"DR "+r.dr.replace(/^DR\s*/i,""):"—"}</td><td><div className="catalog-actions">{rowActions(r)}</div></td></tr>)}</tbody></table>
+  <div className="data-wrap playlist-rows"><table className="data-grid"><TrackCols/><thead><tr><th aria-label="Výběr"/><TrackHead {...ordering}/><th>Fronta</th></tr></thead>
+  <tbody>{rows.map(r=><tr key={r.item_id}><td><input type="checkbox" aria-label={"Vybrat "+r.name} checked={picked.includes(r.item_id)} onChange={e=>pick(e.target.checked?[...picked,r.item_id]:picked.filter(k=>k!==r.item_id))}/></td>
+  <td><button className="s-title" onClick={()=>open(r.id)}>{r.name}{r.since&&" · Nedostupné"}</button></td><td>{r.artist}</td><td>{r.album}</td><td>{clock(r.duration)}</td><td>{r.codec||"—"}</td><td className="catalog-dr">{r.dr?"DR "+r.dr.replace(/^DR\s*/i,""):"—"}</td><td><div className="catalog-actions">{rowActions(r)}</div></td></tr>)}</tbody></table>
   {rows.length<total&&<button disabled={loading} onClick={()=>page(rows.length)}>Další skladby</button>}</div>
  </>;
 }

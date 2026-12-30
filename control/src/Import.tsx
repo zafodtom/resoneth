@@ -125,7 +125,7 @@ const display=(k:string,v="")=>isYear(k)?v.slice(0,4):v;
 const ordered=(files:Item[])=>files.filter(f=>f.role==="audio").sort((a,b)=>parseInt(a.effective?.discnumber||"1")-parseInt(b.effective?.discnumber||"1")||parseInt(a.effective?.tracknumber||"0")-parseInt(b.effective?.tracknumber||"0"));
 const draftTabs=new Map<string,Tab>();
 const unsaved=new Map<string,Draft>();
-export function ImportWorkspace({openRelease}:{openRelease?:(id:string)=>void}={}){
+export function ImportWorkspace({openRelease,openStudio}:{openStudio?:(id:string)=>void;openRelease?:(id:string)=>void}={}){
  const [comparing,compare]=useState(false);
  const savedJob=readView("import.job","");
 
@@ -333,7 +333,7 @@ export function ImportWorkspace({openRelease}:{openRelease?:(id:string)=>void}={
  <b>Vybráno {audio.length} z {ordered(draft.payload.files).length}</b></div>
  <div className="import-table"><table><thead><tr><th>Importovat</th><th>Disk</th><th>Č.</th><th>Název</th><th>Interpret</th><th>Délka</th><th>Formát</th><th>DR</th></tr></thead>
  <tbody>{ordered(draft.payload.files).map(f=><tr key={f.path}><td><input aria-label={"Importovat "+f.path} type="checkbox" checked={f.selected} disabled={!editable||!suitable(f)&&!f.selected} onChange={e=>change(f.path,{selected:e.target.checked})}/></td>
- <td>{f.original?.discnumber||"—"}</td><td>{f.original?.tracknumber||"—"}</td><td><details><summary>{f.original?.title||f.path.split("/").at(-1)}</summary>{f.path}{!suitable(f)&&" · Nelze bezpečně importovat"}</details></td>
+ <td>{f.original?.discnumber||"—"}</td><td>{f.original?.tracknumber||"—"}</td><td><details><summary>{f.original?.title||f.path.split("/").at(-1)}</summary>{f.path}</details>{!suitable(f)&&" · Nelze bezpečně importovat"}</td>
  <td>{f.original?.artist||"—"}</td><td>{clock(Number(f.technical?.duration)||0)}</td><td>{String(f.technical?.codec||"—")} · {decimal(Number(f.technical?.sample_rate||0)/1000,3)} kHz</td><td>{String(f.technical?.dr||"—")}</td></tr>)}</tbody></table></div>
  <p>Přílohy · {draft.payload.files.filter(f=>f.role!=="audio").length} · výběr v kroku Obaly a soubory</p>
 
@@ -441,7 +441,7 @@ export function ImportWorkspace({openRelease}:{openRelease?:(id:string)=>void}={
  <footer className="s-tools">
  {step>0&&<button disabled={busy} onClick={()=>navigate(order[step-1])}>Zpět</button>}
  <small>{dirty?(error?"Nepodařilo se uložit":busy?"Ukládám…":"Čeká na uložení…"):draft.state==="draft"?"Uloženo":state(draft.state)}</small>
- {step<order.length-2&&<button disabled={!editable||!audio.length} onClick={()=>navigate(order[step+1])}>Pokračovat</button>}
+ {step<order.length-2&&<button disabled={!editable||!audio.length||audio.some(f=>!suitable(f))} onClick={()=>navigate(order[step+1])}>Pokračovat</button>}
  </footer></Wizard>}
  </>}
  {area==="sources"&&<section><h2>Originály po importu</h2>{ready&&!sources.length&&<p>Žádné originály nečekají na rozhodnutí.</p>}{sources.map(s=><button key={s.id} onClick={()=>void run(()=>showJob(s.id))}>{s.folders.join(", ")} · {s.state==="failed"?"Vyžaduje pozornost":s.state==="pending"?"Probíhá odstranění":"Rozhodnout"}</button>)}</section>}
@@ -453,6 +453,8 @@ export function ImportWorkspace({openRelease}:{openRelease?:(id:string)=>void}={
  {job.state==="completed"&&<>{job.cover_credit&&<p>Obal: {job.cover_credit.license} {job.cover_credit.source.startsWith("https://")&&<a href={job.cover_credit.source} target="_blank" rel="noreferrer">Zdroj</a>}</p>}<p>Indexace dokončena · {job.excluded??0} neimportovaných souborů · {decimal(job.elapsed)} s celkem · {decimal(job.stage_seconds)} s příprava</p>{job.release_id&&openRelease&&<button onClick={()=>openRelease(job.release_id!)}>Otevřít album v knihovně</button>}
  <p>Originály: {job.cleanup?.state==="pending"?"Probíhá kontrola a odstranění":job.cleanup?.state==="completed"?"Kontrola dokončena":job.cleanup?.state==="failed"?"Nelze bezpečně odstranit":"Čeká na rozhodnutí"}</p>{job.cleanup?.error==="InterruptedCleanup"&&<p role="alert">Odstranění bylo přerušeno. Zkontrolujte soubory před dalším rozhodnutím.</p>}{job.cleanup?.files?.map(f=><small key={f.source}>{f.source} · {f.recovery==="conflict"?"zkontrolujte skrytý soubor .resoneth- ve zdrojové složce":f.recovery==="restored"?"obnoven původní název":f.state==="removed"?"odstraněno":f.state==="absent"?"již chybí":"ponecháno"} </small>)}
  {!!job.skipped_profiles?.length&&<p role="alert">Profily vyžadují ruční kontrolu · {job.skipped_profiles.join(", ")}</p>}
+ {job.track&&openStudio&&<button onClick={()=>openStudio(job.track!)}>Otevřít ve Studiu</button>}
+ <button onClick={()=>{saveView("import.job","");jobId.current="";setJob(null);switchTo("drafts")}}>Další import</button>
  {job.track&&<Profiles key={job.track} track={job.track}/>}
  {job.timings&&<p>{Object.entries(job.timings).map(([k,v])=>(phaseNames[k]??k)+" "+v.toLocaleString("cs-CZ",{maximumFractionDigits:3})+" s").join(" · ")}</p>}
  {job.legacy&&<p role="alert">Starší import bez ověřené identity složky. Předchozí pokus se nebude opakovat. Zvolte složku a způsob odstranění. Před potvrzením se znovu ověří identita a vazba na album.</p>}

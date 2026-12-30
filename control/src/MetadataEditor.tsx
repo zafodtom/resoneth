@@ -1,5 +1,6 @@
 import React,{useEffect,useRef,useState} from "react";
 import {api,clock} from "./api";
+import {Article} from "./Article";
 import {ProviderPicker} from "./SourcePanel";
 import {readView,saveView} from "./context";
 import "./metadata.css";
@@ -49,19 +50,21 @@ export function Compare({path,revision,rows,links,apply,close}:CompareProps){
   lock.current=true;wait(true);say("");
   try{await fn()}catch(e){say(String(e))}finally{wait(false);lock.current=false}
  }
- function search(){void run(async()=>{
+ function search(linked=false){void run(async()=>{
   reset();list(undefined);
-  const x=await api<Result>(path+"/external","POST",{revision,provider,...query});
+  const x=await api<Result>(path+"/external","POST",{revision,provider,linked,...query});
   list(x);
+  if(linked&&x.hits.length===1)await inspect(x.hits[0],x.token);
   if(!x.hits.length)say(x.state==="ready"?"Žádná shoda. Upravte dotaz.":"Zdroj není dostupný · "+x.state+(x.retry?" · opakujte za "+Math.ceil(x.retry)+" s":""));
  })}
- function choose(h:Hit){void run(async()=>{
-  const d=await api<Detail>(path+"/external/detail","POST",{revision,token:result!.token,external_id:h.external_id});
+ function choose(h:Hit){void run(()=>inspect(h,result!.token))}
+ async function inspect(h:Hit,token:string){
+  const d=await api<Detail>(path+"/external/detail","POST",{revision,token,external_id:h.external_id});
   if(d.state!=="ready"){say("Náhled není dostupný · "+d.state);return}
   reset();view({...h,...d,external_id:h.external_id});
   map(Object.fromEntries(d.local.filter(r=>r.index!==null).map(r=>[r.path,r.index!])));
   approve(d.local.filter(r=>r.strong).map(r=>r.path));
- })}
+ }
  function remote(s:Song,k:string){
   const t=tracks[pairs[s.path]];
   const album:Values={album:detail?.name||"",albumartist:detail?.credit||"",date:detail?.year||"",label:detail?.label||"",genre:detail?.genre||"",catalognumber:detail?.catalog_number||""};
@@ -118,9 +121,9 @@ export function Compare({path,revision,rows,links,apply,close}:CompareProps){
  <fieldset disabled={busy} className="metadata">
  {!detail?<><div className="s-tools"><ProviderPicker value={provider} includeMB choose={p=>{select(p);saveView("metadata.album.provider",p);list(undefined);reset()}}/>
  {(["artist","album","year"] as const).map(k=><label key={k}>{k==="artist"?"Interpret":k==="album"?"Album":"Rok"}<input maxLength={k==="year"?4:300} value={query[k]} onChange={e=>{edit({...query,[k]:e.target.value});list(undefined)}}/></label>)}
- <button onClick={search}>Vyhledat</button></div>
+ <button onClick={()=>search()}>Vyhledat</button>{relation&&<button onClick={()=>search(true)}>Načíst propojené album</button>}</div>
  <p>Místní skladby · {rows.length} {relation&&" · Propojeno s "+provider+" "+relation.external_id}</p>
- {result?.hits.map(h=><button className="metadata-hit" key={h.external_id} onClick={()=>choose(h)}>{[h.name,h.credit,h.year,h.country,h.format,h.label,h.catalog_number,h.detail,h.count&&h.count+" skl.",h.count&&Number(h.count)!==rows.length?"Rozdílný obsah":"","#"+h.external_id].filter(Boolean).join(" · ")}</button>)}</>:<>
+ {result?.hits.map(h=><button className="metadata-hit" key={h.external_id} onClick={()=>choose(h)}>{[h.name,h.credit,h.year,h.country,h.format,h.label,h.catalog_number,h.detail,provider+" "+h.external_id,h.year&&h.year===query.year&&"stejný rok",h.credit&&h.credit===query.artist&&"stejný interpret",h.count&&h.count+" skl.",h.count&&Number(h.count)!==rows.length?"Rozdílný obsah":"","#"+h.external_id].filter(Boolean).join(" · ")}</button>)}</>:<>
  <div className="s-tools"><button onClick={reset}>Zpět na výsledky</button><b>{provider} · {detail.name} · {detail.year}</b>
  <label><input type="checkbox" checked={diff} onChange={e=>filter(e.target.checked)}/> Pouze rozdíly</label></div>
  <p>{[detail.country,detail.label,detail.catalog_number].filter(Boolean).join(" · ")} {detail.url&&<a href={detail.url} target="_blank" rel="noreferrer">Otevřít zdroj</a>}</p>
@@ -198,6 +201,11 @@ export function TrackGrid({rows,change,disabled,extras}:GridProps){
  </div>
 }
 
+function SongNotes({id}:{id:string}){
+ const [show,read]=useState(false);
+ return show?<Article track={id} direct reading initialKind="track"/>:<button onClick={()=>read(true)}>Zobrazit uložené údaje</button>
+}
+
 type Album={revision:number;payload:{files:Song[];kind:string;links:Binding[]}};
 export function AlbumEditor({album,close,saved,compare=false}:{album:string;close:()=>void;saved:(a:Values)=>void;compare?:boolean}){
  const path="/studio/editor/"+encodeURIComponent(album);
@@ -239,7 +247,8 @@ export function AlbumEditor({album,close,saved,compare=false}:{album:string;clos
   return <label key={k}>{names[k]}<input maxLength={k.endsWith("date")?4:300} placeholder={v==="Různé hodnoty"?v:""} value={v==="Různé hodnoty"?"":v} onFocus={()=>edit(k)} onBlur={()=>edit("")} onChange={e=>change(Object.fromEntries(rows.map(s=>[s.path,{[k]:e.target.value}])))} /></label>
  })}</div>
  {editing&&<small>Společná změna pro celé album · {rows.length} skladeb</small>}
- <TrackGrid rows={rows} change={change}/>
+ <TrackGrid rows={rows} change={change} extras={song=><details key={song.path}><summary>Text a encyklopedie skladby</summary>
+ <SongNotes id={song.path}/></details>}/>
  {dirty&&<details><summary>Neuložené změny · {Object.keys(changes).length} skladeb · {links.length} propojení</summary>
  {rows.map((s,i)=>Object.entries(changes[s.path]||{}).map(([k,v])=><p key={s.path+k}>{title(s)} · {names[k]} · {value(original[i],k)||"—"} → {v||"—"}</p>))}
  {links.map(l=><p key={l.provider}>{l.provider} · {l.external_id} <button onClick={()=>bind(links.filter(x=>x!==l))}>Zrušit návrh propojení</button></p>)}</details>}

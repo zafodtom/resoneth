@@ -47,6 +47,8 @@ class CatalogEditor(unittest.TestCase):
             state='ready',retry=0,value=[dict(external_id='45',name='Record',country='US')] if a=='release'
             else dict(name='Record',positions=[dict(title='Z',disc=1,track=1,seconds=100)])))
         with patch.object(self.app.state.ingest,'manager',manager):
+            linked=self.api.post(self.url+'/external',json=dict(revision=self.rev,provider='Discogs',linked=True)).json()
+            self.assertEqual([x['external_id'] for x in linked['hits']],['42'])
             search=self.api.post(self.url+'/external',json=dict(revision=self.rev,provider='Discogs')).json()
             link=dict(token=search['token'],external_id='45')
             info=self.api.post(self.url+'/external/detail',json=dict(revision=self.rev,**link)).json()
@@ -60,6 +62,19 @@ class CatalogEditor(unittest.TestCase):
         def root(p):return location(dict(path=p,disc=0))[0]
         self.assertEqual(root('X/Record/CD1/a.flac'),root('X/Record/CD2/b.flac'))
         self.assertNotEqual(root('X/Record/CD1/a.flac'),root('X/Other/CD2/b.flac'))
+
+    def test_disc_evidence(self):
+        for first,second in ((23,26),(12,10),(12,13)):
+            for separate in (True,False):
+                roots=[]
+                for disc,n in enumerate((first,second),1):
+                    prefix='Record '+str(disc) if separate else 'Record'
+                    for i in range(n):
+                        root,d,conflict=location(dict(path=f'X/{prefix}/CD{disc}/{i}.flac',disc=disc,discs=2))
+                        self.assertEqual((d,conflict),(disc,False))
+                        roots.append(root)
+                self.assertEqual(len(set(roots)),2 if separate else 1)
+        self.assertTrue(location(dict(path='X/Record/CD2/1.flac',disc=1,discs=2))[2])
 
     def test_bonus_and_uncertain(self):
         local=[dict(path=str(i),role='audio',selected=True,effective=dict(title=str(i),tracknumber=str(i))) for i in range(1,15)]

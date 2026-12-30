@@ -114,7 +114,9 @@ function Page({reading,notesOnly,track,elapsed,edit,kind,onMatched,reload,manual
   const manualForm=edit&&result&&<section className="manual-fields">
       <select aria-label="Jazyk" value={lang} disabled={busy} onChange={async e=>{const code=e.target.value;if(onDirty&&JSON.stringify(data)!==JSON.stringify(local(result)?.data||{})&&!await confirmAction("Zahodit neuložené údaje?"))return;onDirty?.(false);language(code);draft(local(result,code)?.data||{});}}>
         {[...new Set(["cs","und","en","de","fr","es","it","pl","sk","ja",...variants])].map(l=><option key={l} value={l}>{l==="und"?"Bez určení jazyka":l==="cs"?"Čeština":l==="en"?"English":l}</option>)}</select>
-      {(notesOnly?["notes"]:[...fields[kind],...["name","realname","genres","styles","listing"].filter(k=>k in data&&!fields[kind].includes(k)),"external","notes"]).filter(k=>!["translation","line_map"].includes(k)||lang==="cs").map(k=><label key={k} style={{display:"block"}}>{labels[k]}
+      {(notesOnly?["notes"]:[...fields[kind],...["name","realname","genres","styles","listing"].filter(k=>k in data&&!fields[kind].includes(k)),"external","notes"]).filter(k=>!["translation","line_map"].includes(k)||lang==="cs").map(k=>k==="date"&&(kind==="album"||kind==="release")?
+        (data[k]?<p key={k}>Rok ze staršího článku · {shown(k,data[k])} (katalogový rok upravíte v údajích alba)</p>:null)
+        :<label key={k} style={{display:"block"}}>{labels[k]}
         <textarea disabled={busy} style={{width:"100%"}} maxLength={k==="date"?4:undefined} value={shown(k,data[k]||"")} onChange={e=>{draft({...data,[k]:e.target.value});onDirty?.(true);}}/></label>)}
       <button disabled={busy} onClick={()=>submit()}>Uložit ruční údaje</button>
       <button disabled={busy} onClick={()=>{draft(local(result)?.data||{});onDirty?.(false);}}>Vrátit zápis</button></section>;

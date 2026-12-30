@@ -100,7 +100,15 @@ def check(page):
     page.get_by_text('Žádné položky.').wait_for()
     nav.get_by_role('link',name='Knihovna',exact=True).click()
     tab('Alba')
+    sorting=page.get_by_label('Řadit podle',exact=True)
+    sorting.select_option('year')
     hit('Seznam')
+    assert sorting.input_value()=='year'
+    header=page.locator('.s-stream-header')
+    header.get_by_role('button',name='Rok').click()
+    header.get_by_text('Rok ↓',exact=True).wait_for()
+    assert sorting.input_value()=='year' and 'Obsah' not in header.inner_text()
+    sorting.select_option('name')
     hit('A')
     page.get_by_text('Celkem 100',exact=True).wait_for()
     page.locator('.s-stream').evaluate('el => el.scrollTop=el.scrollHeight')
@@ -195,6 +203,20 @@ def check(page):
         expect(page.get_by_text('Fronta aktualizována · Fixture · 100 skl.',exact=True)).to_be_visible()
         assert requests[-1]['scope']=='random_sample' and requests[-1]['operation']==operation
         assert not requests[-1].get('start',False)
+    nav.get_by_role('link',name='Playlisty',exact=True).click()
+    tab('Oblíbené')
+    page.locator('.playlist-rows input[type=checkbox]').first.check()
+    for mode,label in [('sequential','Nahradit a přehrát'),('random','Nahradit a přehrát náhodně')]:
+        hit('Fronta · Výběr')
+        menu.get_by_role('combobox').select_option('other')
+        menu.get_by_role('button',name=label,exact=True).click()
+        with page.expect_response(lambda r:'/other/queue' in r.url and r.request.method=='POST'):
+            page.get_by_role('dialog',name='Potvrzení změny').get_by_text('Potvrdit',exact=True).click()
+        sent=requests[-1]
+        assert sent['operation']=='replace' and sent['mode']==mode and sent['start']
+        assert sent['scope']=='playlist' and sent['value']=='liked' and len(sent['values'])==1
+        assert 'playlist_revision' in sent and sent['playlist_sort']=='name'
+    nav.get_by_role('link',name='Přehled',exact=True).click()
     page.unroute('**/api/v1/players/fixture/queue*')
     page.unroute('**/api/v1/players')
     tips=[]

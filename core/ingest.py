@@ -84,6 +84,7 @@ class Preview(Revision):
     release_id:str=Field(default="",max_length=80)
 
 class ProviderSearch(Revision):
+    linked:bool=False
     artist:str=Field(default='',max_length=300)
     album:str=Field(default='',max_length=300)
     year:str=Field(default='',pattern=r'^(?:[0-9]{4})?$')
@@ -564,6 +565,23 @@ class Ingest:
         t=dict((audio or {}).get('effective',{}))
         if body.artist.strip():t['artist']=t['albumartist']=body.artist.strip()
         if body.album.strip():t['album']=body.album.strip()
+        if body.linked:
+            # Resolve only the saved identity in the current revision, never a caller-supplied ID.
+            from .metadata_manager import Result
+            links=[l['external_id'] for l in row['payload'].get('links',[]) if l['provider']==body.provider]
+            if len(links)!=1 or body.provider not in self.manager.adapters:
+                raise HTTPException(409,'Vazba již není jednoznačná nebo zdroj není dostupný.')
+            key=links[0]
+            if body.provider=='MusicBrainz':
+                from uuid import UUID
+                try:valid=str(UUID(key))==key
+                except ValueError:valid=False
+            else:valid=key.isascii() and key.isdigit()
+            if not valid:raise HTTPException(409,'Ověřte identitu zdroje.')
+            hit=dict(external_id=key,name=t.get('album',''),credit=t.get('albumartist',''),year='',detail='Uložená vazba')
+            with self.lock:
+                self.comparison_row(id,body.revision)
+                return self.remember_hits(id,body,[hit],Result('ready'))
         if not t.get('album') or not (t.get('albumartist') or t.get('artist')):
             raise HTTPException(422,'Doplňte album a interpreta.')
         result=self.manager.attempt(body.provider,'release',dict(album=t['album'],album_artist=t.get('albumartist',''),
