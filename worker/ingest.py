@@ -628,6 +628,31 @@ def heartbeat_state(root,requests,results):
         'requests_readable':os.access(requests,os.R_OK|os.X_OK),
         'results_writable':os.access(results,os.W_OK|os.X_OK)})
 
+def retire_singles_stage(root,key,journal):
+    """Only after Core retires the published transaction; never remove a file."""
+    if not journal.exists():return
+    old=read_json(journal)
+    if old.get('phase')!='published' or not old.get('singles'):return
+    if old.get('id')!=key or not old.get('staging_id'):raise ValueError('Missing staging identity')
+    path=safe_path(root,'_import/'+key,missing=True)
+    if not path.exists():return
+    parent=os.open(path.parent,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    try:
+        # Keep the original journal when the directory is nonempty or has
+        # changed identity. rmdir cannot delete anything inside it.
+        fd=os.open(key,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=parent)
+        try:
+            st=os.fstat(fd)
+            if [st.st_dev,st.st_ino]!=old['staging_id'] or os.listdir(fd):
+                raise ValueError('Singles staging requires inspection')
+            final=os.stat(key,dir_fd=parent,follow_symlinks=False)
+            if (final.st_dev,final.st_ino)!=(st.st_dev,st.st_ino):raise ValueError('Staging replaced')
+            os.rmdir(key,dir_fd=parent)
+            os.fsync(parent)
+        finally:os.close(fd)
+    finally:os.close(parent)
+
+
 def run_once(root,requests,results):
     atomic_json(results/'heartbeat.json',heartbeat_state(root,requests,results))
     for marker in requests.glob('*.retire'):
@@ -635,6 +660,7 @@ def run_once(root,requests,results):
             key=uuid_text(marker.stem)
             data=read_json(marker)
             if data['id']!=key or any(requests.glob(key+'.*.json')):continue
+            retire_singles_stage(root,key,results/(key+'.journal.json'))
             for suffix in ('analyze.json','stage.json','publish.json','cleanup.json','sources.json',
                            'progress.json','journal.json','cleanup-started','sources-started'):
                 (results/(key+'.'+suffix)).unlink(missing_ok=True)

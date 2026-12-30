@@ -654,6 +654,18 @@ class ImportFixture(unittest.TestCase):
         self.assertFalse(list(self.requests.glob('*.sources.json')))
         self.assertTrue(self.source.exists())
 
+    def test_alpha19_preflight_same_schema_and_cleanup_guard(self):
+        script=Path('scripts/alpha19-preflight.sh')
+        subprocess.run(['sh','-n',str(script)],check=True)
+        code=script.read_text(encoding='utf-8')
+        self.assertIn("h['schema']==8 and h['version']=='0.9.0-alpha.18'",code)
+        scope={'json':json}
+        exec(code[code.index('def check_import_idle'):code.index('\ncheck_import_idle(src)')],scope)
+        with self.store.connect() as db:
+            scope['check_import_idle'](db)
+            db.execute("INSERT INTO settings VALUES('pending-source:test',?)",(json.dumps({'request':{'id':'active'}}),))
+            with self.assertRaises(SystemExit):scope['check_import_idle'](db)
+
     def test_preflight_blocks_inflight_cleanup_and_checks_restored_snapshot(self):
         script=Path('scripts/alpha16-preflight.sh')
         subprocess.run(['sh','-n',str(script)],check=True)

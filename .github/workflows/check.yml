@@ -39,3 +39,21 @@ jobs:
           PYTHONPATH=. python tests/bench_alpha18_browser.py
       - name: Isolated Import Worker Compose and recovery smoke
         run: PYTHONPATH=. python tests/ingest_container.py
+      - name: Validate source-only Thor candidate
+        id: candidate
+        if: github.ref == 'refs/heads/dev'
+        run: |
+          if [ "$(cat VERSION)" = "0.9.0-alpha.19" ]; then
+            python scripts/alpha19_candidate.py "$RUNNER_TEMP/resoneth-candidate"
+            ls -lh "$RUNNER_TEMP/resoneth-candidate"
+            (cd "$RUNNER_TEMP/resoneth-candidate" && sha256sum -c *.sha256)
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Retain Thor candidate
+        if: steps.candidate.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Resoneth-Thor-${{ github.sha }}
+          path: ${{ runner.temp }}/resoneth-candidate/
+          if-no-files-found: error
+          retention-days: 30

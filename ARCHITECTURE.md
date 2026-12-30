@@ -1,6 +1,6 @@
 # Technická specifikace / Architecture
 
-**[Alpha.19 A · výsledky / evidence](docs/ALPHA19_A.md)** · Studio používá GET/PUT studio/editor/{album}. Revize zahrnuje členství i vazby. Původní tagy se čtou na vyžádání. Import pracuje s oddělenou revizí návrhu. Stav určuje detail úlohy. / The editor validates one album per transaction. Only the Worker writes verified media copies. Existing Singles directories use journaled file moves with no replacement.
+**[Alpha.19 B · stav / evidence](docs/ALPHA19_B.md)** · 0.9.0-alpha.19 na dev; SQLite v8, protocol 1. [Thor candidate & rollback](docs/ALPHA19_THOR.md). Praktická akceptace a nasazení pouze vlastníkem. / Candidate requires both exact-SHA checks. No merge, tag or release.
 
 **Aktivní plán / Active scope 2026-12-30** · [alpha.19 Stabilization & Refinement](docs/ALPHA19.md) · [A/B](docs/ALPHA19_HANDOFF.md). E00 schváleno. Sdílený editor, sedm kroků, Singles bez přepisu. SQLite v8, protocol v1, dev only. Alpha.18 is the implementation baseline. Older scope and step counts are historical where superseded.
 

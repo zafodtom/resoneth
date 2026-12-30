@@ -54,7 +54,20 @@ def check(page):
     save.focus()
     assert save.get_attribute('title')=='Uložit'
     assert save.evaluate('e=>e.getBoundingClientRect().height')==32
+    held_lists=[]
+    def delay_playlist_list(route):
+        if route.request.method=='GET':held_lists.append(route)
+        else:route.continue_()
+    page.route('**/studio/playlists',delay_playlist_list)
     save.click()
+    dialog.get_by_role('button',name='Ukládám playlist…').wait_for()
+    for _ in range(100):
+        if held_lists:break
+        page.wait_for_timeout(50)
+    assert held_lists,'Missing refresh after playlist creation'
+    assert dialog.get_by_role('button',name='Ukládám playlist…').is_disabled()
+    for route in held_lists:route.fulfill(response=route.fetch())
+    page.unroute('**/studio/playlists',delay_playlist_list)
     page.get_by_text('Smoke test',exact=True).wait_for()
     nav.get_by_role('link',name='Knihovna',exact=True).click()
     tab('Alba')
@@ -599,6 +612,8 @@ def main(root):
             for width in (390,1024,1440):
                 page.set_viewport_size({'width':width,'height':820})
                 assert page.evaluate('document.body.scrollWidth <= innerWidth')
+                icon=center.locator('.dr-album button .icon').first
+                assert icon.evaluate('e=>e.getBoundingClientRect().width<=20 && e.getBoundingClientRect().height<=20'),width
             page.set_viewport_size(original)
             workspace.get_by_role('button',name='Přehled',exact=True).click()
             page.locator('.s-stats').wait_for()
@@ -791,12 +806,14 @@ def main(root):
             page.set_viewport_size(original)
             # Errors and explicit offline responses cannot enable transport.
             route_pattern="**/players/save-fixture/now-playing"
-            page.route(route_pattern,lambda r:r.fulfill(status=504,json={"detail":"synthetic timeout"}))
+            timeout_response=lambda r:r.fulfill(status=504,json={"detail":"synthetic timeout"})
+            page.route(route_pattern,timeout_response)
             expect(page.locator(".statusline")).to_contain_text("Stav se nepodařilo obnovit")
-            page.unroute(route_pattern)
-            page.route(route_pattern,lambda r:r.fulfill(json={**paused,"online":False,"track":None,"state":"stop"}))
+            page.unroute(route_pattern,timeout_response)
+            offline_response=lambda r:r.fulfill(json={**paused,"online":False,"track":None,"state":"stop"})
+            page.route(route_pattern,offline_response)
             expect(page.locator(".now h1")).to_have_text("Přehrávač offline")
-            page.unroute(route_pattern)
+            page.unroute(route_pattern,offline_response)
             expect(page.locator(".statusline")).to_contain_text("Pozastaveno")
             # Player->Studio must follow the actual artist identity, not the
             # shared displayed text. The fixture never contacts a real player.

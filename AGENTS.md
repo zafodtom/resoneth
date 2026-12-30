@@ -1,6 +1,6 @@
 # Development instructions
 
-**[Alpha.19 A · výsledky / evidence](docs/ALPHA19_A.md)** · Pokračování po A pouze po ručním přepnutí modelu vlastníkem. B nejprve ověří SHA a oba běhy. / Resume with B after the owner switches model and checks are verified.
+**[Alpha.19 B · stav / evidence](docs/ALPHA19_B.md)** · 0.9.0-alpha.19 na dev; SQLite v8, protocol 1. [Thor candidate & rollback](docs/ALPHA19_THOR.md). Praktická akceptace a nasazení pouze vlastníkem. / Candidate requires both exact-SHA checks. No merge, tag or release.
 
 **Aktivní plán / Active scope 2026-12-30** · [alpha.19 Stabilization & Refinement](docs/ALPHA19.md) · [A/B](docs/ALPHA19_HANDOFF.md). E00 schváleno. Sdílený editor, sedm kroků, Singles bez přepisu. SQLite v8, protocol v1, dev only. Alpha.18 is the implementation baseline. Older scope and step counts are historical where superseded.
 

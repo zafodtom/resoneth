@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0-alpha.19 · Stabilization & Refinement · dev
+
+- Sdílený transakční editor alba a skladeb, porovnávání poskytovatelů a sedmikrokový import s odděleným rozhodnutím o originálech.
+- Bezpečné append Singles s žurnálem, shodná geometrie knihovny a playlistů, kompaktní filtry, vnořené dialogy, galerie a stav Playeru.
+- Shared metadata drafts, safe Singles append and retirement, responsive UI, catalog/playlist filters, localized values. SQLite v8, protocol 1; audio unchanged.
+- [Evidence and remaining acceptance](docs/ALPHA19_B.md), [Thor upgrade and rollback](docs/ALPHA19_THOR.md). No deployment, merge or release.
+
 ## 0.9.0-alpha.18 · dev · blocks A/B
 
 - SQLite v8 a fyzická alba, typy, více disků, vazby interpretů a obnova ze starších verzí.

@@ -69,6 +69,18 @@ def smoke(root):
     assert db.one('SELECT state FROM import_jobs')['state']=='completed'
     assert db.one('SELECT title FROM tracks')['title']=='Published'
     assert file_hash(file)==original and db.all('PRAGMA foreign_key_check')==[]
+    # Reopen the persisted v8 fixture in the freshly built Core image, not just
+    # a host Store instance. The synthetic mount is the only persistent data.
+    health=compose('run','--rm','--no-deps','-T','-e','RESONETH_DB=/data/fixture.sqlite','core','python','-c',
+        "import os,sqlite3; from pathlib import Path; from core.main import create_app,APP_VERSION; "
+        "assert os.geteuid()!=0 and not os.access('/music',os.W_OK); "
+        "app=create_app(); "
+        "assert app.state.store.one('SELECT title FROM tracks')['title']=='Published'; "
+        "assert app.state.store.all('PRAGMA foreign_key_check')==[]; "
+        "assert sqlite3.connect('/data/fixture.sqlite').execute('PRAGMA user_version').fetchone()==(8,); "
+        "assert Path('/app/control/dist/index.html').is_file(); print('Core v8 reopen OK',APP_VERSION)")
+    assert 'Core v8 reopen OK' in health,health
+    print(health.strip())
     print('Isolated Compose worker, staged FLAC change and restart recovery passed')
 
 if __name__=='__main__':

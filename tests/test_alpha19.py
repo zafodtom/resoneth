@@ -196,6 +196,29 @@ class Singles(unittest.TestCase):
         self.assertFalse(f.source.exists())
         self.assertEqual(later.read_bytes(),b'later addition')
         self.assertEqual(self.other.read_bytes(),b'preserve')
+        stage=f.music/'_import'/job['id']
+        # Receipt and source decision are closed; Core alone issues retire.
+        f.ingest.retire_ipc()
+        ingest.run_once(f.music,f.requests,f.results)
+        self.assertFalse(stage.exists())
+        self.assertFalse(j.exists())
+
+    def test_retire_nonempty_singles_stage_preserves_evidence(self):
+        from worker import ingest
+        from core.ingest_shared import atomic_json
+        f=self.f
+        plan=self.plan()
+        job=f.confirm(self.d,plan)
+        f.step_publish()
+        ingest.run_once(f.music,f.requests,f.results)
+        journal=f.results/(job['id']+'.journal.json')
+        stage=f.music/'_import'/job['id']
+        extra=stage/'unknown.txt'
+        extra.write_bytes(b'preserve')
+        with self.assertRaises(ValueError):
+            ingest.retire_singles_stage(f.music,job['id'],journal)
+        self.assertEqual(extra.read_bytes(),b'preserve')
+        self.assertTrue(journal.exists())
 
     def test_rollback_only_own_file(self):
         from worker import ingest

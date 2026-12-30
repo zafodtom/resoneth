@@ -1,6 +1,6 @@
 # Rozhodnutí / Decisions
 
-**[Alpha.19 A · výsledky / evidence](docs/ALPHA19_A.md)** · Řazení obou pohledů má jediný stav. Oba způsoby spuštění playlistu zůstávají v nabídce fronty. O sloučení alb nerozhoduje podobnost názvu. / Shared ordering, explicit playlist start modes and physical album identity are retained.
+**[Alpha.19 B · stav / evidence](docs/ALPHA19_B.md)** · 0.9.0-alpha.19 na dev; SQLite v8, protocol 1. [Thor candidate & rollback](docs/ALPHA19_THOR.md). Praktická akceptace a nasazení pouze vlastníkem. / Candidate requires both exact-SHA checks. No merge, tag or release.
 
 **Aktivní plán / Active scope 2026-12-30** · [alpha.19 Stabilization & Refinement](docs/ALPHA19.md) · [A/B](docs/ALPHA19_HANDOFF.md). E00 schváleno. Sdílený editor, sedm kroků, Singles bez přepisu. SQLite v8, protocol v1, dev only. Alpha.18 is the implementation baseline. Older scope and step counts are historical where superseded.
 
@@ -300,3 +300,8 @@ Preserve physical identity across proven moves, keep ambiguous roots separate an
 ## Alpha.18 B · candidate handoff
 
 [Audit 46 ID and AT-01–14](docs/ALPHA18_B.md). Block B follows the verified A checkpoint. Canonical person keys in catalog preserve legacy raw name links; playlist filter and selected item IDs share selection across copy and playback. Exact-head CI and archive evidence are supplied with the pinned candidate, not inferred from documentation. Owner-only migration and practical acceptance; no deployment, merge, tag or release.
+
+
+## Alpha.19 B
+
+Společná geometrie katalogu a playlistu, lokální scroll na úzkých displejích (nezatajovat technické sloupce), původ katalogového přepisu oddělit od identity poskytovatele. Prázdný staging append Singles lze odstranit až po explicitním IPC retirement, jen ověřený inode a prázdný adresář. / Shared geometry; internal scroll and verified empty-stage retirement only.

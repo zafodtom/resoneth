@@ -1,6 +1,6 @@
 # Alpha.19 · plán a předání / plan and handoff
 
-**[Alpha.19 A · výsledky / evidence](ALPHA19_A.md)** · Po ručním přepnutí na GPT-6.2 Sol High pokračovat blokem B. Nejprve ověřit aktuální dev HEAD, Checks a Windows Player, načíst ALPHA19.md a výsledky A včetně omezení E00. Dokončit zbývající body B01–B07 a zastavit po předání kandidáta. / Manual switch only. Verify the current SHA before B.
+**[Alpha.19 B · výsledky / evidence](ALPHA19_B.md)** · [A evidence](ALPHA19_A.md). B navázal na schválenou specifikaci. [Thor kandidát a rollback](ALPHA19_THOR.md). Pokračování pouze praktickou akceptací vlastníka po obou úspěšných bězích na přesném SHA, bez merge, tagu či release.
 
 [Schválený rozsah a akceptace](ALPHA19.md). 30. 12. 2026. A01 dokumentace, A02 porovnání, A03 párování, osoby a transakce, A04 Studio, A05 průvodce, A06 obaly, Artwork, Singles a cíle, A07 obnova a originály, A08 katalog/playlisty, A09 diagnostika disků, A10 izolovaná regrese a přesné CI. B01 knihovna, B02 ergonomie, B03 responzivita, B04 retest nálezů, B05 výkon, B06 regrese, B07 dokumentace, CI a kandidát. [Výchozí AT-01–14](ALPHA18.md) přebírají nové kroky z E00.3.
 
