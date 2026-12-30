@@ -24,5 +24,5 @@ export function TrackHead(props:Ordering){
  </th>)}</>
 }
 export function TrackCols(){
- return <colgroup>{["36px","","","","72px","72px","64px","110px"].map((width,i)=><col key={i} style={{width}}/>)}</colgroup>
+ return <colgroup>{["36px","","","","76px","92px","64px","110px"].map((width,i)=><col key={i} style={{width}}/>)}</colgroup>
 }

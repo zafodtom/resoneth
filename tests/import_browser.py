@@ -1,4 +1,5 @@
 """Isolated UI smoke for the alpha.14 import workspace; no real media or providers."""
+import os
 import socket
 import shutil
 import tempfile
@@ -77,6 +78,10 @@ def check(root):
             detail=page.get_by_role('dialog',name='Detail skladby')
             page.set_viewport_size(dict(width=390,height=844))
             assert detail.evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+            evidence=os.getenv('RESONETH_UI_EVIDENCE')
+            if evidence:
+                Path(evidence).mkdir(parents=True,exist_ok=True)
+                page.screenshot(path=Path(evidence)/'import-detail-390.png')
             detail.get_by_label('Název',exact=True).fill('Cancelled name')
             detail.get_by_role('button',name='Zrušit',exact=True).click()
             assert table.get_by_role('textbox',name='Název').input_value()=='Tone'
@@ -92,6 +97,8 @@ def check(root):
                 sizes=cards.locator('.import-thumb').evaluate_all('els=>els.map(e=>[e.clientWidth,e.clientHeight])')
                 assert all(abs(w-h)<=2 and abs(w-sizes[0][0])<=2 for w,h in sizes), (width,sizes)
                 assert dialog.evaluate('e=>e.scrollWidth<=e.clientWidth+1'),width
+                if evidence and width in (360,1440):
+                    page.screenshot(path=Path(evidence)/f'import-artwork-{width}.png')
             page.set_viewport_size(dict(width=1200,height=800))
             dialog.get_by_role('button',name='Zavřít',exact=True).click()
             page.get_by_role('button',name='Chybové úlohy').click()

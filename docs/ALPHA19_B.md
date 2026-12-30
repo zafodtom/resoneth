@@ -5,7 +5,7 @@ Výchozí stav B: dev `0fc3d739fc57b1bca8f9f8f626e76c462ea73d7f`, oba přesné b
 
 ## Registr 49 požadavků
 
-D = implementace dokončena, I = cílená izolovaná evidence z A nebo B; U = dosud nutné ověření praktického použití a finální CI. U neznamená neimplementováno. Přesné podmínky A se nemění. Všechny reálné zápisy a poruchové zkoušky vlastníka musí proběhnout pouze v syntetické knihovně. 
+D = implementace dokončena, I = cílená izolovaná evidence z A nebo B; U = dosud nutné ověření praktického použití a finální CI. U neznamená neimplementováno. Přesné podmínky A se nemění. Všechny reálné zápisy a poruchové zkoušky vlastníka musí proběhnout pouze v syntetické knihovně.
 
 | ID | Stav implementace | Důkaz / změna a omezení |
 |---|---|---|
@@ -74,7 +74,7 @@ Původních 20 nálezů Dotu: historické stavy v ALPHA19_A.md. BUG-002/003/004,
 
 ## Výkon a ověření
 
-Izolovaně: 84 cílených testů Pythonu (alpha19, ingest, alpha18, ingest_external) PASS před rozšířením testu retirement; 10 dostupných Node testů PASS a TypeScript/Vite PASS; po doplnění retirement prošlo 85 cílených testů (včetně 14 alpha.19) a zvlášť preflight guard. Lokální úplný pokus byl nad neúplným exportem zdrojů: 251 testů, 9 chyb a 1 selhání kvůli chybějícím instalačním souborům, player/linux modulům a skriptům (nejde o PASS celého projektu). Úplná sada je na GitHubu, kde Actions má celý checkout, skutečný ffmpeg/flac, browser, Compose a Windows runner. Lokální Chromium z předchozího prostředí není dostupné.
+Izolovaně: 84 cílených testů Pythonu (alpha19, ingest, alpha18, ingest_external) PASS před rozšířením testu retirement; 10 dostupných Node testů PASS a TypeScript/Vite PASS; po doplnění retirement prošlo 85 cílených testů (včetně 14 alpha.19) a zvlášť preflight guard. Lokální úplný pokus byl nad neúplným exportem zdrojů: 251 testů, 9 chyb a 1 selhání kvůli chybějícím instalačním souborům, player/linux modulům a skriptům (nejde o PASS celého projektu). Úplná sada je na GitHubu, kde Actions má celý checkout, skutečný ffmpeg/flac, browser, Compose a Windows runner. Původní neúplný lokální export byl následně doplněn přes autorizované GitHub blob čtení. Pro mezikrok `a618dac756905061a1f63ea7e1c0c346e218a859` všech 283 souborů odpovídalo vzdáleným blob SHA, znovusestavený git tree `808bc501ed3bfa25d1dd70ab300c30a9296e69c3` i celý Git commit měly shodný hash. Zdrojový ZIP vytvořen a kontrolován skriptem, nikoli odhadnut z lokálního výřezu. Kompletní Node sada v tomto ověřeném checkoutu 13/13 a build PASS. Chromium se podařilo obnovit z lokální závislosti; Studio browser a Import browser (včetně galerie, F5, 504, publikace a ponechání originálů) prošly. Kompletní první Python běh z ověřeného checkoutu: 325 testů, jedna chyba v existujícím testu `test_mpd_stream_command_timeout` při 50 ms limitu úspěšného loopback připojení v zatíženém prostředí. Opraven **test**, nikoli MPD/audio: nezávislý delší limit pro úspěšný handshake, explicitní zablokování odpovědi na status a kontrola skutečného zachycení příkazu; cílené opakování PASS. Finální úplný běh se ověřuje na novém SHA. Vlastní prostředí nemá Docker CLI/daemon ani Windows runner; odpovídající gate zůstává v Actions. První dva nové běhy B byly při záznamu stále queued, bez výsledku; zelené A je nenahrazuje.
 
 B syntetický benchmark 25k (Python 3.12 / SQLite 3.55.0). Níže první volání, medián 3 následujících v ms, SQL. Běh souběžně s vývojovými testy v izolovaném prostředí, nikoli měření NAS ani přesný A/B experiment.
 
@@ -93,7 +93,15 @@ B syntetický benchmark 25k (Python 3.12 / SQLite 3.55.0). Níže první volán�
 | now-playing při Workeru | 51,99 | 49,06 | 8 |
 | fronta při Workeru | 29,07 | 35,06 | 7 |
 
-72 syntetických Worker dávek; preview (blokovaný i připravený): 4 scandir, 0 otevření FLAC. Staging: 2 file_hash, 1 inspect_flac, 0 analyze. Zachována integrita. V B lineární filtrace obalů, recyklace dostupných formátů ze snapshotu knihovny, zamezení zobrazení starého transportu jako aktuálního. Nedělat zásahy do audio pipeline kvůli benchmarku. CI měří API, HTTP TTFB katalogu a první vykreslený řádek zvlášť. Nevyvozovat z různých běžců procentuální zrychlení či garantovanou latenci NAS.
+72 syntetických Worker dávek; preview (blokovaný i připravený): 4 scandir, 0 otevření FLAC. Staging: 2 file_hash, 1 inspect_flac, 0 analyze. Zachována integrita. V B lineární filtrace obalů, recyklace dostupných formátů ze snapshotu knihovny, zamezení zobrazení starého transportu jako aktuálního. Nedělat zásahy do audio pipeline kvůli benchmarku. CI měří API, HTTP TTFB katalogu a první vykreslený řádek zvlášť. Stejný lokální host, 25k fixture a browser, navigace→první viditelný řádek/karta, medián 3 opakování:
+
+| Pohled | A (ms) | B mezikrok (ms) | B geometrická regrese (ms) | HTTP TTFB B geometrické měření (4 pokusy, ms) |
+|---|---:|---:|---:|---|
+| Skladby | 586,3 | 267,6 | 456,4 | 71,5 / 39,5 / 48,8 / 21,0 |
+| Alba | 1149,2 | 559,9 | 1059,3 | 215,3 / 117,5 / 235,3 / 346,6 |
+| Interpreti | 1994,6 | 1309,7 | 1438,8 | 1171,0 / 506,2 / 798,2 / 287,0 |
+
+Vliv proměnlivého zatížení hostu je patrný; nejde o kontrolovanou procentní úsporu ani garantovanou latenci NAS. Geometrická regrese 9 rozlišení × 4 pohledy (36 kombinací), shoda hlaviček a buněk globální tabulky, dokument bez horizontálního přetečení. Na snímku 1440 px byl zkrácený popisek Formát a na 360 px select řazení; poslední úprava rozšiřuje sloupec Formát a odstraňuje zbytečné padding hlaviček, kontrola nezkrácených popisků součástí benchmarku. Syntetické screenshoty 360/1440 a importní detail jsou automaticky uloženy do odděleného Actions artefaktu, ne do zdrojové verze. Windows workflow reaguje i na VERSION a tento akceptační dokument, aby dokumentační SHA nemohl obejít finální gate.
 
 ## AT-01–14
 
@@ -104,7 +112,7 @@ B syntetický benchmark 25k (Python 3.12 / SQLite 3.55.0). Níže první volán�
 | 03 | identity, alternativy, Singles; backend regresní sada | shodné názvy a četní hosté v konkrétní knihovně |
 | 04 | sedm kroků, F5, 504, mobilní detail, návrat fokusu | skutečné zpoždění proxy |
 | 05 | syntetický FLAC/Worker/Compose, restart a porovnání integrity | skutečná ACL vlastníka |
-| 06 | oddělená rozhodnutí, legacy, selhání, obnova, bezpečné retirement | žádný destruktivní test na NAS |
+| 06 | oddělená rozhodnutí, legacy, selhání, obnova, bezpečné retirement prázdného ověřeného adresáře; nevyřízený marker blokuje preflight | žádný destruktivní test na NAS |
 | 07 | řazení, strom, ID, přímé otevření, posuvné tabulky | posouvání velké skutečné knihovny |
 | 08 | playlisty, filtry, výběr, revize, kopie a příkazy fronty | dlouhé souběhy vlastníka |
 | 09 | syntetické now-playing, zpožděný/pomalý/offline stav | fyzické přehrávače mimo rozsah |

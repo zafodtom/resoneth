@@ -314,13 +314,14 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
     async def test_mpd_stream_command_timeout(self):
         path=self.root/"mpd.sock"
         captured=[]
+        release_response=asyncio.Event()
         async def handler(reader,writer):
             writer.write(b"OK MPD 0.24.4\n")
             await writer.drain()
             cmd=(await reader.readline()).decode()
             captured.append(cmd)
             if cmd.startswith("addid "): writer.write(b"Id: 7\nOK\n")
-            else: await asyncio.sleep(.2)
+            else: await release_response.wait()
             await writer.drain()
             writer.close()
         from unittest.mock import patch
@@ -337,11 +338,17 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             transport=patch("asyncio.open_unix_connection",through_tcp)
         async with server:
             with transport:
-                mpd=MPD(str(path),timeout=.05)
-                self.assertEqual(await mpd.call("addid",'file:///test "name".flac'),["Id: 7"])
-                self.assertEqual(captured[0], 'addid "file:///test '+chr(92)+'"name'+chr(92)+'".flac"'+chr(10))
-                with self.assertRaises(MPDError): await mpd.status()
-            await asyncio.sleep(.2)
+                # Give the successful handshake scheduling headroom. The second
+                # command intentionally never replies until the test releases it.
+                mpd=MPD(str(path),timeout=.5)
+                try:
+                    self.assertEqual(await mpd.call("addid",'file:///test "name".flac',timeout=3),["Id: 7"])
+                    self.assertEqual(captured[0], 'addid "file:///test '+chr(92)+'"name'+chr(92)+'".flac"'+chr(10))
+                    with self.assertRaises(MPDError): await mpd.status()
+                    self.assertEqual(captured[-1],"status\n")
+                finally:
+                    release_response.set()
+            await asyncio.sleep(.05)
 
     async def test_validation_before_clear_and_idempotent_command(self):
         await self.command("sync",revision=1,items=self.entries[:WINDOW])

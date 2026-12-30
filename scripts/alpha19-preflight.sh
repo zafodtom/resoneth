@@ -76,6 +76,8 @@ def check_import_idle(db):
         raise SystemExit('STOP: active import reservation')
     if db.execute("SELECT 1 FROM import_drafts WHERE state IN ('analyzing','analysis_paused','confirmed','discarding','discard_failed')").fetchone():
         raise SystemExit('STOP: unfinished preparation or draft cleanup')
+    if db.execute("SELECT 1 FROM settings WHERE key GLOB 'retire-ipc:*'").fetchone():
+        raise SystemExit('STOP: pending Worker IPC retirement; wait or inspect retained staging evidence')
     for value, in db.execute("SELECT value FROM settings WHERE key GLOB 'pending-source:*'"):
         item=json.loads(value)
         if item.get('request') or (item.get('cleanup') or {}).get('state') in ('pending','failed'):

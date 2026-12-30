@@ -338,3 +338,8 @@ progress{accent-color:var(--gold)}
  .catalog-controls>select{min-width:84px;max-width:none!important}
  .catalog-order{margin-inline-start:auto}
 }
+/* The sort selector keeps its label intact even inside the compact mobile toolbar. */
+.catalog-controls .catalog-order select{min-width:102px;max-width:132px}
+@media(max-width:600px){.catalog-controls .catalog-order{flex:0 0 auto}}
+
+.s-content .s-stream .catalog-table th .s-sort-head,.playlist-rows .data-grid th .s-sort-head{padding:0;overflow:visible;text-overflow:clip;white-space:nowrap}

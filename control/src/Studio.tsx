@@ -184,7 +184,7 @@ export default function Studio(props:Props){
   const widths=history?["48px","24%","17%","17%","18%","74px","78px","58px","86px"]:
     section==="artists"?["36px","","76px","90px","104px","118px"]:
     section==="albums"?["36px","","","64px","76px","68px","90px","118px"]:
-    ["36px","48px","","","","76px","78px","68px","118px"];
+    ["36px","48px","","","","76px","92px","68px","118px"];
   const columns=globalTracks?<TrackCols/>:<colgroup>{widths.map((width,i)=><col key={i} style={{width}}/>)}</colgroup>;
   const ordering={sort,desc:desc==="true",change:(sort:string,descending:boolean)=>setLoc({...loc,params:{...params,sort,desc:String(descending)},mark:bookmark()})};
   const sortHead=(field:string,label:string)=>playlist?label:<CatalogSort field={field} label={label} {...ordering}/>;

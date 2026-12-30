@@ -7,6 +7,8 @@ on:
       - core/**
       - protocol/**
       - tests/windows_live.py
+      - VERSION
+      - docs/ALPHA19_B.md
       - .github/workflows/windows.yml
   workflow_dispatch:
 permissions:

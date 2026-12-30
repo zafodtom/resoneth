@@ -101,7 +101,7 @@ export function Compare({path,revision,rows,links,apply,close,changes}:ComparePr
   if(diff&&left===right&&!edited)return null;
   const n=picked.filter(Boolean).length;
   return <div key={k} className="metadata-pair">
-   <small>{names[k]} {group.some(s=>manual(s,k))?"· ručně":""} {n&&n<group.length?" · "+n+"/"+group.length:""}</small>
+   <small>{names[k]} {group.some(s=>manual(s,k))?"· ručně":group.some(s=>s.provenance?.[k]?.source)?"· "+([...new Set(group.map(s=>origin(s.provenance?.[k]?.source)).filter(Boolean))].join(" / ")):""} {n&&n<group.length?" · "+n+"/"+group.length:""}</small>
    <button aria-pressed={!n} onClick={()=>change(group,[k],"keep")}>{left||"—"}</button>
    <button disabled={!right||!canCopy} aria-pressed={!!n&&!edited} onClick={()=>change(group,[k],"source")}>{right||"—"}</button>
    <button title="Upravit hodnotu" aria-label={"Upravit "+names[k]} onClick={()=>change(group,[k],"manual",n?picked.find(Boolean)!.v:left==="Různé hodnoty"?"":left)}>✎</button>

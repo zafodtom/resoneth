@@ -665,6 +665,9 @@ class ImportFixture(unittest.TestCase):
             scope['check_import_idle'](db)
             db.execute("INSERT INTO settings VALUES('pending-source:test',?)",(json.dumps({'request':{'id':'active'}}),))
             with self.assertRaises(SystemExit):scope['check_import_idle'](db)
+            db.execute("DELETE FROM settings WHERE key='pending-source:test'")
+            db.execute("INSERT INTO settings VALUES('retire-ipc:test','[]')")
+            with self.assertRaises(SystemExit):scope['check_import_idle'](db)
 
     def test_preflight_blocks_inflight_cleanup_and_checks_restored_snapshot(self):
         script=Path('scripts/alpha16-preflight.sh')

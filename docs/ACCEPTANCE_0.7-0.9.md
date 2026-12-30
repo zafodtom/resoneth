@@ -1,6 +1,6 @@
 # Resoneth 0.7–0.9 · souhrnná akceptace / combined acceptance
 
-**[Alpha.19 A · výsledky / evidence](ALPHA19_A.md)** · Alpha.19 A má vlastní matici 49 ID, výsledky izolace a meze důkazů. / See the evidence table for remaining owner acceptance.
+**[Alpha.19 B · stav / evidence](ALPHA19_B.md)** · Matice 49 ID, AT-01–14, omezení, [Thor](ALPHA19_THOR.md) a [Dot](ALPHA19_DOT.md). Praktická akceptace alpha.19 je otevřená; kandidát musí projít oběma CI na přesném SHA. / Owner-only practical acceptance.
 
 ## Alpha.8 · Studio Preview · prakticky NEOVĚŘENO
 

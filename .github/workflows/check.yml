@@ -29,14 +29,26 @@ jobs:
       - run: npm test && npm run build
         working-directory: control
       - name: Studio browser smoke test
+        env:
+          RESONETH_UI_EVIDENCE: ${{ runner.temp }}/resoneth-ui-evidence
         run: |
           pip install 'playwright>=1.50,<2'
           PYTHONPATH=. python tests/studio_browser.py
           PYTHONPATH=. python tests/import_browser.py
-      - name: Alpha.18 synthetic 25k benchmark
+      - name: Synthetic 25k benchmark and responsive layout
+        env:
+          RESONETH_UI_EVIDENCE: ${{ runner.temp }}/resoneth-ui-evidence
         run: |
           PYTHONPATH=. python tests/bench_alpha17.py
           PYTHONPATH=. python tests/bench_alpha18_browser.py
+      - name: Retain synthetic GUI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Resoneth-synthetic-UI-${{ github.sha }}
+          path: ${{ runner.temp }}/resoneth-ui-evidence/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Isolated Import Worker Compose and recovery smoke
         run: PYTHONPATH=. python tests/ingest_container.py
       - name: Validate source-only Thor candidate
