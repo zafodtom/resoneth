@@ -129,6 +129,10 @@ Při opakování testu publikace se jednou neobjevilo Dokončení v limitu 45 s.
 
 Nad dokumentačním commitem `23ae86caf97feacbdf320a85937f7fb7b0ef589c` jsme doplnili kontrolu dostupnosti v revizi alba, odmítnutí dvou vazeb téhož poskytovatele v jedné transakci a ochranu při rozporu nového čísla disku s jednoznačnou složkou CD. Syntetický test upravuje současně dva řádky a ověřuje, že chyba druhého vrátí i první. Editace se nedotýká uloženého audia. Po doplnění těchto kontrol prošlo v izolaci všech 83 cílených testů, z toho 12 pro alpha.19.
 
+Na následném syntetickém katalogu s 22 584 skladbami, 904 alby a 91 interprety prošly dvě stránky po 50 položkách bez překryvu pro název a DR skladeb, rok alb a počet alb interpreta. Při prvním porovnání 14/11 se stejně dlouhými skladbami si názvy „Píseň 1“ a „Píseň 11“ konkurovaly o stejný výsledek. Na commitu `add78eb519582c73a2eb7adf9f76c0642d1285ec` se tak navrhlo jen 10 jistých párů. Následná oprava rozlišuje číselné části názvů, upřednostňuje ověřenou identitu nahrávky a jednoznačnou shodu pozice a názvu. Při shodné síle více kandidátů je nutná ruční volba. Nová regrese zahrnuje i opačné pořadí vstupů.
+
+Po opravě se v izolaci přes API s náhradou externího adaptéru spárovalo 11 položek, 3 bonusy zůstaly bez přiřazení a po uložení se změnil jen jeden vybraný řádek. Stará revize byla odmítnuta, kontrola cizích klíčů bez chyb. Po rozšíření na 13 případů alpha.19 prošlo 84 cílených testů.
+
 Finální SHA je společný commit této evidence, Core a testu. Oba běhy pro tento SHA najde B v Actions podle hodnoty dev HEAD předané v chatu. Windows Player má filtr na cesty a u samostatného dokumentačního commitu se nespouští.
 
 ## Co musí převzít B

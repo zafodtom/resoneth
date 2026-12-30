@@ -110,6 +110,28 @@ class CatalogEditor(unittest.TestCase):
                 self.assertEqual(len(set(roots)),2 if separate else 1)
         self.assertTrue(location(dict(path='X/Record/CD2/1.flac',disc=1,discs=2))[2])
 
+    def test_bonus_titles_do_not_steal_a_position(self):
+        def song(i):
+            return dict(path=str(i),role='audio',selected=True,technical=dict(duration=180),
+                        effective=dict(title='Píseň '+str(i),tracknumber=str(i+1)))
+        local=[song(i) for i in range(14)]
+        remote=[dict(disc=1,track=i+1,title='Píseň '+str(i),seconds=180) for i in range(11)]
+        for bonus in ('Píseň 11','Píseň 1','Píseň 1a'):
+            local[11]['effective']['title']=bonus
+            for rows in (local,list(reversed(local))):
+                result={r['path']:r for r in compare(rows,remote)}
+                self.assertEqual([result[str(i)]['index'] for i in range(14)],list(range(11))+[None]*3)
+                self.assertTrue(all(result[str(i)]['strong'] for i in range(11)))
+        local[11]['effective']['title']='Píseň 11'
+        self.assertIsNone(compare(local[11:],remote)[0]['index'])
+        remote[1]['external_id']='confirmed'
+        local[11]['recording_id']='confirmed'
+        chosen=compare(local,remote)
+        self.assertEqual(chosen[11]['index'],1)
+        self.assertIsNone(chosen[1]['index'])
+        local[12]['recording_id']='confirmed'
+        self.assertTrue(all(compare(local,remote)[i]['index'] is None for i in (1,11,12)))
+
     def test_bonus_and_uncertain(self):
         local=[dict(path=str(i),role='audio',selected=True,effective=dict(title=str(i),tracknumber=str(i))) for i in range(1,15)]
         remote=[dict(disc=1,track=i,title=str(i)) for i in range(1,12)]
