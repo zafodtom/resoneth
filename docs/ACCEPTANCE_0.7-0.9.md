@@ -1,5 +1,7 @@
 # Resoneth 0.7–0.9 · souhrnná akceptace / combined acceptance
 
+**[Alpha.19 A · výsledky / evidence](ALPHA19_A.md)** · Alpha.19 A má vlastní matici 49 ID, výsledky izolace a meze důkazů. / See the evidence table for remaining owner acceptance.
+
 ## Alpha.8 · Studio Preview · prakticky NEOVĚŘENO
 
 Výchozí preview d5f373c prošlo [Checks](https://github.com/zafodtom/resoneth/actions/runs/51314784933) a [Windows](https://github.com/zafodtom/resoneth/actions/runs/51314784724). Předchozí 1a6062a odhalilo staré očekávání obnovy MB bez zapnutého adaptéru. Test nyní rozlišuje zapnutý a vypnutý zdroj. Následující rozšíření získávání údajů o edici ověřit na jeho vlastním SHA.

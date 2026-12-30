@@ -1,5 +1,7 @@
 # Technická specifikace / Architecture
 
+**[Alpha.19 A · výsledky / evidence](docs/ALPHA19_A.md)** · Studio používá GET/PUT studio/editor/{album}. Revize zahrnuje členství i vazby. Původní tagy se čtou na vyžádání. Import pracuje s oddělenou revizí návrhu. Stav určuje detail úlohy. / The editor validates one album per transaction. Only the Worker writes verified media copies. Existing Singles directories use journaled file moves with no replacement.
+
 **Aktivní plán / Active scope 2026-12-30** · [alpha.19 Stabilization & Refinement](docs/ALPHA19.md) · [A/B](docs/ALPHA19_HANDOFF.md). E00 schváleno. Sdílený editor, sedm kroků, Singles bez přepisu. SQLite v8, protocol v1, dev only. Alpha.18 is the implementation baseline. Older scope and step counts are historical where superseded.
 
 Aktuální implementace / Current baseline · alpha.18 B, SQLite WAL v8, FastAPI, React, protocol v1, Linux MPD and Windows WPF/NAudio. [Evidence](docs/ALPHA18_B.md). Historical proposals below are superseded by [ALPHA18](docs/ALPHA18.md).

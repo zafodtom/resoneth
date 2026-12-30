@@ -1,5 +1,7 @@
 # Current approved roadmap
 
+**[Alpha.19 A · výsledky / evidence](docs/ALPHA19_A.md)** · A01–A10 zaznamenány. B01–B07 mají 14 částečných a dva zbývající požadavky, nálezy a finální akceptaci. / B owns remaining UI, performance, regression and packaging.
+
 **Aktivní plán / Active scope 2026-12-30** · [alpha.19 Stabilization & Refinement](docs/ALPHA19.md) · [A/B](docs/ALPHA19_HANDOFF.md). E00 schváleno. Sdílený editor, sedm kroků, Singles bez přepisu. SQLite v8, protocol v1, dev only. Alpha.18 is the implementation baseline. Older scope and step counts are historical where superseded.
 
 
