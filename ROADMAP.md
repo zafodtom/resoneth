@@ -1,6 +1,9 @@
 # Current approved roadmap
 
-**Aktuální rozsah / Current scope** · [0.9.0-alpha.18 · Library & Workflow Simplification](docs/ALPHA18.md) · SQLite v8 · protokol 1 · [blok A a otevřená práce B / status](docs/ALPHA18_A.md). [Astra High → Sol High handoff](docs/ALPHA18_HANDOFF.md). Previous baseline alpha.17 e8c2b65b, deployed by owner, partial practical acceptance.
+**Aktivní plán / Active scope 2026-12-30** · [alpha.19 Stabilization & Refinement](docs/ALPHA19.md) · [A/B](docs/ALPHA19_HANDOFF.md). E00 schváleno. Sdílený editor, sedm kroků, Singles bez přepisu. SQLite v8, protocol v1, dev only. Alpha.18 is the implementation baseline. Older scope and step counts are historical where superseded.
+
+
+**Výchozí rozsah / Baseline** · [0.9.0-alpha.18 · Library & Workflow Simplification](docs/ALPHA18.md) · SQLite v8 · protokol 1 · [blok A a otevřená práce B / status](docs/ALPHA18_A.md). [Astra High → Sol High handoff](docs/ALPHA18_HANDOFF.md). Previous baseline alpha.17 e8c2b65b, deployed by owner, partial practical acceptance.
 
 
 **Historical alpha.11 baseline** · SQLite v6, identity a role, multidisk, encyklopedie, Studio, kontrola, historie, vyhledávání a Player. Po FIX-06/07/22/79 zbývají částečné FIX-14/18/20/42. Další krok je [praktická akceptace](docs/ACCEPTANCE_0.7-0.9.md) na kopii knihovny. / Development candidate, owner validation pending.

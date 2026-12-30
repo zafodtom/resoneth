@@ -1,6 +1,9 @@
 # Resoneth — Open High Fidelity
 
-**Aktuální rozsah / Current scope** · [0.9.0-alpha.18 · Library & Workflow Simplification](docs/ALPHA18.md) · SQLite v8 · protokol 1 · [stav B a akceptace](docs/ALPHA18_B.md). [Astra High → Sol High handoff](docs/ALPHA18_HANDOFF.md). Previous baseline alpha.17 e8c2b65b, deployed by owner, partial practical acceptance.
+**Aktivní plán / Active scope 2026-12-30** · [alpha.19 Stabilization & Refinement](docs/ALPHA19.md) · [A/B](docs/ALPHA19_HANDOFF.md). E00 schváleno. Sdílený editor, sedm kroků, Singles bez přepisu. SQLite v8, protocol v1, dev only. Alpha.18 is the implementation baseline. Older scope and step counts are historical where superseded.
+
+
+**Výchozí rozsah / Baseline** · [0.9.0-alpha.18 · Library & Workflow Simplification](docs/ALPHA18.md) · SQLite v8 · protokol 1 · [stav B a akceptace](docs/ALPHA18_B.md). [Astra High → Sol High handoff](docs/ALPHA18_HANDOFF.md). Previous baseline alpha.17 e8c2b65b, deployed by owner, partial practical acceptance.
 
 
 Personal-first, local-first high-fidelity music system. Architecture approved 2026-12-19; Audio Foundation manual baseline verified; installer re-run verified on reference player. No dependency on Volumio. Public source is a convenience, not a commitment to support third parties.
