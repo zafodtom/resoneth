@@ -104,7 +104,7 @@ Na commitu `f87683c` dokončil GitHub Checks 321 testů Pythonu s výsledkem OK.
 
 Jde o `bench_alpha18_browser.py` na dočasném běžci, po inicializaci aplikace. Hodnoty nelze přímo srovnávat s měřením na NAS. B má zvlášť posoudit TTFB, vykreslení a souběh úloh.
 
-Izolovaně proběhlo 82 testů příkazem `python -W ignore -m unittest test_alpha19 test_ingest test_alpha18 test_ingest_external` při PYTHONPATH obsahujícím kořen a tests. Včetně 11 případů alpha.19. TypeScript a produkční sestavení Control prošly. Node sada má deset testů. Kontrola v Chromiu používá izolovaný server a syntetické přehrávače. Studio ověřilo výběr, ruční hodnotu proti návrhu poskytovatele, strom, řazení, přesměrování fronty a dva režimy přehrávání. Import ověřil kroky, zrušení detailu, návrat, zpoždění a opakování po 504. Test publikace používá syntetický FLAC, skutečnou smyčku Workeru, dvojklik a rozhodnutí o originálech. Neprovádí poslech.
+Izolovaně proběhlo 82 testů příkazem `python -W ignore -m unittest test_alpha19 test_ingest test_alpha18 test_ingest_external` při PYTHONPATH obsahujícím kořen a tests. Včetně 11 případů alpha.19. TypeScript a produkční sestavení Control prošly. Lokální výběr Node obsahoval deset testů. Kompletní sada Node na GitHubu pro f87683c měla 13 úspěšných testů. Kontrola v Chromiu používá izolovaný server a syntetické přehrávače. Studio ověřilo výběr, ruční hodnotu proti návrhu poskytovatele, strom, řazení, přesměrování fronty a dva režimy přehrávání. Import ověřil kroky, zrušení detailu, návrat, zpoždění a opakování po 504. Test publikace používá syntetický FLAC, skutečnou smyčku Workeru, dvojklik a rozhodnutí o originálech. Neprovádí poslech.
 
 Při opakování testu publikace se jednou neobjevilo Dokončení v limitu 45 s. Přesná příčina tohoto běhu nebyla zachycena. Zjištěnou možnost předčasného zavření na základě dvou seznamů jsme odstranili. Nový test vynutí chybějící úlohu v obou seznamech, ověří zobrazení výsledku i po F5 a jediný záznam v DB. Izolovaně prošel. V B opakovat i při pomalém přechodu mezi registrací a rozhodnutím.
 
@@ -124,6 +124,12 @@ Při opakování testu publikace se jednou neobjevilo Dokončení v limitu 45 s.
 | AT-12 | Syntetický benchmark 25k v Checks | B měření před a po, oddělit API a vykreslení, uvést skutečný rozsah souběhu. |
 | AT-13 | 21 kombinací ve třech pohledech a sedmi rozlišeních, další samostatné browser testy | B obrazová evidence, 360, 1440, modaly, vstupy a vnitřní scroll. |
 | AT-14 | Evidence A, kontrola obou běhů na HEAD | B finální verze a balíček s kontrolou obsahu, otiskem, zálohou a rollbackem. Praktická akceptace vlastníkem zůstává otevřena. |
+
+## Závěrečná kontrola zápisů A
+
+Nad dokumentačním commitem `23ae86caf97feacbdf320a85937f7fb7b0ef589c` jsme doplnili kontrolu dostupnosti v revizi alba, odmítnutí dvou vazeb téhož poskytovatele v jedné transakci a ochranu při rozporu nového čísla disku s jednoznačnou složkou CD. Syntetický test upravuje současně dva řádky a ověřuje, že chyba druhého vrátí i první. Editace se nedotýká uloženého audia. Po doplnění těchto kontrol prošlo v izolaci všech 83 cílených testů, z toho 12 pro alpha.19.
+
+Finální SHA je společný commit této evidence, Core a testu. Oba běhy pro tento SHA najde B v Actions podle hodnoty dev HEAD předané v chatu. Windows Player má filtr na cesty a u samostatného dokumentačního commitu se nespouští.
 
 ## Co musí převzít B
 

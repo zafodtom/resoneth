@@ -3,10 +3,11 @@ import hashlib
 import json
 import time
 from collections import Counter
+from pathlib import PurePosixPath
 from typing import Literal
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
-from .catalog import CREDITS
+from .catalog import CREDITS, disc_folder
 from .management import project, retain_group
 
 KEYS = dict(albumartist='album_artist',date='year',discnumber='disc',tracknumber='track')
@@ -37,7 +38,8 @@ def snapshot(c,album):
     meta=c.execute('SELECT * FROM albums WHERE id=?',(album,)).fetchone()
     if not meta:raise HTTPException(404,'Album již není dostupné.')
     rows=c.execute("""SELECT t.*,x.raw_tags,x.year,x.edition,x.issues,
-        EXISTS(SELECT 1 FROM sources s WHERE s.track_id=t.id) present
+        (EXISTS(SELECT 1 FROM sources s WHERE s.track_id=t.id)
+         AND NOT EXISTS(SELECT 1 FROM unavailable u WHERE u.track_id=t.id)) present
         FROM tracks t JOIN catalog x ON x.track_id=t.id WHERE x.album_id=?
         ORDER BY t.disc,t.track,t.id LIMIT 2001""",(album,)).fetchall()
     if not rows or len(rows)>2000:raise HTTPException(409,'Zkontrolujte rozsah alba.')
@@ -101,12 +103,15 @@ def update(c,album,body,engine):
         c.execute('UPDATE albums SET kind=?,manual=1 WHERE id=?',(body.kind,album))
         c.execute('UPDATE catalog SET compilation=?,soundtrack=? WHERE album_id=?',
                   (body.kind=='compilation',body.kind=='soundtrack',album))
+    seen=set()
     for link in body.links:
         preview=engine.provider_previews.get(link.token)
         if (not preview or preview[0]<=engine.clock() or preview[1:3]!=(('studio',album),body.revision)
-                or link.external_id not in preview[4] or preview[3] not in engine.manager.adapters):
+                or link.external_id not in preview[4] or not engine.manager or preview[3] not in engine.manager.adapters):
             raise HTTPException(409,'Obnovte ověření identity.')
         provider=preview[3]
+        if provider in seen:raise HTTPException(422,'Zvolte jednu vazbu pro každý zdroj.')
+        seen.add(provider)
         other=[x for x in current['payload']['links'] if x['provider']==provider and x['external_id']!=link.external_id]
         if other and not link.replace:raise HTTPException(409,'Potvrďte změnu propojení.')
         c.execute("""UPDATE external_links SET state='legacy' WHERE kind='release' AND entity=? AND provider=?
@@ -119,6 +124,10 @@ def update(c,album,body,engine):
         patch=changes.get(tid)
         if not patch:continue
         if not r['present']:raise HTTPException(409,'Skladba není dostupná.')
+        if 'disc' in patch and patch['disc']!=r['disc']:
+            _,folder_disc=disc_folder(PurePosixPath(r['path']).parent)
+            if folder_disc and folder_disc!=patch['disc']:
+                raise HTTPException(409,'Disk je v rozporu s fyzickou strukturou.')
         t=dict(r)
         tags=json.loads(t['raw_tags'] or '{}') or {}
         for k,v in patch.items():

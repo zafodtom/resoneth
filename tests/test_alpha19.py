@@ -54,6 +54,16 @@ class CatalogEditor(unittest.TestCase):
                          [dict(id='0',title='New'),dict(id='1',title='A'),dict(id='2',title='B')])
         self.assertEqual(before,[self.store.all('SELECT * FROM '+table) for table in ('history','preferences','playlist_items','queue_entries')])
 
+    def test_availability_and_disc_folder_invalidate_unsafe_batch(self):
+        # Disc 3 would be a free number, but the file is in a CD2 folder.
+        self.assertEqual(self.save({'0':{'title':'Rollback'},'1':{'discnumber':'3'}}).status_code,409)
+        self.assertEqual(self.api.get(self.url).json(),self.draft)
+        self.store.execute("INSERT INTO unavailable VALUES('1',1)")
+        self.assertEqual(self.save({'0':{'title':'Stale'}}).status_code,409)
+        self.rev=self.api.get(self.url).json()['revision']
+        self.assertEqual(self.save({'0':{'title':'Rollback'},'1':{'title':'Missing'}}).status_code,409)
+        self.assertEqual(self.store.one("SELECT title FROM tracks WHERE id='0'")['title'],'Z')
+
     def test_failed_batch_rolls_back(self):
         for bad in [{'2':{'artist':'Out'}},{'0':{'album':'Split'}},{'1':{'discnumber':'1'}},
                     {'0':{'date':'20'}},{'1':{'dr':'1'}}]:
@@ -77,6 +87,8 @@ class CatalogEditor(unittest.TestCase):
             self.assertFalse(draft['local'][0]['strong'])
             self.assertEqual(self.api.post(self.url+'/external/detail',json=dict(revision=self.rev,**link)).json(),info)
             self.assertEqual(self.save({},links=[link]).status_code,409)
+            self.assertEqual(self.save({},links=[dict(link,replace=True)]*2).status_code,422)
+            self.assertEqual(self.api.get(self.url).json(),self.draft)
             self.assertEqual(self.save({},links=[dict(link,replace=True)]).status_code,200)
             self.assertEqual(self.store.one("SELECT title FROM tracks WHERE id='0'")['title'],'Z')
 
