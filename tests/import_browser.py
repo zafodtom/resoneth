@@ -51,10 +51,13 @@ def check(root):
             page.locator('.import-drafts button').first.click()
             dialog=page.get_by_role('dialog',name='Import alba')
             step=dialog.get_by_role('button',name='Pokračovat',exact=True)
-            dialog.get_by_text('1 / 8 · Původní údaje').wait_for()
+            dialog.get_by_text('1 / 7 · Obsah importu').wait_for()
+            dialog.get_by_role('button',name='Zrušit výběr skladeb').click()
+            assert step.is_disabled()
+            dialog.get_by_role('button',name='Vybrat všechny skladby').click()
+            assert dialog.get_by_role('checkbox',name='Importovat').is_checked()
             step.click()
-            dialog.get_by_text('2 / 8 · Externí zdroje').wait_for()
-            step.click()
+            dialog.get_by_text('2 / 7 · Album a metadata').wait_for()
             page.locator('.import-fields').get_by_label('Album',exact=True).fill('Edited fixture')
             page.wait_for_function("document.querySelector('.import-fields input') !== null")
             for _ in range(70):
@@ -66,9 +69,12 @@ def check(root):
             table=page.locator('.import-table')
             assert table.get_by_role('textbox',name='Název').input_value()=='Tone'
             table.get_by_role('checkbox',name='Upravit').check()
-            assert table.get_by_role('checkbox',name='Importovat').is_checked()
+            assert table.get_by_role('checkbox',name='Importovat').count()==0
             table.get_by_role('button',name='Detail').click()
-            page.get_by_label('Název',exact=True).wait_for()
+            detail=page.get_by_role('dialog',name='Detail skladby')
+            detail.get_by_label('Název',exact=True).fill('Cancelled name')
+            detail.get_by_role('button',name='Zrušit',exact=True).click()
+            assert table.get_by_role('textbox',name='Název').input_value()=='Tone'
             step.click()
             page.get_by_text('Obaly a doprovodné materiály',exact=True).wait_for()
             assert page.locator('summary').filter(has_text='Možná duplicita').count()==1
@@ -78,9 +84,9 @@ def check(root):
             page.get_by_role('heading',name='Chybové úlohy').wait_for()
             page.get_by_role('button',name='Aktivní importy').click()
             page.locator('.import-drafts button').first.click()
-            dialog.get_by_text('5 / 8 · Obaly a soubory').wait_for()
+            dialog.get_by_text('4 / 7 · Obaly a soubory').wait_for()
             step.click()
-            dialog.get_by_text('6 / 8 · Dynamický rozsah').wait_for()
+            dialog.get_by_text('5 / 7 · Dynamický rozsah').wait_for()
             assert not errors,errors
             from alpha17_browser import verify
             verify(browser,f'http://127.0.0.1:{sock.getsockname()[1]}',draft)
@@ -126,18 +132,17 @@ def publication():
                 page.locator('.import-drafts button').first.click()
                 dialog=page.get_by_role('dialog',name='Import alba')
                 step=dialog.get_by_role('button',name='Pokračovat',exact=True)
-                for _ in range(4):step.click()
-                dialog.get_by_text('5 / 8 · Obaly a soubory').wait_for()
+                for _ in range(3):step.click()
+                dialog.get_by_text('4 / 7 · Obaly a soubory').wait_for()
                 page.reload()
-                dialog.get_by_text('5 / 8 · Obaly a soubory').wait_for()
+                dialog.get_by_text('4 / 7 · Obaly a soubory').wait_for()
                 step.click()
                 step.click()
                 publish=dialog.get_by_role('button',name='Importovat',exact=True)
                 expect(publish).to_be_enabled(timeout=15000)
                 assert not engine.store.one('SELECT 1 FROM import_jobs')
-                page.once('dialog',lambda d:d.accept())
-                publish.click()
-                dialog.get_by_text('8 / 8 · Dokončení').wait_for(timeout=45000)
+                publish.dblclick()
+                dialog.get_by_text('7 / 7 · Dokončení').wait_for(timeout=45000)
                 assert engine.store.one('SELECT count(*) n FROM tracks')['n']==1
                 assert file_hash(case.source)==original and len(engine.pending_sources())==1
                 page.once('dialog',lambda d:d.accept())

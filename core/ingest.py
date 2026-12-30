@@ -835,6 +835,13 @@ class Ingest:
                     r.pop('digest')
                     r['reason']='Shodný audio payload';result.append(r)
         for candidate in result[:20]:
+            folder=candidate['folder']
+            try:
+                candidate['can_artwork']=(len(relparts(folder))>=2 and not reserved_path(folder)
+                    and not folder.endswith('/_Singles') and safe_path(self.root,folder).is_dir()
+                    and not safe_path(self.root,folder+'/Artwork',missing=True).exists())
+            except (OSError,ValueError):
+                candidate['can_artwork']=False
             previous=self.store.all("""SELECT t.id,t.title,t.artist,t.disc,t.track,t.duration,t.sample_rate,t.bits,t.channels,t.dr,t.size,
                 s.digest,(SELECT count(*) FROM queue_entries q WHERE q.track_id=t.id) queued,
                 (SELECT count(*) FROM playlist_items p WHERE p.track_id=t.id) playlists,
@@ -956,11 +963,17 @@ class Ingest:
                 if len(formats)!=1:raise ValueError('Smíšené formáty vyžadují rozdělení.')
                 fmt=next(iter(formats))
                 if fmt=='Hi-Res':warnings.append('Hi-Res popisuje parametry souboru. Původ masteringu není ověřen.')
-                parent={'compilation':'VariousArtists','soundtrack':'OST'}.get(data['kind'],component(artist))
+                parent={'various':'VariousArtists','soundtrack':'OST'}.get(data['kind'],component(artist))
                 folder=component(artist+' - '+album+(' ('+original+')' if original else '')+' ['+fmt+']'+(' '+first['edition'] if first.get('edition') else ''))
                 if data['kind']=='singles':folder='_Singles'
                 target=parent+'/'+folder
-                if safe_path(self.root,target,missing=True).exists():blockers.append('Cílový adresář již existuje.')
+                if safe_path(self.root,target,missing=True).exists():
+                    if data['kind']=='singles':
+                        from .ingest_shared import folder_identity
+                        parent_id=folder_identity(self.root,target)
+                        if len(self.store.all("SELECT id FROM albums WHERE folder=? LIMIT 2",(target,)))>1:
+                            blockers.append('Nejednoznačná složka Singles.')
+                    else:blockers.append('Cílový adresář již existuje.')
                 # Imported tracks are written only after verified PCM checks; keep DSD blocked.
                 for f,t,d,n in zip(audio,fields,discs,tracks):
                     analysis=f.get('analysis',{})
@@ -970,6 +983,8 @@ class Ingest:
                         warnings.append('Pouze kontrola zakódovaných rámců, bez ověření dekódovatelnosti: '+PurePosixPath(f['path']).name)
                     digits=3 if max(x for x,di in zip(tracks,discs) if di==d)>99 else 2
                     dest=(f'CD{d}/' if max(discs)>1 and data['kind']!='singles' else '')+component(str(n).zfill(digits)+' - '+t['artist']+' - '+t['title'])+Path(f['path']).suffix.lower()
+                    if data['kind']=='singles' and parent_id and safe_path(self.root,target+'/'+dest,missing=True).exists():
+                        blockers.append('Kolize Singles: '+dest)
                     effective=dict(t,tracknumber=str(n),discnumber=str(d),disctotal=str(max(discs)))
                     if data['kind']!='singles':effective['tracktotal']=str(sum(di==d for di in discs))
                     changes={k:v for k,v in effective.items() if v!=f.get('original',{}).get(k,'')}
@@ -1037,9 +1052,9 @@ class Ingest:
                     if not material or material.get('audio_source') not in {f['path'] for f in audio}:blockers.append('Vyberte zdroj vloženého obalu.')
                     else:
                         generated_cover(material);planned.append(material);cover=material
-                if data.get('cover') not in ('',None,'embedded','external','embedded_export') and not cover:blockers.append('Vybraný hlavní obal není zahrnut.')
-                if not cover and not any(f.get('technical',{}).get('embedded') for f in audio):warnings.append('Chybí hlavní obal.')
-            policy=data.get('embedded_policy','keep') if not materials else 'keep'
+                if data['kind']!='singles' and data.get('cover') not in ('',None,'embedded','external','embedded_export') and not cover:blockers.append('Vybraný hlavní obal není zahrnut.')
+                if data['kind']!='singles' and not cover and not any(f.get('technical',{}).get('embedded') for f in audio):warnings.append('Chybí hlavní obal.')
+            policy=data.get('embedded_policy','keep') if not materials and data['kind']!='singles' else 'keep'
             if policy in ('replace','missing') and not cover:blockers.append('Vyberte hlavní obal pro vložení.')
             if policy!='keep':warnings.append('Změna vložených obalů: '+{'replace':'sjednotit přední','missing':'doplnit chybějící','remove':'odstranit všechny'}[policy])
             if len(planned)>MAX_FILES:blockers.append('Příliš mnoho souborů v plánu.')
@@ -1054,6 +1069,8 @@ class Ingest:
                   links=[] if materials else data.get('links',[]),
                   warnings=list(dict.fromkeys(warnings)),blockers=list(dict.fromkeys(blockers)),
                   excluded=[f['path'] for f in data['files'] if f['path'] not in {r['source'] for r in planned}])
+        if not materials and data['kind']=='singles':
+            plan.update(append_singles=parent_id is not None,embedded_policy='keep',links=[])
         if not materials:
             summary=dr.album([f.get('analysis',{}) for f in audio])
             plan['dynamic_range']=summary
@@ -1135,11 +1152,27 @@ class Ingest:
         except sqlite3.IntegrityError:raise HTTPException(409,'Jiný import již probíhá.')
         return self.store.one('SELECT * FROM import_jobs WHERE id=?',(job,))
 
+    def check_singles(self,plan,c=None):
+        from .ingest_shared import folder_identity
+        target=plan['target']
+        if (plan['album_type']!='singles' or plan['action']!='add' or len(relparts(target))!=2
+                or not target.endswith('/_Singles') or reserved_path(target)
+                or folder_identity(self.root,target)!=plan['parent_id']):
+            raise HTTPException(409,'Cílová složka Singles se změnila.')
+        for row in plan['files']:
+            path=target+'/'+row['dest']
+            if (row['role']!='audio' or len(relparts(row['dest']))!=1
+                    or c is None and safe_path(self.root,path,missing=True).exists()
+                    or c is not None and c.execute('SELECT 1 FROM tracks WHERE path=?',(path,)).fetchone()):
+                raise HTTPException(409,'Kolize v cíli Singles.')
+
     def revalidate(self,plan):
         if self.store.one("SELECT revision FROM overview_sections WHERE name='catalog'")['revision']!=plan['catalog_revision']:
             raise HTTPException(409,'Katalog se změnil. Obnovte náhled.')
-        if safe_path(self.root,plan['target'],missing=True).exists():raise HTTPException(409,'Cíl již existuje.')
-        if self.store.one("SELECT 1 FROM tracks WHERE substr(path,1,?)=? LIMIT 1",
+        if plan.get('append_singles'):
+            self.check_singles(plan)
+        elif safe_path(self.root,plan['target'],missing=True).exists():raise HTTPException(409,'Cíl již existuje.')
+        if not plan.get("append_singles") and self.store.one("SELECT 1 FROM tracks WHERE substr(path,1,?)=? LIMIT 1",
                           (len(plan['target'])+1,plan['target']+'/')):
             raise HTTPException(409,'Cíl je již v katalogu.')
         for row in plan['files']:
@@ -1168,7 +1201,9 @@ class Ingest:
             if c.execute("SELECT 1 FROM jobs WHERE state IN ('running','cancelling')").fetchone():return False
             if c.execute("SELECT revision FROM overview_sections WHERE name='catalog'").fetchone()[0]!=plan['catalog_revision']:
                 raise HTTPException(409,'Katalog se změnil.')
-            if c.execute("SELECT 1 FROM tracks WHERE substr(path,1,?)=?",(len(plan['target'])+1,plan['target']+'/')).fetchone():
+            if plan.get("append_singles"):
+                self.check_singles(plan,c)
+            elif c.execute("SELECT 1 FROM tracks WHERE substr(path,1,?)=?",(len(plan['target'])+1,plan['target']+'/')).fetchone():
                 raise HTTPException(409,'Cíl se změnil.')
             c.execute('INSERT INTO import_reservations VALUES(?,?)',(plan['target'],job['id']))
             c.execute("UPDATE import_jobs SET state='publishing',updated=? WHERE id=?",(self.clock(),job['id']))
@@ -1182,8 +1217,9 @@ class Ingest:
         if result.get('directory_id')!=[st.st_dev,st.st_ino]:raise ValueError('Published directory changed')
         published={f['dest']:f for f in result['files']}
         if set(published)!={f['dest'] for f in plan['files']}:raise ValueError('Incomplete published tree')
-        tree=enumerate_files(self.root,plan['target'])
-        if {f['path'] for f in tree}!={plan['target']+'/'+r['dest'] for r in plan['files']}:raise ValueError('Unexpected published files')
+        if plan.get('append_singles'):
+            if result.get('directory_id')!=plan['parent_id']:raise ValueError('Singles target replaced')
+        elif {f['path'] for f in enumerate_files(self.root,plan['target'])}!={plan['target']+'/'+r['dest'] for r in plan['files']}:raise ValueError('Unexpected published files')
         started=time.monotonic()
         entries=[];portraits=[]
         cover=next((plan['target']+'/'+r['dest'] for r in plan['files'] if r['dest'] in ('cover.jpg','cover.png')),None)
@@ -1529,7 +1565,9 @@ class Ingest:
                         if r is None:continue
                         if not r.get('ok'):
                             self.job_state(job['id'],'recovery_required','rollback_unverified');continue
-                        if safe_path(self.root,plan['target'],missing=True).exists():
+                        if plan.get('append_singles'):
+                            self.check_singles(plan)
+                        elif safe_path(self.root,plan['target'],missing=True).exists():
                             raise ValueError('Rollback not verified')
                         with self.store.connect() as c:
                             c.execute('BEGIN IMMEDIATE')
@@ -1584,7 +1622,9 @@ class Ingest:
             c.execute('BEGIN IMMEDIATE')
             if c.execute('SELECT 1 FROM import_receipts WHERE job_id=?',(id,)).fetchone():
                 raise HTTPException(409,'Databázový commit již proběhl.')
-            if c.execute("SELECT 1 FROM tracks WHERE substr(path,1,?)=? LIMIT 1",(len(plan['target'])+1,plan['target']+'/')).fetchone():
+            if plan.get("append_singles"):
+                self.check_singles(plan,c)
+            elif c.execute("SELECT 1 FROM tracks WHERE substr(path,1,?)=? LIMIT 1",(len(plan['target'])+1,plan['target']+'/')).fetchone():
                 raise HTTPException(409,'Cíl je již v katalogu.')
             if not c.execute('SELECT 1 FROM import_reservations WHERE job_id=?',(id,)).fetchone():
                 raise HTTPException(409,'Chybí rezervace.')
@@ -1743,7 +1783,15 @@ def router(ingest):
         data=ingest.check(id,revision)['payload']
         with ingest.store.connect() as c:
             c.execute('BEGIN')
-            return artist_match.suggestions(c,data)
+            rows=artist_match.suggestions(c,data)
+            for row in rows:
+                if len(row['options'])<2:continue
+                for option in row['options']:
+                    info=c.execute('''SELECT count(DISTINCT x.album_id),count(DISTINCT t.id),min(t.album)
+                        FROM roles r JOIN tracks t ON t.id=r.track_id JOIN catalog x ON t.id=x.track_id
+                        WHERE r.person=?''',(option['id'],)).fetchone()
+                    option['hint']=f"Alba {info[0]} · skladby {info[1]} · {info[2] or 'bez alba'}"
+            return rows
 
     @api.get('/drafts/{id}')
     def detail(id:str):return ingest.draft(id)

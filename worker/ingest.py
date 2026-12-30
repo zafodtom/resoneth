@@ -67,6 +67,10 @@ def validate_plan(plan):
     elif len(parts)!=2:raise ValueError('Invalid album target')
     rows=plan['files']
     if not isinstance(rows,list) or not 1<=len(rows)<=MAX_FILES:raise ValueError('Invalid files')
+    if plan.get('append_singles') and (plan.get('album_type')!='singles' or plan['action']!='add'
+            or parts[-1]!='_Singles' or not plan.get('parent_id') or any(r.get('generated') or
+            r['role']!='audio' or len(relparts(r['dest']))!=1 or not r['dest'].lower().endswith('.flac') for r in rows)):
+        raise ValueError('Invalid Singles plan')
     seen=set()
     for row in rows:
         relparts(row['source']);relparts(row['dest'])
@@ -175,7 +179,11 @@ def stage(root,req,journal):
     plan=req['plan'];validate_plan(plan)
     job=uuid_text(req['id']);relative='_import/'+job
     target=safe_path(root,plan['target'],missing=True)
-    if target.exists():raise ValueError('Target already exists')
+    if plan.get('append_singles'):
+        if directory_id(target)!=plan['parent_id']:raise ValueError('Changed target')
+        if any(safe_path(root,plan['target']+'/'+r['dest'],missing=True).exists() for r in plan['files']):
+            raise ValueError('Singles collision')
+    elif target.exists():raise ValueError('Target already exists')
     policy=plan.get('embedded_policy','keep')
     picture=front_picture(root,plan) if policy in ('replace','missing') else None
     needed=sum(r['size'] for r in plan['files'])
@@ -243,6 +251,82 @@ def stage(root,req,journal):
     atomic_json(journal,dict(id=job,epoch=req['epoch'],hash=req['hash'],phase='verified',files=result,directory_id=directory_id(staging),stage_seconds=round(time.monotonic()-started,3)))
     return dict(files=result)
 
+def singles_files(root,relative,files):
+    return all(file_hash(safe_path(root,relative+'/'+f['dest'],file=True))==f['sha256'] for f in files)
+
+
+def move_singles(root,req,journal,old,reverse=False):
+    """Pin both directories, journal staged inodes before the first move.
+    Reconcile a crash only when the exact inode is on one side of the move.
+    Never rename the existing album, replace an entry or roll back unrelated files.
+    """
+    import ctypes
+    from contextlib import ExitStack
+    plan=req['plan']
+    target=plan['target']
+    stage_dir='_import/'+uuid_text(req['id'])
+    if old['phase']=='verified':
+        if not matching_tree(root,stage_dir,old['files']):raise ValueError('Staging mismatch')
+        if not reverse:
+            old['source_ids']={}
+            for row in plan['files']:
+                st=checked_source(root,row).lstat()
+                old['source_ids'][row['source']]=[st.st_dev,st.st_ino,st.st_ctime_ns]
+            old['folders']={'/'.join(relparts(p)[:2]):folder_identity(root,'/'.join(relparts(p)[:2])) for p in old['source_ids']}
+        old['staging_id']=old['directory_id']
+        old['directory_id']=plan['parent_id']
+        old['singles']={}
+        for f in old['files']:
+            st=safe_path(root,stage_dir+'/'+f['dest'],file=True).lstat()
+            old['singles'][f['dest']]=[st.st_dev,st.st_ino]
+    if set(old['singles'])!={x['dest'] for x in plan['files']}:raise ValueError('Invalid manifest')
+    if not reverse:
+        for row in plan['files']:
+            st=checked_source(root,row).lstat()
+            if old['source_ids'][row['source']]!=[st.st_dev,st.st_ino,st.st_ctime_ns]:
+                raise ValueError('Input changed')
+    with ExitStack() as stack:
+        def pin(path,identity):
+            fd=os.open(safe_path(root,path),os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+            stack.callback(os.close,fd)
+            st=os.fstat(fd)
+            if [st.st_dev,st.st_ino]!=identity:raise ValueError('Directory replaced')
+            return fd
+        src=pin(stage_dir,old['staging_id'])
+        dst=pin(target,plan['parent_id'])
+        if reverse:src,dst=dst,src
+        def matches(fd,name,digest):
+            try:st=os.stat(name,dir_fd=fd,follow_symlinks=False)
+            except FileNotFoundError:return False
+            if [st.st_dev,st.st_ino]!=old['singles'][name] or st.st_nlink!=1:raise ValueError('Singles collision')
+            import hashlib
+            with os.fdopen(os.open(name,os.O_RDONLY|os.O_NOFOLLOW,dir_fd=fd),'rb') as data:
+                if hashlib.file_digest(data,'sha256').hexdigest()!=digest:raise ValueError('Singles content changed')
+            return True
+        pending=[]
+        for f in old['files']:
+            name=f['dest']
+            if matches(src,name,f['sha256']):
+                if any(canon(x)==canon(name) for x in os.listdir(dst)):raise ValueError('Singles collision')
+                pending.append(f)
+            elif not matches(dst,name,f['sha256']):raise ValueError('Missing staged file')
+        atomic_json(journal,dict(old,phase='rolling_back' if reverse else 'publishing'))
+        rename=ctypes.CDLL(None,use_errno=True).renameat2
+        for f in pending:
+            name=f['dest']
+            if not matches(src,name,f['sha256']):raise ValueError('File replaced')
+            if rename(src,os.fsencode(name),dst,os.fsencode(name),1):raise OSError(ctypes.get_errno(),'No-clobber move failed')
+            os.fsync(src)
+            os.fsync(dst)
+        if directory_id(safe_path(root,target))!=plan['parent_id']:raise ValueError('Singles replaced')
+        for f in old['files']:
+            if not matches(dst,f['dest'],f['sha256']):raise ValueError('Publication mismatch')
+            safe_path(root,(stage_dir if reverse else target)+'/'+f['dest'],file=True)
+        atomic_json(journal,dict(old,phase='rolled_back' if reverse else 'published'))
+    return dict(files=old['files'],target=target,directory_id=plan['parent_id'],
+                stage_seconds=old.get('stage_seconds'),folders=old.get('folders',{}))
+
+
 def publish(root,req,journal):
     started=time.monotonic()
     plan=req['plan'];validate_plan(plan)
@@ -250,6 +334,8 @@ def publish(root,req,journal):
     old=read_json(journal)
     if any(old[k]!=req[k] for k in ('id','hash','epoch')) or old['phase'] not in ('verified','publishing','published'):
         raise ValueError('Publication intent not verified')
+    if plan.get('append_singles'):
+        return move_singles(root,req,journal,old,req['action']=='rollback')
     files=old['files']
     source=safe_path(root,relative,missing=True)
     target=safe_path(root,plan['target'],missing=True)
@@ -284,6 +370,8 @@ def rollback(root,req,journal):
     old=read_json(journal)
     if any(old[k]!=req[k] for k in ('id','hash','epoch')) or old['phase'] not in ('verified','publishing','published','rolling_back','rolled_back'):
         raise ValueError('Unknown rollback intent')
+    if plan.get('append_singles'):
+        return move_singles(root,req,journal,old,req['action']=='rollback')
     files=old['files']
     source=safe_path(root,relative,missing=True)
     target=safe_path(root,plan['target'],missing=True)
@@ -308,7 +396,7 @@ def cleanup(root,req,journal):
     if old.get('phase')!='published' or any(old.get(k)!=req[k] for k in ('id','hash','epoch')):
         raise ValueError('Missing published journal')
     target=safe_path(root,plan['target'])
-    if directory_id(target)!=old.get('directory_id') or not matching_tree(root,plan['target'],old['files']):
+    if directory_id(target)!=old.get('directory_id') or not (singles_files if plan.get('append_singles') else matching_tree)(root,plan['target'],old['files']):
         raise ValueError('Published copy changed')
     if {r['dest'] for r in old['files']}!={r['dest'] for r in plan['files']}:
         raise ValueError('Receipt mismatch')
@@ -428,7 +516,7 @@ def remove_sources(root,req,results):
         target=plan['target']
         if reserved_path(target) or directory_id(safe_path(root,target))!=published['directory_id']:
             raise ValueError('Target changed')
-        if mode=='standard' and not matching_tree(root,target,published['files']):raise ValueError('Destination changed')
+        if mode=='standard' and not (singles_files if published.get('singles') or target.endswith('/_Singles') else matching_tree)(root,target,published['files']):raise ValueError('Destination changed')
         originals=plan['originals']
         if not originals or not set(originals)<=set(published['source_ids']):raise ValueError('Unknown originals')
         if source_snapshot(root,folder,None if mode=='folder' else originals)!=snap:raise ValueError('Refresh source preview')

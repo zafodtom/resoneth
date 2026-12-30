@@ -176,6 +176,7 @@ def classify(path):
     return 'unknown'
 
 def default_selected(path):
+    if classify(path)=='audio':return PurePosixPath(path).suffix.lower()=='.flac'
     return classify(path) not in ('unknown','video') and PurePosixPath(path).suffix.lower() not in ('.cue','.m3u','.m3u8')
 
 def enumerate_files(root,relative):

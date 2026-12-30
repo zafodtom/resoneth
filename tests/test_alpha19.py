@@ -68,3 +68,102 @@ class CatalogEditor(unittest.TestCase):
         result=compare(local,remote)
         self.assertEqual([r['index'] for r in result],list(range(11))+[None]*3)
         self.assertFalse(result[2]['strong'])
+
+class Singles(unittest.TestCase):
+    def setUp(self):
+        import test_ingest
+        self.f=test_ingest.ImportFixture()
+        self.f.setUp()
+        self.addCleanup(self.f.doCleanups)
+        self.d,_=self.f.ready()
+        self.target=self.f.music/'Fixture artist'/'_Singles'
+        self.target.mkdir(parents=True)
+        self.other=self.target/'old.flac'
+        self.other.write_bytes(b'preserve')
+
+    def plan(self,kind='singles'):
+        from core.ingest import Edit,Preview
+        self.d=self.f.ingest.edit(self.d['id'],Edit(revision=self.d['revision'],kind=kind,files={}))
+        return self.f.ingest.preview(self.d['id'],Preview(revision=self.d['revision']))
+
+    def test_paths_and_collision(self):
+        from fastapi import HTTPException
+        self.assertTrue(self.plan('compilation')['target'].startswith('Fixture artist/'))
+        self.assertTrue(self.plan('various')['target'].startswith('VariousArtists/'))
+        self.assertTrue(self.plan('soundtrack')['target'].startswith('OST/'))
+        p=self.plan()
+        self.assertFalse(p['blockers'])
+        dest=self.target/p['files'][0]['dest']
+        dest.write_bytes(b'collision')
+        with self.assertRaises((HTTPException,ValueError)):self.f.confirm(self.d,p)
+        self.assertTrue(self.plan()['blockers'])
+        self.assertEqual(dest.read_bytes(),b'collision')
+
+    def test_append_and_replay(self):
+        import test_ingest
+        from worker import ingest
+        from core.ingest_shared import read_json
+        p=self.plan()
+        f=self.f
+        job=f.confirm(self.d,p)
+        f.step_publish()
+        ingest.run_once(f.music,f.requests,f.results)
+        j=f.results/(job['id']+'.journal.json')
+        self.assertEqual(read_json(j)['phase'],'published')
+        req=read_json(f.requests/(job['id']+'.publish.json'))
+        ingest.publish(f.music,req,j)
+        with patch('core.ingest.read_tags',test_ingest.tags):f.ingest.tick()
+        self.assertEqual(f.store.one('SELECT state FROM import_jobs')['state'],'completed')
+        self.assertEqual(self.other.read_bytes(),b'preserve')
+        self.assertTrue(f.source.exists())
+        self.assertEqual(len(f.store.all('SELECT id FROM tracks')),1)
+
+    def test_rollback_only_own_file(self):
+        from worker import ingest
+        from core.ingest import Confirm
+        p=self.plan()
+        f=self.f
+        job=f.confirm(self.d,p)
+        f.step_publish()
+        ingest.run_once(f.music,f.requests,f.results)
+        with patch('core.ingest.read_tags',side_effect=ValueError('forced')):f.ingest.tick()
+        f.ingest.recover(job['id'],Confirm(revision=self.d['revision'],hash=p['hash'],confirm=True))
+        f.step_publish()
+        self.assertEqual(f.store.one('SELECT state FROM import_jobs')['state'],'rolled_back')
+        self.assertEqual(list(self.target.iterdir()),[self.other])
+        self.assertEqual(self.other.read_bytes(),b'preserve')
+        self.assertTrue(f.source.exists())
+
+    def test_interrupted_between_two_moves(self):
+        import os,shutil
+        from worker import ingest
+        from core.ingest_shared import atomic_json,read_json
+        f=self.f
+        plan=self.plan()
+        job=f.confirm(self.d,plan)
+        f.step_publish()
+        j=f.results/(job['id']+'.journal.json')
+        req=read_json(f.requests/(job['id']+'.publish.json'))
+        stage=f.music/'_import'/job['id']
+        # Extend the verified fixture with a second independent staged inode.
+        old=read_json(j)
+        first=old['files'][0]['dest']
+        second='02 - Fixture artist - Tone.flac'
+        shutil.copyfile(stage/first,stage/second)
+        old['files'].append(dict(old['files'][0],dest=second))
+        req['plan']['files'].append(dict(req['plan']['files'][0],dest=second))
+        atomic_json(j,old)
+        sync=os.fsync
+        def interrupt(fd):
+            if (self.target/first).exists():raise InterruptedError()
+            sync(fd)
+        with patch.object(os,'fsync',interrupt),self.assertRaises(InterruptedError):
+            ingest.move_singles(f.music,req,j,read_json(j))
+        self.assertEqual(read_json(j)['phase'],'publishing')
+        self.assertTrue((stage/second).exists())
+        ingest.move_singles(f.music,req,j,read_json(j))
+        self.assertEqual(read_json(j)['phase'],'published')
+        self.assertEqual(len(list(self.target.iterdir())),3)
+        ingest.move_singles(f.music,req,j,read_json(j),True)
+        self.assertEqual(list(self.target.iterdir()),[self.other])
+        self.assertEqual(self.other.read_bytes(),b'preserve')

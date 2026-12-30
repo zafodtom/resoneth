@@ -37,3 +37,8 @@ dialog.import-wizard {width:min(1120px,94vw);max-height:92dvh;overflow:auto;marg
 .import-wizard>header {top:-1rem}
 .import-wizard>footer {bottom:-1rem}
 .import-wizard .album-brief {overflow-wrap:anywhere}
+dialog.import-wizard{width:min(90vw,1420px)}
+.import-wizard .import-table{overflow:auto;max-height:55vh}
+.import-wizard .import-table td{padding:.35rem}
+.import-artwork img{height:160px;object-fit:contain}
+.import-wizard .album-brief summary{overflow-wrap:anywhere}

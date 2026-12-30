@@ -115,7 +115,7 @@ def verify(browser,base,draft):
     held.clear()
     page.route('**/drafts/*/preview',hold)
     page.locator('.import-drafts button').first.click()
-    for _ in range(6):page.get_by_role('button',name='Pokračovat',exact=True).click()
+    for _ in range(5):page.get_by_role('button',name='Pokračovat',exact=True).click()
     page.get_by_text('Sestavuji náhled…').first.wait_for()
     page.wait_for_timeout(600)
     assert len(held)==1

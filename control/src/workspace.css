@@ -178,3 +178,13 @@
 .ws-hero .dr-album{margin:6px 0;max-width:100%;min-width:0}
 .ws-hero .dr-album .dr-progress{display:grid;gap:4px;max-width:100%}
 .ws-hero .dr-album progress{max-width:100%}
+@media(min-width:1280px){
+ .ws:not(.has-selection){grid-template-columns:clamp(210px,21vw,350px) minmax(0,1fr)}
+ .ws:not(.has-selection)>.ws-inspector,.ws.tree-hidden>.ws-tree{display:none}
+ .ws.tree-hidden.has-selection{grid-template-columns:minmax(0,1fr) clamp(255px,23vw,390px)}
+ .ws.tree-hidden:not(.has-selection){grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:1279px){.ws .ws-collapse-tree{display:none}}
+.ws .album-branch .ws-bar{display:grid;grid-template-columns:26px minmax(0,1fr);gap:2px}
+.ws .album-branch section{padding-left:12px}
+.ws .album-branch section>button{display:block;width:100%;overflow-wrap:anywhere}
