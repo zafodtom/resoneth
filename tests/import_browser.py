@@ -97,6 +97,11 @@ def check(root):
                 sizes=cards.locator('.import-thumb').evaluate_all('els=>els.map(e=>[e.clientWidth,e.clientHeight])')
                 assert all(abs(w-h)<=2 and abs(w-sizes[0][0])<=2 for w,h in sizes), (width,sizes)
                 assert dialog.evaluate('e=>e.scrollWidth<=e.clientWidth+1'),width
+                labels=dialog.locator('.import-cover-policy>label').evaluate_all('els=>els.map(e=>{const r=e.getBoundingClientRect();return [r.left,r.top,r.right,r.bottom]})')
+                assert len(labels)==3
+                for i,(l,t,r,b) in enumerate(labels):
+                    for ll,tt,rr,bb in labels[i+1:]:
+                        assert r<=ll or rr<=l or b<=tt or bb<=t,(width,labels)
                 if evidence and width in (360,1440):
                     page.screenshot(path=Path(evidence)/f'import-artwork-{width}.png')
             page.set_viewport_size(dict(width=1200,height=800))
